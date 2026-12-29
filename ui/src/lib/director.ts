@@ -2,6 +2,7 @@ import { Bodies, type BodySpec, type Look, type Spot } from '../scene/bodies'
 import { Comet, type Rank } from '../scene/comet'
 import type { Pose } from '../scene/rig'
 import { Stage, type Shadow } from '../scene/stage'
+import { Twin, type PartId } from '../scene/twin'
 import { sound } from './sound'
 import type { Finding, Section } from './types'
 
@@ -26,6 +27,7 @@ export const panelWidth = () => Math.min(720, Math.max(500, innerWidth * 0.37))
 class Director {
   stage: Stage | null = null
   bodies: Bodies | null = null
+  twin: Twin | null = null
   private cometLayer: Comet | null = null
   private scene: Scene | null = null
   private readonly frames = new Set<(shadow: Shadow, spots: Spot[]) => void>()
@@ -34,8 +36,8 @@ class Director {
   async open(canvas: HTMLCanvasElement, first: Scene) {
     this.scene = first
     const stage = this.stage = new Stage(canvas, this.view(first).pose)
-    const bodies = this.bodies = new Bodies(stage), comet = this.cometLayer = new Comet(stage)
-    stage.layers.push(bodies, comet)
+    const bodies = this.bodies = new Bodies(stage), twin = this.twin = new Twin(stage), comet = this.cometLayer = new Comet(stage)
+    stage.layers.push(bodies, twin, comet)
     bodies.onsplash = b => sound.gulp(Math.min(1, Math.cbrt(b.bytes / 1024 ** 3) / 3))
     stage.onframe = (_, shadow) => { for (const f of this.frames) f(shadow, bodies.spots) }
     // Первый кадр из темноты: дыра проявляется, а не выскакивает.
@@ -44,7 +46,9 @@ class Director {
     this.show(first, true)
     stage.start()
     stage.wake(4)
-    return () => { stage.stop(); this.stage = this.bodies = this.cometLayer = null }
+    // Железо готовим заранее, но не вперемешку с первым появлением дыры.
+    const later = setTimeout(() => { void twin.load() }, 3500)
+    return () => { clearTimeout(later); stage.stop(); this.stage = this.bodies = this.twin = this.cometLayer = null }
   }
 
   onframe(fn: (shadow: Shadow, spots: Spot[]) => void) { this.frames.add(fn); return () => { this.frames.delete(fn) } }
@@ -80,11 +84,23 @@ class Director {
     bodies.presence = v.bodies
     bodies.escape = v.escape
     bodies.dustGoal = v.dust
+    this.twin?.show(s.section === 'iron')
+    if (this.twin) this.twin.room = this.exhibit()
     stage.heat.goal = s.burning ? 1 : 0
     stage.jets.goal = s.burning ? 1 : 0
     stage.feed.goal = s.devouring ? 0.35 : s.scanning ? 0.18 : 0
     stage.wake(3)
   }
+  /** Место под железо: левая часть окна между шапкой и нижней строкой, высоту которой сообщает раздел. */
+  private exhibit() {
+    const w = innerWidth, h = innerHeight, panel = panelWidth(), top = 76, bottom = this.dock + 48
+    return { x: -panel / w, y: (bottom - top) / h, w: (w - panel - 40) / w, h: (h - top - bottom) / h }
+  }
+  private dock = 60
+  clear(dock: number) { this.dock = dock; if (this.twin) this.twin.room = this.exhibit() }
+  aim(part: PartId | null) { if (this.twin) this.twin.focus = part; this.stage?.wake(2.5) }
+  point(part: PartId | null) { if (this.twin) this.twin.hovered = part; this.stage?.wake(0.8) }
+
   reframe() { this.stage?.resize(); if (this.scene) this.show(this.scene) }
 
   sync(list: Finding[], picked: { has(id: string): boolean }, quietly = false) { this.bodies?.sync(list.map(f => bodyOf(f, picked.has(f.id))), quietly) }

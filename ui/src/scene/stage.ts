@@ -64,6 +64,8 @@ export class Stage {
   onframe: (frame: Frame, shadow: Shadow) => void = () => {}
 
   private readonly gl: T.WebGLRenderer
+  /** Слоям с собственной геометрией: загрузить текстуры и собрать шейдеры заранее. */
+  get renderer() { return this.gl }
   private readonly camera = new T.PerspectiveCamera(35, 1, 0.1, 400)
   private readonly hole: Pass
   private readonly taa: Pass

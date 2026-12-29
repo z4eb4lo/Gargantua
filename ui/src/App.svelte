@@ -13,6 +13,7 @@
   import Blackbox from './sections/Blackbox.svelte'
   import Hawking from './sections/Hawking.svelte'
   import Horizon from './sections/Horizon.svelte'
+  import Iron from './sections/Iron.svelte'
   import Quasar from './sections/Quasar.svelte'
 
   let canvas: HTMLCanvasElement
@@ -49,40 +50,45 @@
   })
   $effect(() => { if (drawn) director.hover(app.hovered) })
 
-  // Мышь: лёгкий параллакс всегда, облёт камеры при перетаскивании, выбор тела щелчком.
+  // Мышь: лёгкий параллакс всегда, облёт камеры при перетаскивании, выбор тела щелчком. В «Железе» рука держит детали, а не камеру.
+  const hand = () => app.section === 'iron' ? director.twin : director.stage?.rig
   let grab = $state.raw<{ x: number; y: number; t: number; moved: number } | null>(null)
   function move(e: PointerEvent) {
-    director.stage?.rig.look(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1)
+    const [x, y] = [e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1]
+    director.stage?.rig.look(x, y)
+    director.twin?.look(x, y)
     director.stage?.wake(0.8)
     if (grab) {
       const dx = e.clientX - grab.x, dy = e.clientY - grab.y
       grab.moved += Math.abs(dx) + Math.abs(dy)
-      director.stage?.rig.drag(dx, dy, (e.timeStamp - grab.t) / 1000)
+      hand()?.drag(dx, dy, (e.timeStamp - grab.t) / 1000)
       grab = { ...grab, x: e.clientX, y: e.clientY, t: e.timeStamp }
     } else if (app.section === 'accretion' && e.target === canvas) { app.hovered = director.bodies?.pick(e.clientX, e.clientY)?.id ?? null; app.pointed = true }
+    else if (app.section === 'iron' && e.target === canvas) app.aimed = app.part ? null : director.twin?.pick(e.clientX, e.clientY) ?? null
   }
   function down(e: PointerEvent) {
     if (e.button !== 0) return
     canvas.setPointerCapture(e.pointerId)
     grab = { x: e.clientX, y: e.clientY, t: e.timeStamp, moved: 0 }
-    director.stage?.rig.grab()
+    hand()?.grab()
   }
   function up() {
     if (!grab) return
     if (grab.moved < 6 && app.section === 'accretion' && app.hovered) app.opened = app.opened === app.hovered ? null : app.hovered
+    if (grab.moved < 6 && app.section === 'iron') { const to = app.part ? null : app.aimed; if (to !== app.part) { app.part = to; sound.fly() } }
     grab = null
-    director.stage?.rig.release()
+    hand()?.release()
   }
   function keys(e: KeyboardEvent) {
     if (e.key === 'F11') { e.preventDefault(); app.window('fullscreen') }
-    else if (e.key === 'Escape') { if (app.opened) app.opened = null; else app.go('horizon') }
+    else if (e.key === 'Escape') { if (app.opened) app.opened = null; else if (app.part) app.part = null; else app.go('horizon') }
     else if (e.key >= '1' && e.key <= '6' && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement)) app.go(SECTIONS[+e.key - 1].id)
   }
 </script>
 
 <svelte:window onpointermove={move} onkeydown={keys} onresize={() => director.reframe()} onfocus={() => { if (director.stage) director.stage.focused = true }} onblur={() => { if (director.stage) director.stage.focused = false }} />
 
-<canvas bind:this={canvas} class={{ grabbing: !!grab, point: app.section === 'accretion' && !!app.hovered }} onpointerdown={down} onpointerup={up} onpointercancel={up} onwheel={e => { director.stage?.rig.zoom(e.deltaY > 0 ? 1.08 : 0.925); director.stage?.wake(1) }}></canvas>
+<canvas bind:this={canvas} class={{ grabbing: !!grab, point: app.section === 'accretion' ? !!app.hovered : app.section === 'iron' && !!app.aimed }} onpointerdown={down} onpointerup={up} onpointercancel={up} onwheel={e => { hand()?.zoom(e.deltaY > 0 ? 1.08 : 0.925); director.stage?.wake(1) }}></canvas>
 
 {#if app.ready && drawn && lettered}
   <Header />
@@ -92,6 +98,7 @@
         {#if app.section === 'horizon'}<Horizon />
         {:else if app.section === 'accretion'}<Accretion />
         {:else if app.section === 'quasar'}<Quasar />
+        {:else if app.section === 'iron'}<Iron />
         {:else if app.section === 'blackbox'}<Blackbox />
         {:else if app.section === 'hawking'}<Hawking />{/if}
       </div>

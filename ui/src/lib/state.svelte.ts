@@ -3,6 +3,7 @@ import { ask, on } from './bridge'
 import { director } from './director'
 import { sound } from './sound'
 import type { Rank } from '../scene/comet'
+import type { PartId } from '../scene/twin'
 import type {
   Batch, Check, DevourStep, Drive, Fate, Finding, Game, Hello, Latency, Machine, Meal, Measurement, Program, Pulse, Quasar, QuasarSettings, Scan, ScanStep, Section, Session, Settings, TuneResult, TuneStep, Verdict,
 } from './types'
@@ -63,6 +64,9 @@ class App {
   tuneSteps = $state.raw<TuneStep[]>([])
   tuned = $state.raw<TuneResult | null>(null)
   latency = $state.raw<Latency | null>(null)
+  /** Деталь железа: выбранная для крупного плана и та, на которую навели. */
+  part = $state<PartId | null>(null)
+  aimed = $state<PartId | null>(null)
 
   readonly gain = $derived((this.scan?.findings ?? []).reduce((sum, f) => sum + (this.picked.has(f.id) ? f.gain : 0), 0))
   readonly selection = $derived((this.scan?.findings ?? []).filter(f => this.picked.has(f.id)))

@@ -146,7 +146,7 @@ const commands: Record<string, (x: any) => unknown> = {
   autostart: x => x.on,
   repair: async x => { const m = await load<Machine>('machine'); return { ...m, checks: m.checks.map(c => c.id === x.id ? { ...c, grade: 'good', value: 'исправлено', fix: null, canUndo: true } : c) } },
   unrepair: () => load<Machine>('machine'),
-  bench: async () => { for (const [i, s] of ['Задержка памяти', 'Полоса памяти', 'Процессор', 'Диск C', 'Диск D', 'Диск E'].entries()) { emit('bench', { stage: s, fraction: i / 6 }); await sleep(600 / speed) } return [{ ...hello.bench[0], at: new Date().toISOString() }, ...hello.bench] as Measurement[] },
+  bench: async () => { for (const [i, s] of ['Задержка памяти', 'Полоса памяти', 'Процессор', 'Диск C', 'Диск D', 'Диск E'].entries()) { emit('bench', { stage: s, fraction: i / 6 }); await sleep(600 / speed) } const [b] = await load<Measurement[]>('bench'), k = 0.9 + 0.2 * Math.random(); return hello.bench = [{ ...b, at: new Date().toISOString(), memory: { ...b.memory, ram: b.memory.ram * k, l3: b.memory.l3 * k } }, ...hello.bench] },
   tune,
   xray: async () => { const l = await load<Latency>('xray'); await sleep(1500 / speed); emit('xray', l); return l },
   sessions: () => sessions,
