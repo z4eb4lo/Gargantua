@@ -1,0 +1,205 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Gargantua.Core;
+using Gargantua.Core.Audit;
+using Gargantua.Core.Devour;
+using Gargantua.Core.Junk;
+using Gargantua.Core.Quasar;
+using Gargantua.Core.Recorder;
+
+namespace Gargantua;
+
+/// Переводчик между интерфейсом и агентом: команда приходит как JSON, ответ и события уходят так же.
+public sealed class Bridge : IDisposable
+{
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DictionaryKeyPolicy = null,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    const int TargetsShown = 120;
+
+    readonly Agent _agent;
+    readonly Action<string> _send;
+    readonly Action<string> _window;
+    readonly IDisposable _pulse;
+    readonly Dictionary<string, Func<JsonElement, object?>> _commands;
+
+    public Bridge(Agent agent, Action<string> send, Action<string> window)
+    {
+        (_agent, _send, _window) = (agent, send, window);
+        _commands = new()
+        {
+            ["hello"] = _ => Hello(),
+            ["scan"] = _ => { var r = agent.RunScan(p => Event("scan", new { p.Fraction, p.Stage, p.Files, Drives = p.Drives.ToDictionary(d => d.Key.ToString(), d => d.Value), Found = p.Found is { } f ? Show(f) : null })); return Show(r); },
+            ["devour"] = x => { var r = agent.Devour(x.GetProperty("ids").EnumerateArray().Select(i => i.GetString()!).ToHashSet(), p => Event("devour", p)); return new { Report = Show(r), Scan = agent.Scan is { } s ? Show(s) : null, Quarantine = agent.Quarantine.List().Select(Show) }; },
+            ["stop"] = _ => { agent.StopCurrent(); return null; },
+            ["ignore"] = x => { agent.Ignore(Text(x, "id")); return agent.Settings; },
+            ["forgive"] = _ => { agent.Change(s => s with { Ignored = [] }); return agent.Settings; },
+            ["reveal"] = x => { Reveal(Text(x, "path")); return null; },
+            ["quarantine"] = _ => agent.Quarantine.List().Select(Show),
+            ["restore"] = x => { var r = agent.Alone("возврат из карантина", _ => agent.Quarantine.Restore(Text(x, "id"))); return new { r.Returned, r.Renamed, r.Failed, Quarantine = agent.Quarantine.List().Select(Show) }; },
+            ["purge"] = x => { var t = agent.Alone("удаление из карантина", stop => agent.Quarantine.Purge(Text(x, "id"), null, stop)); return new { t.Bytes, t.Files, t.SkippedCount, Quarantine = agent.Quarantine.List().Select(Show) }; },
+            ["ignite"] = _ => { agent.Quasar.IgniteByHand(); return Quasar(); },
+            ["extinguish"] = _ => { agent.Quasar.Extinguish(); return Quasar(); },
+            ["settings"] = x => { agent.Change(s => Merge(s, x)); return agent.Settings; },
+            ["autostart"] = x => { Autostart.Set(x.GetProperty("on").GetBoolean()); return Autostart.IsOn; },
+            ["games"] = _ => Games(),
+            ["background"] = _ => Background(),
+            ["machine"] = _ => Machine(),
+            ["repair"] = x => { agent.Repairs.Fix(Text(x, "id")); return Machine(); },
+            ["unrepair"] = x => { agent.Repairs.Undo(Text(x, "id")); return Machine(); },
+            ["bench"] = _ => { agent.Measure((stage, fraction) => Event("bench", new { stage, fraction })); return agent.Measurements.List(); },
+            ["tune"] = _ => { var r = agent.Tune(s => Event("tune", s)); return new { Result = r, agent.Settings }; },
+            ["xray"] = x => agent.Xray(x.GetProperty("seconds").GetInt32(), r => Event("xray", Show(r))) is var r ? Show(r) : null,
+            ["sessions"] = _ => agent.Sessions.List(),
+            ["session"] = x => agent.Sessions.Load(Text(x, "id")) is { } s ? new { Session = s, Verdict = Verdict.Of(s) } : null,
+            ["forget"] = x => { agent.Sessions.Delete(Text(x, "id")); return agent.Sessions.List(); },
+            ["open"] = x => { Open(Text(x, "what")); return null; },
+            ["window"] = x => { _window(Text(x, "action")); return null; },
+        };
+        agent.Quasar.Changed += OnQuasar;
+        agent.Quasar.Recorded += OnRecorded;
+        _pulse = agent.Sensors.Listen(p => Event("pulse", new { p.Cpu, p.Gpu, p.Memory, Live = agent.Recorder.Live }));
+    }
+
+    public void Dispose()
+    {
+        _agent.Quasar.Changed -= OnQuasar;
+        _agent.Quasar.Recorded -= OnRecorded;
+        _pulse.Dispose();
+    }
+
+    void OnQuasar() => Event("quasar", Quasar());
+    void OnRecorded(Session s) => Event("session", s with { Samples = [] });
+
+    void Event(string name, object? data) => _send(JsonSerializer.Serialize(new { Event = name, Data = data }, Json));
+
+    /// Команды выполняются в стороне, чтобы окно не замирало. Ошибка возвращается текстом, понятным человеку.
+    public void Receive(string message)
+    {
+        using var doc = JsonDocument.Parse(message);
+        var (id, name) = (doc.RootElement.GetProperty("id").GetInt32(), doc.RootElement.GetProperty("cmd").GetString() ?? "");
+        var args = doc.RootElement.TryGetProperty("args", out var a) ? a.Clone() : default;
+        if (!_commands.TryGetValue(name, out var run)) { Reply(id, null, $"Неизвестная команда {name}"); return; }
+        Task.Factory.StartNew(() =>
+        {
+            try { Reply(id, run(args), null); }
+            catch (OperationCanceledException) { Reply(id, null, "остановлено"); }
+            catch (Exception e)
+            {
+                Log.Write($"Команда {name}: {e}");
+                Reply(id, null, e.Message);
+            }
+        }, TaskCreationOptions.LongRunning);
+    }
+
+    void Reply(int id, object? data, string? error) => _send(JsonSerializer.Serialize(new { Reply = id, Data = data, Error = error }, Json));
+
+    static string Text(JsonElement x, string name) => x.GetProperty(name).GetString() ?? "";
+
+    object Hello() => new
+    {
+        Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), _agent.Settings, Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
+        Sessions = _agent.Sessions.List(), Quarantine = _agent.Quarantine.List().Select(Show), Games = Games(), Bench = _agent.Measurements.List(),
+        Drives = DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true }).Select(d => new { Letter = d.Name[..1], Total = d.TotalSize, Free = d.TotalFreeSpace }),
+    };
+
+    object Machine()
+    {
+        var f = _agent.Facts();
+        return new { f.CpuName, f.Cores, f.Threads, f.Firmware, f.Gpu, f.GpuPower, f.Screen, f.BestHz, f.Disks, Checks = Auditor.Judge(f).Select(c => c with { CanUndo = _agent.Repairs.CanUndo(c.Id) }) };
+    }
+
+    object Quasar()
+    {
+        var q = _agent.Quasar;
+        return new
+        {
+            q.Mood, q.ByHand, q.Since, Game = q.Game is { } g ? new { g.Game.Id, g.Game.Name } : null, q.Report,
+            Stages = q.Engine.Stages.Select(s => new { s.Id, s.Title, s.About }),
+        };
+    }
+
+    object Games()
+    {
+        var played = _agent.Sessions.List().GroupBy(s => s.GameId).ToDictionary(g => g.Key, g => g.Sum(s => s.Seconds));
+        return _agent.Library().Select(g => new { g.Id, g.Name, g.Source, Seconds = played.GetValueOrDefault(g.Id) });
+    }
+
+    /// Что квазар сделал бы с открытыми программами прямо сейчас: по одной строке на программу.
+    object Background()
+    {
+        var (all, verdicts) = _agent.Scout.Look(new(_agent.Watcher.Now?.Game, _agent.Watcher.Now?.Pid ?? 0, _agent.Settings.Quasar));
+        var own = Environment.ProcessId;
+        return all.Where(p => verdicts.ContainsKey(p.Id) && p.Id != own && p.Session != 0).GroupBy(p => p.ShortName, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new
+            {
+                Name = g.Key, Title = _agent.Scout.TitleOf(g.First()), Count = g.Count(), Bytes = g.Sum(p => p.PrivateBytes),
+                Fate = g.Select(p => verdicts[p.Id]).MaxBy(v => v.Fate).Fate, Reason = g.Select(p => verdicts[p.Id]).MaxBy(v => v.Fate).Reason,
+                Chosen = _agent.Settings.Quasar.Fates.TryGetValue(g.Key, out var f) ? f : (Fate?)null,
+            })
+            .Where(g => g.Bytes > 20 << 20 || g.Chosen is not null).OrderByDescending(g => g.Fate).ThenByDescending(g => g.Bytes);
+    }
+
+    /// Интерфейс присылает только изменившиеся поля.
+    static AppSettings Merge(AppSettings s, JsonElement x)
+    {
+        bool Has(JsonElement e, string name, out JsonElement v) { v = default; return e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out v); }
+        if (Has(x, "sound", out var sound)) s = s with { Sound = sound.GetBoolean() };
+        if (Has(x, "reducedMotion", out var calm)) s = s with { ReducedMotion = calm.GetBoolean() };
+        if (!Has(x, "quasar", out var q)) return s;
+        var z = s.Quasar;
+        if (Has(q, "off", out var off)) z = z with { Off = off.Deserialize<HashSet<string>>(Json)! };
+        if (Has(q, "auto", out var auto)) z = z with { Auto = auto.Deserialize<HashSet<string>>(Json)! };
+        if (Has(q, "gpuWatts", out var watts)) z = z with { GpuWatts = watts.GetInt32() };
+        if (Has(q, "coreOffset", out var core)) z = z with { CoreOffset = Math.Clamp(core.GetInt32(), 0, 600) };
+        if (Has(q, "memoryOffset", out var memory)) z = z with { MemoryOffset = Math.Clamp(memory.GetInt32(), 0, 4000) };
+        if (Has(q, "record", out var record)) z = z with { Record = record.GetBoolean() };
+        if (Has(q, "fates", out var fates)) z = z with { Fates = new(fates.Deserialize<Dictionary<string, Fate>>(Json)!, StringComparer.OrdinalIgnoreCase) };
+        return s with { Quasar = z };
+    }
+
+    static object Show(ScanResult r) => new
+    {
+        r.At, r.Seconds, r.Files, r.Folders, r.Selected, r.Everything, Drives = r.Drives.Select(d => new { Letter = d.Letter.ToString(), d.Total, d.Free, d.Files }), Findings = r.Findings.Select(Show),
+    };
+
+    static object Show(Finding f) => new
+    {
+        f.Id, f.Kind, f.Family, f.Title, f.Why, f.After, f.Facts, f.Tier, f.Confidence, f.Bytes, Gain = ScanResult.Gain(f), f.Files, f.Touched, f.Method, f.Selected, f.BytesAfter, f.Anchor,
+        Recipe = f.Recipe?.Path, TargetCount = f.Targets.Count, Targets = f.Targets.OrderByDescending(t => t.Bytes).Take(TargetsShown).Select(t => new { t.Path, t.IsDir, t.Bytes, t.Twin }),
+    };
+
+    static object Show(DevourReport r) => new
+    {
+        r.At, r.Seconds, r.Freed, r.Held, r.Outcomes, Eaten = r.Outcomes.Sum(o => o.Bytes),
+        Drives = r.Drives.Select(d => new { Letter = d.Key.ToString(), d.Value.Before, d.Value.After, Total = new DriveInfo($"{d.Key}:").TotalSize }),
+    };
+
+    static object Show(Batch b) => new { b.Id, b.Kind, b.Title, b.At, b.Expires, b.Bytes, b.Files, Items = b.Items.Take(TargetsShown).Select(i => i.From), Count = b.Items.Count };
+
+    static object Show(LatencyReport r) => new { r.Seconds, r.Calls, r.Worst, Drivers = r.Drivers.Take(14) };
+
+    static void Reveal(string path)
+    {
+        while (path.Length > 3 && !File.Exists(path) && !Directory.Exists(path)) path = Path.GetDirectoryName(path) ?? "";
+        if (path.Length > 0) Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))?.Dispose();
+    }
+
+    static void Open(string what)
+    {
+        var target = what switch
+        {
+            "features" => Path.Combine(Environment.SystemDirectory, "OptionalFeatures.exe"),
+            "log" => Home.At("log.txt"),
+            "home" => Home.Folder,
+            _ => throw new InvalidOperationException("Открыть нечего"),
+        };
+        Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+    }
+}

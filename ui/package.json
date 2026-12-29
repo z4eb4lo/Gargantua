@@ -1,0 +1,24 @@
+{
+  "name": "gargantua-ui",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "@fontsource-variable/geologica": "^6.0.1",
+    "@fontsource-variable/martian-mono": "^6.0.2",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/three": "^0.188.0",
+    "svelte": "^5.63.1",
+    "svelte-check": "^4.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

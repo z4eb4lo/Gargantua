@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Gargantua.Core/Gargantua.Core.csproj" />
+    <Project Path="src/Gargantua/Gargantua.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Gargantua.Tests/Gargantua.Tests.csproj" />
