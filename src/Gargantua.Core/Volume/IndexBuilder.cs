@@ -62,16 +62,17 @@ public sealed class IndexBuilder(char drive, long totalBytes = 1_000_000_000_000
     {
         var m = modified ?? Default;
         var id = VolumeIndex.RootId + 1;
-        var parent = ParentOf(path);
+        var parent = ParentOf(path, created ?? m);
         id += _nodes.Count;
         _nodes.Add(new(parent, System.IO.Path.GetFileName(path), size, alloc, m, created ?? m, accessed ?? m, flags));
         _ids[path] = id;
         return id;
     }
 
-    int ParentOf(string path)
+    /// Недостающие папки появляются вместе со своим первым файлом, как на настоящем диске.
+    int ParentOf(string path, DateTime? born = null)
     {
         var dir = System.IO.Path.GetDirectoryName(path) ?? "";
-        return _ids.TryGetValue(dir, out var id) ? id : Add(dir, 0, 0, null, null, null, NodeFlags.Directory);
+        return _ids.TryGetValue(dir, out var id) ? id : Add(dir, 0, 0, born, born, null, NodeFlags.Directory);
     }
 }

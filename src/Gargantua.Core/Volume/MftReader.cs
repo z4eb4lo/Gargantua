@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Gargantua.Core.Platform;
@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Gargantua.Core.Volume;
 
-/// Р§РёС‚Р°РµС‚ $MFT С‚РѕРјР° РЅР°РїСЂСЏРјСѓСЋ, РјРёРЅСѓСЏ С„Р°Р№Р»РѕРІСѓСЋ СЃРёСЃС‚РµРјСѓ: РјРёР»Р»РёРѕРЅС‹ С„Р°Р№Р»РѕРІ Р·Р° СЃРµРєСѓРЅРґС‹ РІРјРµСЃС‚Рѕ РјРёРЅСѓС‚ РѕР±С…РѕРґР° РїР°РїРѕРє.
+/// Читает $MFT тома напрямую, минуя файловую систему: миллионы файлов за секунды вместо минут обхода папок.
 public static unsafe class MftReader
 {
     const uint FsctlVolumeData = 0x00090064, FsctlRetrievalPointers = 0x00090073;
@@ -22,7 +22,7 @@ public static unsafe class MftReader
         public long MftBytes, MftLcn, Mft2Lcn, ZoneStart, ZoneEnd;
     }
 
-    /// Р—Р°РїРёСЃСЊ-РїСЂРѕРґРѕР»Р¶РµРЅРёРµ: Р°С‚СЂРёР±СѓС‚С‹ С„Р°Р№Р»Р°, РЅРµ РїРѕРјРµСЃС‚РёРІС€РёРµСЃСЏ РІ РѕСЃРЅРѕРІРЅСѓСЋ.
+    /// Запись-продолжение: атрибуты файла, не поместившиеся в основную.
     sealed record Continuation(int Base, long Size, long Clusters, NodeFlags Flags, (int Parent, uint Name)[] Names);
 
     sealed class Block : IDisposable
@@ -85,7 +85,7 @@ public static unsafe class MftReader
     {
         VolumeData info;
         if (!Kernel32.DeviceIoControl(volume, FsctlVolumeData, null, 0, &info, sizeof(VolumeData), out _, 0))
-            throw new NotSupportedException($"{drive}: РЅРµ NTFS", new Win32Exception());
+            throw new NotSupportedException($"{drive}: не NTFS", new Win32Exception());
         return info;
     }
 
@@ -102,7 +102,7 @@ public static unsafe class MftReader
             {
                 stop.ThrowIfCancellationRequested();
                 var block = free.Take(stop);
-                // РҐРІРѕСЃС‚ РїРѕСЃР»РµРґРЅРµРіРѕ РєСѓСЃРєР° РѕРєСЂСѓРіР»СЏРµРј РґРѕ РєР»Р°СЃС‚РµСЂР°: РЅРµР±СѓС„РµСЂРёР·РѕРІР°РЅРЅРѕРµ С‡С‚РµРЅРёРµ С‚СЂРµР±СѓРµС‚ РІС‹СЂР°РІРЅРёРІР°РЅРёСЏ.
+                // Хвост последнего куска округляем до кластера: небуферизованное чтение требует выравнивания.
                 var want = (int)Math.Min(BlockSize, (left + info.BytesPerCluster - 1) / info.BytesPerCluster * info.BytesPerCluster);
                 var read = Kernel32.ReadAt(volume, block.Data, want, offset);
                 if (read <= 0) { free.Add(block, CancellationToken.None); return; }
@@ -155,7 +155,7 @@ public static unsafe class MftReader
         }
     }
 
-    /// Р“РґРµ РЅР° РґРёСЃРєРµ Р»РµР¶Р°С‚ РєСѓСЃРєРё СЃР°РјРѕРіРѕ $MFT.
+    /// Где на диске лежат куски самого $MFT.
     static List<(long Lcn, long Clusters)> Extents(char drive)
     {
         using var mft = Kernel32.Open($@"\\?\{drive}:\$MFT", Kernel32.FileReadAttributes, Kernel32.BackupSemantics);

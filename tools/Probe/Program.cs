@@ -1,15 +1,30 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text;
+using Gargantua.Core.Junk;
 using Gargantua.Core.Volume;
 
 Console.OutputEncoding = Encoding.UTF8;
 switch (args.FirstOrDefault())
 {
     case "mft": Mft(args[1][0], args.ElementAtOrDefault(2)); break;
-    default: Console.WriteLine("mft <РґРёСЃРє> [wiztree.csv]"); break;
+    case "ls": Ls(args[1..]); break;
+    case "scan": Scan(args.Contains("-v")); break;
+    default: Console.WriteLine("mft <диск> [wiztree.csv]"); break;
 }
 
-static string Gb(long b) => $"{b / 1e9:0.00} Р“Р‘";
+static void Scan(bool verbose)
+{
+    var last = "";
+    var r = new ScanEngine(Path.Combine(Path.GetTempPath(), "gargantua-probe")).Run(p => { if (p.Stage != last) { last = p.Stage; Console.Error.WriteLine($"{p.Fraction,5:P0} {p.Stage}"); } });
+    Console.WriteLine($"{r.Files:N0} файлов за {r.Seconds:0.0} с; отмечено {Gb(r.Selected)}, всего {Gb(r.Everything)}, находок {r.Findings.Count}");
+    foreach (var f in r.Findings)
+    {
+        Console.WriteLine($"{(f.Selected ? "[x]" : "[ ]")} {f.Tier,-8}{f.Method,-11}{Gb(f.Bytes),10}{(f.BytesAfter is { } a ? " → " + Gb(a) : "")} {f.Files,8:N0} ф. {f.Confidence:0.00} {f.Kind}: {f.Title}");
+        if (verbose) { Console.WriteLine("      " + f.Why); foreach (var x in f.Facts) Console.WriteLine("      · " + x); Console.WriteLine("      цели: " + string.Join(" | ", f.Targets.Take(3).Select(t => t.Path)) + (f.Targets.Count > 3 ? $" … ещё {f.Targets.Count - 3}" : "")); }
+    }
+}
+
+static string Gb(long b) => $"{b / 1e9:0.00} ГБ";
 
 static void Mft(char drive, string? csv)
 {
@@ -17,11 +32,11 @@ static void Mft(char drive, string? csv)
     var sw = Stopwatch.StartNew();
     var ix = MftReader.Read(drive);
     sw.Stop();
-    Console.WriteLine($"{drive}: {ix.Files(ix.Root):N0} С„Р°Р№Р»РѕРІ, {ix.DirCount:N0} РїР°РїРѕРє, Р·Р°РЅСЏС‚Рѕ {Gb(ix.Alloc(ix.Root))}, " +
-                      $"{sw.Elapsed.TotalSeconds:0.0} СЃ, РїР°РјСЏС‚СЊ {(GC.GetTotalMemory(true) - before) >> 20} РњР‘, РґРѕРї. СЃСЃС‹Р»РѕРє {ix.Limit - ix.AllFiles().Count():N0}");
+    Console.WriteLine($"{drive}: {ix.Files(ix.Root):N0} файлов, {ix.DirCount:N0} папок, занято {Gb(ix.Alloc(ix.Root))}, " +
+                      $"{sw.Elapsed.TotalSeconds:0.0} с, память {(GC.GetTotalMemory(true) - before) >> 20} МБ, доп. ссылок {ix.Limit - ix.AllFiles().Count():N0}");
     if (csv is null) return;
 
-    // РЎРІРµСЂРєР° СЃ WizTree РїРѕ РїР°РїРєР°Рј РґРІСѓС… РІРµСЂС…РЅРёС… СѓСЂРѕРІРЅРµР№.
+    // Сверка с WizTree по папкам двух верхних уровней.
     var bad = 0;
     var checkedDirs = 0;
     var worst = new List<(long Diff, string Line)>();
@@ -38,9 +53,9 @@ static void Mft(char drive, string? csv)
         var (alloc, files) = id < 0 ? (0, 0) : (ix.Alloc(id), ix.Files(id));
         var diff = Math.Abs(alloc - wizAlloc);
         if (diff > wizAlloc / 100) bad++;
-        worst.Add((diff, $"{path,-70} WizTree {Gb(wizAlloc),12} {wizFiles,9:N0} | РјС‹ {Gb(alloc),12} {files,9:N0}"));
+        worst.Add((diff, $"{path,-70} WizTree {Gb(wizAlloc),12} {wizFiles,9:N0} | мы {Gb(alloc),12} {files,9:N0}"));
     }
-    Console.WriteLine($"СЃРІРµСЂРµРЅРѕ РїР°РїРѕРє: {checkedDirs}, СЂР°СЃС…РѕР¶РґРµРЅРёРµ Р±РѕР»СЊС€Рµ 1 %: {bad}");
+    Console.WriteLine($"сверено папок: {checkedDirs}, расхождение больше 1 %: {bad}");
     foreach (var (_, l) in worst.OrderByDescending(w => w.Diff).Take(8)) Console.WriteLine("  " + l);
 }
 

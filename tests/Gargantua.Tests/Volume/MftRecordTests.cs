@@ -1,4 +1,4 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
 using System.Text;
 using Gargantua.Core.Volume;
 
@@ -132,7 +132,7 @@ public class MftRecordTests
         return rec;
     }
 
-    /// РЎРѕР±РёСЂР°РµС‚ РЅР°СЃС‚РѕСЏС‰СѓСЋ FILE-Р·Р°РїРёСЃСЊ Р±Р°Р№С‚ Р·Р° Р±Р°Р№С‚РѕРј, РєР°Рє РѕРЅР° Р»РµР¶РёС‚ РЅР° РґРёСЃРєРµ.
+    /// Собирает настоящую FILE-запись байт за байтом, как она лежит на диске.
     sealed class RawRecord
     {
         readonly byte[] _b = new byte[1024];

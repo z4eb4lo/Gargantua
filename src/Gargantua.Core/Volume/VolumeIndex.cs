@@ -1,10 +1,10 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Gargantua.Core.Volume;
 
-/// Р’РµСЃСЊ С‚РѕРј РІ РїР°РјСЏС‚Рё. РЈР·РµР» = РЅРѕРјРµСЂ FILE-Р·Р°РїРёСЃРё; Р»РёС€РЅРёРµ Р¶С‘СЃС‚РєРёРµ СЃСЃС‹Р»РєРё РїРѕР»СѓС‡Р°СЋС‚ РЅРѕРјРµСЂР° РїРѕСЃР»Рµ РїРѕСЃР»РµРґРЅРµР№ Р·Р°РїРёСЃРё.
-/// Р”Р»СЏ РїР°РїРѕРє Size, Alloc, Files, Modified Рё Accessed РґР°СЋС‚ РёС‚РѕРіРё РїРѕ РІСЃРµРјСѓ РїРѕРґРґРµСЂРµРІСѓ.
+/// Весь том в памяти. Узел = номер FILE-записи; лишние жёсткие ссылки получают номера после последней записи.
+/// Для папок Size, Alloc, Files, Modified и Accessed дают итоги по всему поддереву.
 public sealed class VolumeIndex
 {
     public const int RootId = 5;
@@ -33,7 +33,7 @@ public sealed class VolumeIndex
     public int ClusterSize => _s.ClusterSize;
     public int DirCount { get; private set; }
 
-    /// Р’РµСЂС…РЅСЏСЏ РіСЂР°РЅРёС†Р° РЅРѕРјРµСЂРѕРІ СѓР·Р»РѕРІ РІРјРµСЃС‚Рµ СЃ РґРѕРїРѕР»РЅРёС‚РµР»СЊРЅС‹РјРё СЃСЃС‹Р»РєР°РјРё.
+    /// Верхняя граница номеров узлов вместе с дополнительными ссылками.
     public int Limit => _s.Records + _s.Aliases.Count;
 
     public int Target(int id) => id < _s.Records ? id : _s.Aliases[id - _s.Records].Target;
@@ -85,14 +85,14 @@ public sealed class VolumeIndex
     public bool NameIs(int id, string name)
     {
         var raw = NameUtf8(id);
-        // ASCII-РёРјСЏ СЃРѕРІРїР°РґР°РµС‚ РїРѕ РґР»РёРЅРµ РІ Р±Р°Р№С‚Р°С…, С‚Р°Рє РѕС‚СЃРµРєР°РµС‚СЃСЏ РїРѕС‡С‚Рё РІСЃС‘ Р±РµР· СЃРѕР·РґР°РЅРёСЏ СЃС‚СЂРѕРє.
+        // ASCII-имя совпадает по длине в байтах, так отсекается почти всё без создания строк.
         if (raw.Length < name.Length || raw.Length > name.Length * 3) return false;
         return Encoding.UTF8.GetString(raw).Equals(name, StringComparison.OrdinalIgnoreCase);
     }
 
     public ChildList Children(int dir) => new(this, IsDir(dir) ? _firstChild[Target(dir)] : 0);
 
-    /// Р’СЃРµ РїРѕС‚РѕРјРєРё РїР°РїРєРё Р±РµР· РЅРµС‘ СЃР°РјРѕР№. РџРѕ СЃСЃС‹Р»РєР°Рј РЅРµ С…РѕРґРёС‚: Сѓ РЅРёС… РІ $MFT РЅРµС‚ СЃРІРѕРёС… РґРµС‚РµР№.
+    /// Все потомки папки без неё самой. По ссылкам не ходит: у них в $MFT нет своих детей.
     public IEnumerable<int> Walk(int dir)
     {
         var stack = new Stack<int>();
@@ -132,7 +132,7 @@ public sealed class VolumeIndex
 
     void LinkChildren()
     {
-        // РћР±СЂР°С‚РЅС‹Р№ РїРѕСЂСЏРґРѕРє, С‡С‚РѕР±С‹ СЃРїРёСЃРєРё РґРµС‚РµР№ С€Р»Рё РїРѕ РІРѕР·СЂР°СЃС‚Р°РЅРёСЋ РЅРѕРјРµСЂРѕРІ.
+        // Обратный порядок, чтобы списки детей шли по возрастанию номеров.
         for (var id = Limit - 1; id >= 0; id--)
         {
             if (id == RootId || !Exists(id) || (id < _s.Records && _s.Name[id] == 0)) continue;
@@ -145,7 +145,7 @@ public sealed class VolumeIndex
 
     void SumUp()
     {
-        // РЎРЅР°С‡Р°Р»Р° РѕР±С…РѕРґ СЃРІРµСЂС…Сѓ РІРЅРёР·, Р·Р°С‚РµРј СЃР»РѕР¶РµРЅРёРµ РІ РѕР±СЂР°С‚РЅРѕРј РїРѕСЂСЏРґРєРµ: СЂРµРєСѓСЂСЃРёРё РЅРµС‚, РіР»СѓР±РёРЅР° РЅРµ РІР°Р¶РЅР°.
+        // Сначала обход сверху вниз, затем сложение в обратном порядке: рекурсии нет, глубина не важна.
         var order = new List<int>(1 << 16) { RootId };
         for (var i = 0; i < order.Count; i++)
             foreach (var c in Children(order[i]))
@@ -161,7 +161,7 @@ public sealed class VolumeIndex
             uint modified = 0, accessed = 0;
             foreach (var c in Children(dir))
             {
-                if (c >= _s.Records) continue; // РІС‚РѕСЂР°СЏ СЃСЃС‹Р»РєР° РЅР° СѓР¶Рµ РїРѕСЃС‡РёС‚Р°РЅРЅС‹Р№ С„Р°Р№Р»
+                if (c >= _s.Records) continue; // вторая ссылка на уже посчитанный файл
                 size += _s.Size[c];
                 clusters += _s.Clusters[c];
                 files += (flags[c] & NodeFlags.Directory) != 0 ? _files[c] : 1;
@@ -171,7 +171,7 @@ public sealed class VolumeIndex
             _s.Size[dir] = size;
             _s.Clusters[dir] = (uint)Math.Min(clusters, uint.MaxValue);
             _files[dir] = files;
-            // РЈ РїСѓСЃС‚РѕР№ РїР°РїРєРё РЅРµС‚ С„Р°Р№Р»РѕРІ, РїРѕ РєРѕС‚РѕСЂС‹Рј СЃСѓРґРёС‚СЊ Рѕ СЃРІРµР¶РµСЃС‚Рё: РѕСЃС‚Р°РІР»СЏРµРј РµС‘ СЃРѕР±СЃС‚РІРµРЅРЅС‹Рµ РґР°С‚С‹.
+            // У пустой папки нет файлов, по которым судить о свежести: оставляем её собственные даты.
             if (files > 0) (_s.Modified[dir], _s.Accessed[dir]) = (modified, accessed);
         }
     }
@@ -206,7 +206,7 @@ public sealed class VolumeIndex
 [StructLayout(LayoutKind.Auto)]
 internal readonly record struct Alias(int Target, int Parent, uint Name);
 
-/// РџР»РѕСЃРєРёРµ РјР°СЃСЃРёРІС‹ РїРѕ РЅРѕРјРµСЂСѓ Р·Р°РїРёСЃРё. Р—Р°РїРѕР»РЅСЏСЋС‚СЃСЏ РїР°СЂР°Р»Р»РµР»СЊРЅРѕ: РєР°Р¶РґСѓСЋ Р·Р°РїРёСЃСЊ РїРёС€РµС‚ СЂРѕРІРЅРѕ РѕРґРёРЅ РїРѕС‚РѕРє.
+/// Плоские массивы по номеру записи. Заполняются параллельно: каждую запись пишет ровно один поток.
 internal sealed class NodeStore(int records, int clusterSize)
 {
     public readonly int Records = records;

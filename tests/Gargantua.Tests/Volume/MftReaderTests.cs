@@ -1,4 +1,4 @@
-﻿using System.Security.Principal;
+using System.Security.Principal;
 using Gargantua.Core.Volume;
 
 namespace Gargantua.Tests.Volume;
@@ -14,7 +14,7 @@ public class MftReaderTests
         var drive = new DriveInfo("E");
         Assert.SkipUnless(drive is { IsReady: true, DriveFormat: "NTFS" }, "нет диска E:");
 
-        var ix = MftReader.Read('E');
+        var ix = MftReader.Read('E', stop: TestContext.Current.CancellationToken);
 
         var used = ix.TotalBytes - ix.FreeBytes;
         Assert.InRange(ix.Alloc(ix.Root), used * 0.99, used * 1.01);
@@ -27,7 +27,7 @@ public class MftReaderTests
         Assert.SkipUnless(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator), "нужны права администратора");
         var real = new FileInfo(@"C:\Windows\explorer.exe");
 
-        var ix = MftReader.Read('C');
+        var ix = MftReader.Read('C', stop: TestContext.Current.CancellationToken);
         var id = ix.Find(real.FullName);
 
         Assert.Equal(real.Length, ix.Size(id));
