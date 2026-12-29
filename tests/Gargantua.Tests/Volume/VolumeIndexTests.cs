@@ -37,6 +37,16 @@ public class VolumeIndexTests
     }
 
     [Fact]
+    public void File_dated_in_the_future_does_not_keep_its_folder_young()
+    {
+        var tomorrow = DateTime.UtcNow.AddYears(3);
+        var ix = new IndexBuilder('D').File(@"proj\a.txt", 10, modified: Old).File(@"proj\broken-clock.txt", 10, modified: tomorrow, created: Fresh, accessed: tomorrow).Build();
+
+        Assert.Equal(Fresh, ix.Modified(ix.Find(@"D:\proj")));
+        Assert.Equal(Old, ix.Accessed(ix.Find(@"D:\proj")));
+    }
+
+    [Fact]
     public void Folder_totals_cover_the_whole_subtree()
     {
         var ix = new IndexBuilder('D')

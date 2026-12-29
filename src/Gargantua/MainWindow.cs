@@ -73,7 +73,7 @@ public sealed partial class MainWindow : Form
 
             // Интерфейс управляет программой с правами администратора, поэтому чужих страниц здесь не бывает.
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-            core.WebResourceRequested += (_, e) => e.Response = Serve(environment, e.Request.Uri);
+            core.WebResourceRequested += (_, e) => { if (!IsOwnMemory(e.Request.Uri)) e.Response = Serve(environment, e.Request.Uri); };
             core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Origin, StringComparison.Ordinal);
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.ProcessFailed += (_, e) =>
@@ -98,6 +98,9 @@ public sealed partial class MainWindow : Form
         BeginInvoke(() => { try { _web?.CoreWebView2?.PostWebMessageAsJson(json); } catch (InvalidOperationException) { } catch (COMException) { } });
     }
 
+    /// Текстуры модели интерфейс распаковывает у себя в памяти и читает оттуда же.
+    static bool IsOwnMemory(string uri) => uri.StartsWith("blob:" + Origin, StringComparison.Ordinal) || uri.StartsWith("data:", StringComparison.Ordinal);
+
     CoreWebView2WebResourceResponse Serve(CoreWebView2Environment environment, string uri)
     {
         var stream = uri.StartsWith(Origin, StringComparison.Ordinal) ? Find(Uri.UnescapeDataString(new Uri(uri).AbsolutePath.TrimStart('/'))) : null;
@@ -105,9 +108,9 @@ public sealed partial class MainWindow : Form
         var type = Path.GetExtension(new Uri(uri).AbsolutePath) switch
         {
             ".js" => "text/javascript", ".css" => "text/css", ".svg" => "image/svg+xml", ".woff2" => "font/woff2", ".json" => "application/json", ".png" => "image/png", ".jpg" => "image/jpeg",
-            ".webp" => "image/webp", ".avif" => "image/avif", ".bin" => "application/octet-stream", _ => "text/html; charset=utf-8",
+            ".webp" => "image/webp", ".avif" => "image/avif", ".glb" => "model/gltf-binary", ".bin" => "application/octet-stream", _ => "text/html; charset=utf-8",
         };
-        const string policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:";
+        const string policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob:; media-src 'self' blob:";
         return environment.CreateWebResourceResponse(stream, 200, "OK", $"Content-Type: {type}\nCache-Control: no-store\nContent-Security-Policy: {policy}");
     }
 

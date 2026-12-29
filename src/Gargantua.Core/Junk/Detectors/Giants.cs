@@ -66,11 +66,11 @@ public sealed class Squeeze : IDetector
             while (stack.Count > 0)
             {
                 var (dir, depth) = stack.Pop();
-                if (!dir.IsRoot && !IsContainer(dir) && Offer(x, dir) is { } f) { yield return f; continue; }
+                if (!dir.IsRoot && !IsContainer(dir) && !HoldsTemp(x, dir) && Offer(x, dir) is { } f) { yield return f; continue; }
                 // Сюда попадаем из простой папки-полки или когда целиком сжимать невыгодно: ищем выгодное глубже.
                 if (depth < MaxDepth)
                     foreach (var c in dir.Children)
-                        if (c.IsDir && loose.GetValueOrDefault(c.Id) >= MinData && !x.IsForeign(c.Path)) stack.Push((c, depth + 1));
+                        if (c.IsDir && loose.GetValueOrDefault(c.Id) >= MinData && !x.IsForeign(c.Path) && !IsTemp(x, c)) stack.Push((c, depth + 1));
             }
         }
     }
@@ -82,6 +82,11 @@ public sealed class Squeeze : IDetector
         foreach (var c in dir.Children) { if (c.IsDir) folders++; else files++; }
         return folders > 0 && files <= 3;
     }
+
+    /// Временная папка живёт своей жизнью: там рабочие файлы программ, а старое найдёт детектор мусора.
+    static bool IsTemp(ScanContext x, Node dir) => x.Facts.TempDirs.Any(t => ScanContext.IsUnder(dir.Path, t));
+    static bool HoldsTemp(ScanContext x, Node dir) => x.Facts.TempDirs.Any(t => ScanContext.IsUnder(t, dir.Path));
+
     static Finding? Offer(ScanContext x, Node dir)
     {
         if (x.IsRunning(dir.Path)) return null;

@@ -152,6 +152,10 @@ public sealed class VolumeIndex
                 if (c < _s.Records && IsDir(c)) order.Add(c);
         DirCount = order.Count;
 
+        // Файл с датой из будущего (сбитые часы, распакованный архив) не должен вечно омолаживать папку.
+        var horizon = UnixTime.FromDate(DateTime.UtcNow.AddDays(1));
+        uint Sane(uint time, uint fallback) => time <= horizon ? time : fallback <= horizon ? fallback : 0;
+
         var flags = _s.Flags;
         for (var i = order.Count - 1; i >= 0; i--)
         {
@@ -165,8 +169,8 @@ public sealed class VolumeIndex
                 size += _s.Size[c];
                 clusters += _s.Clusters[c];
                 files += (flags[c] & NodeFlags.Directory) != 0 ? _files[c] : 1;
-                modified = Math.Max(modified, _s.Modified[c]);
-                accessed = Math.Max(accessed, _s.Accessed[c]);
+                modified = Math.Max(modified, Sane(_s.Modified[c], _s.Created[c]));
+                accessed = Math.Max(accessed, Sane(_s.Accessed[c], 0));
             }
             _s.Size[dir] = size;
             _s.Clusters[dir] = (uint)Math.Min(clusters, uint.MaxValue);

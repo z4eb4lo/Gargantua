@@ -217,4 +217,16 @@ public class SqueezeTests
             .File(@"D:\work\done\1.bgra", 4 * GB, days: 30, flags: NodeFlags.Wof)
             .File(@"D:\work\live\1.bgra", 4 * GB, days: 0.5)
             .Run(new Squeeze()));
+
+    [Fact]
+    public void Temporary_folder_is_a_workplace_and_is_left_alone()
+    {
+        var f = Assert.Single(new Scene().With(x => x with { PredictRatio = _ => 0.2, TempDirs = [@"D:\Caches\Temp"] })
+            .File(@"D:\Caches\Temp\render\1.bgra", 4 * GB, days: 30)
+            .File(@"D:\Caches\sounds\1.wav", 3 * GB, days: 30)
+            .Run(new Squeeze()));
+
+        Assert.Equal([@"D:\Caches\sounds"], f.Paths());
+        Assert.Equal(3 * GB, f.Bytes);
+    }
 }
