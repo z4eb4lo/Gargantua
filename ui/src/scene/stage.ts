@@ -27,6 +27,8 @@ export interface Frame {
   readonly height: number
   /** Кадр одной лишь дыры: в альфе видно, сколько света проходит сзади. */
   readonly hole: T.Texture
+  /** Готовая сцена этого кадра до слоёв в полном разрешении: её можно преломлять. */
+  scene: T.Texture
   readonly heat: number
   readonly calm: boolean
 }
@@ -52,7 +54,7 @@ export class Stage {
   readonly glow = new Spring(1, 1, 2.2)
   readonly stars = new Spring(1, 1, 2.2)
   readonly reach = new Spring(11.5, 11.5, 1.8)
-  readonly flash = new Spring(0, 0, 3.2)
+  readonly flash = new Spring(0, 0, 4.6)
   readonly flashTint = new T.Color(1, 0.8, 0.6)
   readonly spots = Array.from({ length: 6 }, () => new T.Vector4(0, 0, 0, 1))
   calm = false
@@ -215,7 +217,7 @@ export class Stage {
     this.shadow.y = (0.5 - now.y * 0.5) * this.height * css
     this.shadow.r = (sin / Math.sqrt(1 - sin * sin)) * pxPerTan * css
 
-    const frame: Frame = { gl, camera: cam, rig, time: this.time, dt, width: this.width, height: this.height, hole: this.raw.texture, heat: this.heat.x, calm: this.calm }
+    const frame: Frame = { gl, camera: cam, rig, time: this.time, dt, width: this.width, height: this.height, hole: this.raw.texture, scene: this.raw.texture, heat: this.heat.x, calm: this.calm }
     for (const l of this.layers) l.step?.(frame)
 
     const u = this.hole.uniforms
@@ -255,6 +257,7 @@ export class Stage {
     this.sizeWas = size; this.rollWas = now.roll; this.fresh = false
 
     let hdr = next
+    frame.scene = next.texture
     if (this.layers.some(l => l.crispActive)) {
       this.copy.uniforms.uSource.value = next.texture
       this.copy.draw(gl, this.crisp)

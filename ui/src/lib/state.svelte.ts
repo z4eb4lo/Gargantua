@@ -1,0 +1,286 @@
+import { SvelteMap, SvelteSet } from 'svelte/reactivity'
+import { ask, on } from './bridge'
+import { director } from './director'
+import { sound } from './sound'
+import type { Rank } from '../scene/comet'
+import type {
+  Batch, Check, DevourStep, Drive, Fate, Finding, Game, Hello, Latency, Machine, Meal, Measurement, Program, Pulse, Quasar, QuasarSettings, Scan, ScanStep, Section, Session, Settings, TuneResult, TuneStep, Verdict,
+} from './types'
+
+export type Job = 'scan' | 'devour' | 'bench' | 'tune' | 'xray'
+export type Course = 'waiting' | 'eating' | 'done' | 'kept'
+
+export const SECTIONS: { id: Section; name: string }[] = [
+  { id: 'horizon', name: 'Горизонт' }, { id: 'accretion', name: 'Аккреция' }, { id: 'quasar', name: 'Квазар' },
+  { id: 'iron', name: 'Железо' }, { id: 'blackbox', name: 'Чёрный ящик' }, { id: 'hawking', name: 'Излучение' },
+]
+
+const GIB = 1024 ** 3
+export const rankOf = (bytes: number): Rank => bytes > 10 * GIB ? 2 : bytes > GIB ? 1 : 0
+const PAST = 90
+
+/** Всё, что знает интерфейс. Большие ответы движка хранятся как есть, без глубоких прокси. */
+class App {
+  ready = $state(false)
+  section = $state<Section>('horizon')
+  visible = $state(true)
+  maximized = $state(false)
+  version = $state('')
+  settings = $state.raw<Settings>({ quasar: { off: [], auto: [], gpuWatts: 0, coreOffset: 0, memoryOffset: 0, record: true, fates: {} }, ignored: [], sound: true, reducedMotion: false })
+  autostart = $state(false)
+  drives = $state.raw<Drive[]>([])
+  games = $state.raw<Game[]>([])
+  quasar = $state.raw<Quasar>({ mood: 'off', byHand: false, since: null, game: null, report: [], stages: [] })
+  sessions = $state.raw<Session[]>([])
+  batches = $state.raw<Batch[]>([])
+  bench = $state.raw<Measurement[]>([])
+  machine = $state.raw<Machine | null>(null)
+  programs = $state.raw<Program[] | null>(null)
+  pulse = $state.raw<Pulse | null>(null)
+  /** Последние полторы минуты датчиков: рисуются на холсте, поэтому без реактивности. */
+  readonly past = { gpu: [] as number[], cpu: [] as number[], ram: [] as number[], watts: [] as number[] }
+
+  job = $state<Job | null>(null)
+  notice = $state.raw<{ text: string; bad: boolean; key: number } | null>(null)
+
+  scan = $state.raw<Scan | null>(null)
+  readonly picked = new SvelteSet<string>()
+  scanStep = $state.raw<ScanStep | null>(null)
+  found = $state.raw<Finding[]>([])
+  hovered = $state<string | null>(null)
+
+  readonly courses = new SvelteMap<string, Course>()
+  devourStep = $state.raw<DevourStep | null>(null)
+  eaten = $state(0)
+  meal = $state.raw<Meal | null>(null)
+  /** Комета летит: список уже ушёл, итог ещё не показан. */
+  flying = $state(false)
+
+  benchStep = $state.raw<{ stage: string; fraction: number } | null>(null)
+  tuneSteps = $state.raw<TuneStep[]>([])
+  tuned = $state.raw<TuneResult | null>(null)
+  latency = $state.raw<Latency | null>(null)
+
+  readonly gain = $derived((this.scan?.findings ?? []).reduce((sum, f) => sum + (this.picked.has(f.id) ? f.gain : 0), 0))
+  readonly selection = $derived((this.scan?.findings ?? []).filter(f => this.picked.has(f.id)))
+  readonly burning = $derived(this.quasar.mood === 'on' || this.quasar.mood === 'igniting')
+
+  async init() {
+    on<ScanStep>('scan', s => this.scanned(s))
+    on<DevourStep>('devour', s => this.devoured(s))
+    on<{ stage: string; fraction: number }>('bench', s => { this.benchStep = s })
+    on<TuneStep>('tune', s => { this.tuneSteps = [...this.tuneSteps, s] })
+    on<Latency>('xray', l => { this.latency = l })
+    on<Quasar>('quasar', q => this.shine(q))
+    on<Session>('session', s => { this.sessions = [s, ...this.sessions.filter(x => x.id !== s.id)] })
+    on<Pulse>('pulse', p => this.beat(p))
+    on<boolean>('visible', v => { this.visible = v })
+    on<boolean>('maximized', v => { this.maximized = v })
+    on<Section>('section', s => this.go(s))
+
+    const h = await ask<Hello>('hello')
+    Object.assign(this, { version: h.version, settings: h.settings, autostart: h.autostart, drives: h.drives, games: h.games, sessions: h.sessions, batches: h.quarantine, bench: h.bench })
+    sound.on = h.settings.sound
+    this.quasar = h.quasar
+    if (h.scan) this.adopt(h.scan)
+    this.ready = true
+    this.inspect()
+  }
+
+  go(section: Section) {
+    if (section === this.section) return
+    this.section = section
+    this.hovered = null
+    sound.fly()
+  }
+
+  say(text: string, bad = false) {
+    const key = Date.now()
+    this.notice = { text, bad, key }
+    if (bad) sound.fail()
+    setTimeout(() => { if (this.notice?.key === key) this.notice = null }, bad ? 9000 : 5000)
+  }
+
+  /** Одна тяжёлая работа за раз. Ошибка показывается человеку, а не теряется. */
+  private async run<T>(job: Job, work: () => Promise<T>) {
+    if (this.job) return
+    this.job = job
+    try { return await work() }
+    catch (e) { if ((e as Error).message !== 'остановлено') this.say((e as Error).message, true) }
+    finally { this.job = null }
+  }
+  async attempt<T>(work: () => Promise<T>) {
+    try { return await work() } catch (e) { this.say((e as Error).message, true) }
+  }
+  stop() { void ask('stop') }
+
+  private beat(p: Pulse) {
+    this.pulse = p
+    const push = (list: number[], v: number) => { list.push(v); if (list.length > PAST) list.shift() }
+    push(this.past.cpu, p.cpu.load); push(this.past.ram, 1 - p.memory.available / p.memory.total)
+    if (p.gpu) { push(this.past.gpu, p.gpu.load); push(this.past.watts, p.gpu.watts) }
+  }
+
+  // Аккреция
+
+  startScan() {
+    if (this.job) return
+    this.section = 'accretion'
+    this.meal = null
+    this.found = []
+    this.scan = null
+    this.picked.clear()
+    this.scanStep = { fraction: 0, stage: 'Открываю диски', files: 0, drives: {}, found: null }
+    sound.fly()
+    void this.run('scan', async () => { this.adopt(await ask<Scan>('scan')); sound.back() }).finally(() => { this.scanStep = null })
+  }
+
+  private scanned(s: ScanStep) {
+    this.scanStep = s
+    if (s.found) this.found = [...this.found, s.found]
+  }
+
+  private adopt(scan: Scan) {
+    this.scan = scan
+    this.drives = scan.drives
+    this.picked.clear()
+    for (const f of scan.findings) if (f.selected) this.picked.add(f.id)
+  }
+
+  toggle(f: Finding, to = !this.picked.has(f.id)) {
+    if (f.method === 'advice' || this.job) return
+    if (to) this.picked.add(f.id); else this.picked.delete(f.id)
+  }
+
+  async ignore(f: Finding) {
+    if (!this.scan) return
+    const settings = await this.attempt(() => ask<Settings>('ignore', { id: f.id }))
+    if (!settings) return
+    this.settings = settings
+    this.picked.delete(f.id)
+    this.scan = { ...this.scan, findings: this.scan.findings.filter(x => x.id !== f.id) }
+    this.say(`Запомнил: «${f.title}» больше не предлагаю`)
+  }
+
+  devour() {
+    const ids = this.selection.map(f => f.id)
+    if (!ids.length || this.job) return
+    this.courses.clear()
+    for (const id of ids) this.courses.set(id, 'waiting')
+    this.eaten = 0
+    this.settled = 0
+    void this.run('devour', async () => {
+      const r = await ask<{ report: Meal; scan: Scan | null; quarantine: Batch[] }>('devour', { ids })
+      this.batches = r.quarantine
+      await director.settled()
+      this.flying = true
+      const rank = rankOf(r.report.eaten)
+      sound.streak(1.7)
+      await new Promise<void>(land => director.comet(rank, land))
+      sound.impact(rank)
+      this.meal = r.report
+      if (r.scan) this.adopt(r.scan)
+      this.drives = r.report.drives.map(d => ({ letter: d.letter, total: d.total, free: d.after }))
+      this.flying = false
+    }).finally(() => { this.devourStep = null; this.flying = false; this.courses.clear() })
+  }
+
+  private settled = 0
+  private devoured(s: DevourStep) {
+    this.devourStep = s
+    const f = this.scan?.findings.find(x => x.id === s.findingId)
+    if (!f) return
+    if (!s.done) {
+      this.courses.set(f.id, 'eating')
+      this.eaten = this.settled + s.bytes
+      director.pull(f.id, Math.min(0.95, 0.12 + s.bytes / Math.max(1, f.gain)))
+    } else {
+      this.settled += s.bytes
+      this.eaten = this.settled
+      const gone = s.bytes > 0 || s.files > 0
+      this.courses.set(f.id, gone ? 'done' : 'kept')
+      if (gone) director.pull(f.id, 1); else director.spare(f.id)
+    }
+  }
+
+  async restore(b: Batch) {
+    const r = await this.attempt(() => ask<{ returned: number; renamed: number; failed: { path: string; reason: string }[]; quarantine: Batch[] }>('restore', { id: b.id }))
+    if (!r) return
+    this.batches = r.quarantine
+    if (r.failed.length) this.say(`Вернулось ${r.returned}, не вышло ${r.failed.length}: ${r.failed[0].reason}`, true)
+    else { sound.back(); this.say(`«${b.title}» снова на месте`) }
+  }
+  async purge(b: Batch) {
+    const r = await this.attempt(() => ask<{ bytes: number; files: number; skippedCount: number; quarantine: Batch[] }>('purge', { id: b.id }))
+    if (!r) return
+    this.batches = r.quarantine
+    sound.gulp(0.7)
+  }
+
+  // Квазар
+
+  private shine(q: Quasar) {
+    const was = this.quasar.mood
+    this.quasar = q
+    if (was !== q.mood && q.mood === 'on') sound.ignite()
+    if (was === 'on' && q.mood !== 'on') sound.quench()
+  }
+  ignite() { return this.attempt(async () => this.shine(await ask<Quasar>('ignite'))) }
+  extinguish() { return this.attempt(async () => this.shine(await ask<Quasar>('extinguish'))) }
+
+  async change(part: Partial<Omit<Settings, 'quasar'>> & { quasar?: Partial<QuasarSettings> }) {
+    const s = await this.attempt(() => ask<Settings>('settings', part))
+    if (s) { this.settings = s; sound.on = s.sound }
+  }
+  flip(list: 'off' | 'auto', id: string) {
+    const now = this.settings.quasar[list]
+    sound.tap(list === 'off' ? now.includes(id) : !now.includes(id))
+    return this.change({ quasar: { [list]: now.includes(id) ? now.filter(x => x !== id) : [...now, id] } })
+  }
+  async setAutostart(onNow: boolean) {
+    const r = await this.attempt(() => ask<boolean>('autostart', { on: onNow }))
+    if (r !== undefined) { this.autostart = r; sound.tap(r) }
+  }
+  async lookAround() { this.programs = await this.attempt(() => ask<Program[]>('background')) ?? this.programs }
+  async decide(p: Program, fate: Fate | null) {
+    const fates = { ...this.settings.quasar.fates }
+    if (fate) fates[p.name] = fate; else delete fates[p.name]
+    await this.change({ quasar: { fates } })
+    await this.lookAround()
+  }
+  tune() {
+    this.tuneSteps = []
+    this.tuned = null
+    return this.run('tune', async () => {
+      const r = await ask<{ result: TuneResult; settings: Settings }>('tune')
+      this.tuned = r.result
+      this.settings = r.settings
+    })
+  }
+
+  // Железо
+
+  async inspect() { this.machine = await this.attempt(() => ask<Machine>('machine')) ?? this.machine }
+  async repair(c: Check, undo = false) {
+    const m = await this.attempt(() => ask<Machine>(undo ? 'unrepair' : 'repair', { id: c.id }))
+    if (!m) return
+    this.machine = m
+    sound.tap(!undo)
+    this.say(undo ? `${c.title}: вернул как было` : c.restart ? `${c.title}: сделано, подействует после перезагрузки` : `${c.title}: сделано`)
+  }
+  measure() {
+    return this.run('bench', async () => { this.benchStep = { stage: 'Готовлюсь', fraction: 0 }; this.bench = await ask<Measurement[]>('bench') }).finally(() => { this.benchStep = null })
+  }
+  listen(seconds: number) { this.latency = null; return this.run('xray', async () => { this.latency = await ask<Latency>('xray', { seconds }) }) }
+
+  // Чёрный ящик
+
+  session(id: string) { return this.attempt(() => ask<{ session: Session; verdict: Verdict } | null>('session', { id })) }
+  async forget(id: string) { this.sessions = await this.attempt(() => ask<Session[]>('forget', { id })) ?? this.sessions }
+
+  reveal(path: string) { void this.attempt(() => ask('reveal', { path })) }
+  open(what: 'features' | 'log' | 'home') { void this.attempt(() => ask('open', { what })) }
+  window(action: 'minimize' | 'maximize' | 'fullscreen' | 'close') { void ask('window', { action }) }
+}
+
+export const app = new App()

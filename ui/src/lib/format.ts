@@ -1,0 +1,73 @@
+const NB = '\u00a0', THIN = '\u202f'
+const UNITS = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ']
+
+/** 1234.5 → «1 234,5». */
+export function num(n: number, digits = 0) {
+  const [whole, part] = Math.abs(n).toFixed(digits).split('.')
+  return (n < 0 && Number(n.toFixed(digits)) !== 0 ? '−' : '') + whole.replace(/\B(?=(\d{3})+$)/g, THIN) + (part ? ',' + part : '')
+}
+
+/** Объём отдельно числом и единицей: число набирается крупно. */
+export function split(bytes: number) {
+  let v = Math.abs(bytes), i = 0
+  while (v >= 1000 && i < UNITS.length - 1) { v /= 1024; i++ }
+  return { n: num(v, i < 3 || v >= 99.95 ? 0 : v >= 0.095 || v === 0 ? 1 : 2), unit: UNITS[i] }
+}
+
+export const size = (bytes: number) => { const s = split(bytes); return s.n + NB + s.unit }
+
+export function plural(n: number, one: string, few: string, many: string) {
+  const a = Math.abs(Math.trunc(n)) % 100, b = a % 10
+  return a > 10 && a < 20 ? many : b === 1 ? one : b > 1 && b < 5 ? few : many
+}
+export const count = (n: number, one: string, few: string, many: string) => num(n) + NB + plural(n, one, few, many)
+export const files = (n: number) => count(n, 'файл', 'файла', 'файлов')
+
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
+export function day(iso: string | Date) {
+  const d = new Date(iso)
+  return `${d.getDate()}${NB}${MONTHS[d.getMonth()]}${d.getFullYear() === new Date().getFullYear() ? '' : NB + d.getFullYear()}`
+}
+export const clock = (iso: string | Date) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+
+export function ago(iso: string) {
+  const days = Math.floor((Date.now() - +new Date(iso)) / 864e5)
+  if (days < 1) return 'сегодня'
+  if (days === 1) return 'вчера'
+  if (days < 45) return `${count(days, 'день', 'дня', 'дней')} назад`
+  if (days < 700) return `${count(Math.round(days / 30.4), 'месяц', 'месяца', 'месяцев')} назад`
+  return `${count(Math.round(days / 365), 'год', 'года', 'лет')} назад`
+}
+
+export function left(iso: string) {
+  const hours = (+new Date(iso) - Date.now()) / 36e5
+  if (hours <= 0) return 'вот-вот'
+  if (hours < 24) return count(Math.max(1, Math.floor(hours)), 'час', 'часа', 'часов')
+  return count(Math.floor(hours / 24), 'день', 'дня', 'дней')
+}
+
+/** Длительность часами: 1:04:09 или 4:09. */
+export function span(seconds: number) {
+  const s = Math.max(0, Math.floor(seconds)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
+  const two = (n: number) => String(n).padStart(2, '0')
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`
+}
+export function hours(seconds: number) {
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))}${NB}мин`
+  return num(seconds / 3600, seconds < 36000 ? 1 : 0) + NB + 'ч'
+}
+
+/** Конец длинного пути важнее начала: режем середину. */
+export function trail(path: string, max = 64) {
+  if (path.length <= max) return path
+  const parts = path.split('\\'), tail: string[] = []
+  let room = max - parts[0].length - 3
+  for (let i = parts.length - 1; i > 0; i--) {
+    if (parts[i].length + 1 > room && tail.length) break
+    tail.unshift(parts[i]); room -= parts[i].length + 1
+  }
+  const name = tail.join('\\')
+  return `${parts[0]}\\…\\${name.length > max ? '…' + name.slice(-max + 6) : name}`
+}
+
+export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x))
