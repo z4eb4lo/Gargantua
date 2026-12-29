@@ -9,9 +9,10 @@ using Gargantua.Core.Platform;
 namespace Gargantua.Core.Quasar.Stages;
 
 /// Осматривает фон: кто есть, кто звучит, кто качает. Общий для ступеней, чтобы не делать работу дважды.
-public sealed partial class BackgroundScout(int ownPid)
+public sealed partial class BackgroundScout(int ownPid, Func<ProcessInfo, bool>? isGame = null)
 {
     const long BusyPerSecond = 1 << 20;
+    const double DrawingLoad = 12;
 
     readonly Lock _gate = new();
     readonly ConcurrentDictionary<string, string> _titles = new(StringComparer.OrdinalIgnoreCase);
@@ -48,10 +49,23 @@ public sealed partial class BackgroundScout(int ownPid)
             var busy = all.Where(p => old.TryGetValue(p.Id, out var o) && o.StartTicks == p.StartTicks && (p.IoBytes - o.IoBytes) / seconds > BusyPerSecond).Select(p => p.Id).ToHashSet();
             _before = (now, all);
 
-            var verdicts = BackgroundPolicy.Judge(all, new(x.GamePid, ownPid, FrontPid(), AudioSessions.Active(), busy, x.Settings.Fates));
+            var verdicts = BackgroundPolicy.Judge(all, new(x.GamePid, ownPid, FrontPid(), AudioSessions.Active(), busy, x.Settings.Fates)
+            {
+                Games = isGame is null ? new HashSet<int>() : all.Where(isGame).Select(p => p.Id).ToHashSet(),
+                Drawing = x.GamePid == 0 ? WhoDraws() : new HashSet<int>(),
+            });
             _seen = (Environment.TickCount64, all, verdicts);
             return (all, verdicts);
         }
+    }
+
+    Counter? _engines;
+
+    /// Кто заметно нагружает 3D-блок видеокарты. Имена счётчиков начинаются с «pid_1234_».
+    HashSet<int> WhoDraws()
+    {
+        if (_engines is null) { _engines = new(@"\GPU Engine(*engtype_3D)\Utilization Percentage"); Thread.Sleep(500); }
+        return [.. _engines.NextAll().Where(e => e.Value > DrawingLoad).Select(e => e.Key.Split('_')).Where(k => k.Length > 1 && int.TryParse(k[1], out _)).Select(k => int.Parse(k[1]))];
     }
 
     /// «Google Chrome» вместо «chrome».

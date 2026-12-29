@@ -1,0 +1,48 @@
+using Gargantua.Core.Platform;
+using Gargantua.Core.Quasar;
+
+namespace Gargantua.Tests.Quasar;
+
+public class GameWatcherTests
+{
+    static readonly Game Genshin = new("genshin", "Genshin Impact", @"E:\Genshin Impact game", ["GenshinImpact.exe"], "HoYoPlay");
+    static readonly Game Dota = new("steam-570", "Dota 2", @"E:\steam\steamapps\common\dota 2 beta", [], "Steam");
+
+    static ProcessInfo P(int id, string path, long mb = 2000) => new(id, 1, Path.GetFileName(path), mb << 20, mb << 20, 0, id, 40, 1, path);
+
+    static Running? Find(params ProcessInfo[] all) => GameWatcher.Match(all, [Genshin, Dota], p => p.Path);
+
+    [Fact]
+    public void Game_with_a_known_process_is_recognised_at_once_even_while_it_is_small() =>
+        Assert.Equal(10, Find(P(5, @"C:\Windows\explorer.exe"), P(10, @"E:\Genshin Impact game\GenshinImpact.exe", 20))?.Pid);
+
+    [Fact]
+    public void Namesake_from_another_folder_is_not_the_game() =>
+        Assert.Null(Find(P(10, @"C:\Temp\GenshinImpact.exe")));
+
+    [Fact]
+    public void Steam_game_is_recognised_by_its_folder() =>
+        Assert.Equal("steam-570", Find(P(20, @"E:\steam\steamapps\common\dota 2 beta\game\bin\win64\dota2.exe"))?.Game.Id);
+
+    [Theory]
+    [InlineData("UnityCrashHandler64.exe")]
+    [InlineData("CrashReportClient.exe")]
+    [InlineData("start_protected_game.exe")]
+    [InlineData("EasyAntiCheat_EOS.exe")]
+    [InlineData("GameLauncher.exe")]
+    [InlineData("vc_redist.x64.exe")]
+    public void Helpers_in_the_game_folder_are_not_the_game(string helper) =>
+        Assert.Null(Find(P(20, @"E:\steam\steamapps\common\dota 2 beta\" + helper)));
+
+    [Fact]
+    public void Small_unknown_process_waits_until_it_grows() =>
+        Assert.Null(Find(P(20, @"E:\steam\steamapps\common\dota 2 beta\stub.exe", 30)));
+
+    [Fact]
+    public void Of_several_processes_the_heaviest_is_the_game() =>
+        Assert.Equal(21, Find(P(20, @"E:\steam\steamapps\common\dota 2 beta\ui.exe", 300), P(21, @"E:\steam\steamapps\common\dota 2 beta\dota2.exe", 4000))?.Pid);
+
+    [Fact]
+    public void Folder_with_a_similar_name_is_a_different_folder() =>
+        Assert.Null(Find(P(20, @"E:\steam\steamapps\common\dota 2 beta tools\editor.exe")));
+}

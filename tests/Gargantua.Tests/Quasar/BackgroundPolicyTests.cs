@@ -154,6 +154,18 @@ public class BackgroundPolicyTests
     }
 
     [Fact]
+    public void Game_that_is_not_recognised_yet_is_already_protected()
+    {
+        Run(500, Explorer, "GenshinImpact.exe", 300);
+        Run(501, Explorer, "UnknownIndie.exe", 900);
+
+        var verdicts = BackgroundPolicy.Judge(_all, new(0, Own, 0, new HashSet<int>(), new HashSet<int>(), new Dictionary<string, Fate>()) { Games = new HashSet<int> { 500 }, Drawing = new HashSet<int> { 501 } });
+
+        Assert.Equal(Fate.Leave, verdicts[500].Fate);
+        Assert.Equal(Fate.Leave, verdicts[501].Fate);
+    }
+
+    [Fact]
     public void Window_in_front_is_never_frozen()
     {
         Run(300, Explorer, "chrome.exe"); Run(301, 300, "chrome.exe");

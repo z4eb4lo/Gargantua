@@ -10,6 +10,11 @@ switch (args.FirstOrDefault())
     case "ls": Ls(args[1..]); break;
     case "scan": Scan(args.Contains("-v")); break;
     case "gpu": Hardware.Gpu(); break;
+    case "metronome": Metronome.Run(double.Parse(args[1]), double.Parse(args[2]), int.Parse(args[3]), args.Contains("front")); break;
+    case "controller": QuasarLive.Controller(args[1]); break;
+    case "verify-frames": Metronome.Verify(double.Parse(args[1]), double.Parse(args[2]), int.Parse(args[3])); break;
+    case "sensors": Hardware.Sensors(); break;
+    case "frames": Hardware.Frames(int.Parse(args[1]), int.Parse(args[2])); break;
     case "quasar": QuasarLive.Run(); break;
     case "freeze": QuasarLive.Freeze(); break;
     case "judge": QuasarLive.Judge(); break;

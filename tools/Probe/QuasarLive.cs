@@ -3,10 +3,61 @@ using System.ServiceProcess;
 using Gargantua.Core.Platform;
 using Gargantua.Core.Quasar;
 using Gargantua.Core.Quasar.Stages;
+using Gargantua.Core.Recorder;
 
 /// Проверка игрового режима на настоящей системе: применить, прочитать обратно, откатить, прочитать обратно.
-static class QuasarLive
+static partial class QuasarLive
 {
+    [System.Runtime.InteropServices.LibraryImport("user32")] private static partial nint GetForegroundWindow();
+    [System.Runtime.InteropServices.LibraryImport("user32")] [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] private static partial bool SetForegroundWindow(nint window);
+    [System.Runtime.InteropServices.LibraryImport("user32")] private static partial void keybd_event(byte key, byte scan, uint flags, nuint extra);
+
+    /// Windows отдаёт передний план только тому, у кого только что был ввод: имитируем нажатие Alt.
+    public static void BringToFront(nint window) { keybd_event(0x12, 0, 0, 0); SetForegroundWindow(window); keybd_event(0x12, 0, 2, 0); }
+
+    /// Полный путь: запуск игры, розжиг, заморозка, Alt+Tab, выход, запись сессии.
+    public static void Controller(string fakeGame)
+    {
+        ProcessControl.RaisePrivileges();
+        var clock = Stopwatch.StartNew();
+        void Say(string text) => Console.WriteLine($"{clock.Elapsed.TotalSeconds,5:0.0} с  {text}");
+        var home = Path.Combine(Path.GetTempPath(), "gargantua-probe", "controller");
+        using var nv = Nvml.Open();
+        using var sensors = new SensorHub(nv);
+        var game = new Game("fake", "Подставная игра", Path.GetDirectoryName(fakeGame)!, [Path.GetFileName(fakeGame)], "тест");
+        var watcher = new GameWatcher(() => [game]);
+        var scout = new BackgroundScout(Environment.ProcessId, watcher.BelongsToGame);
+        var engine = new QuasarEngine([new PowerStage(), new GpuPowerStage(nv), new GpuClocksStage(nv), new ConfineStage(scout), new FreezeStage(scout), new ServicesStage(), new ScreenStage()], new Journal(Path.Combine(home, "quasar.json")));
+        var store = new SessionStore(Path.Combine(home, "sessions"));
+        using var c = new QuasarController(engine, watcher, new(sensors, store, nv, 5), () => new QuasarSettings { Auto = ["fake"] });
+        var mood = QuasarMood.Off;
+        c.Changed += () => { if (c.Mood != mood) Say($"квазар: {mood = c.Mood}"); };
+        watcher.Focus += f => Say($"игра {(f ? "на экране" : "свёрнута")}");
+        Session? saved = null;
+        c.Recorded += s => saved = s;
+
+        var target = ProcessList.Snapshot().Where(p => p.Name == "chrome.exe").ToArray();
+        long Cpu() => ProcessList.Snapshot().Where(p => target.Any(t => t.Id == p.Id)).Sum(p => p.CpuTicks);
+        string Chrome() { var a = Cpu(); Thread.Sleep(1500); return $"{(Cpu() - a) / 10_000.0:0.0} мс процессора за 1,5 с у {target.Length} процессов Chrome"; }
+
+        var before = GetForegroundWindow();
+        c.Start();
+        Say("жду игру; до неё: " + Chrome());
+        using var p = Process.Start(new ProcessStartInfo(fakeGame, ["metronome", "4", "40", "24", "front"]) { UseShellExecute = false, CreateNoWindow = true })!;
+        Thread.Sleep(9000);
+        foreach (var r in c.Report) Say($"   {r.Status,-8} {r.Title}: {r.Detail}");
+        Say("во время игры: " + Chrome());
+        BringToFront(before);
+        Thread.Sleep(400);
+        Say("после Alt+Tab: " + Chrome());
+        p.WaitForExit();
+        Thread.Sleep(5000);
+        Say($"игра закрыта; квазар {c.Mood}, план «{PowerPlans.Name(PowerPlans.Active())}», GPU {nv?.Power().CurrentWatts} Вт");
+        if (saved is null) { Say("ЗАПИСЬ НЕ СОХРАНЕНА"); return; }
+        Say($"запись {saved.Id}: {saved.Summary}, квазар {saved.Quasar}, замеров {store.Load(saved.Id)?.Samples.Count}");
+        Say("вердикт: " + Verdict.Of(saved).Headline);
+    }
+
     sealed record World(Guid Plan, bool OurPlan, int GpuWatts, int Core, int Memory, int Hz, string Services, Dictionary<(int, long), (uint, int, int)> Manners)
     {
         public static World Look(Nvml? nv)

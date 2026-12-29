@@ -1,0 +1,101 @@
+using System.ComponentModel;
+using Gargantua.Core.Platform;
+using Gargantua.Core.Quasar;
+using Gargantua.Core.Quasar.Stages;
+
+namespace Gargantua.Core.Recorder;
+
+/// Что происходит в игре прямо сейчас.
+public readonly record struct LiveFrames(double Fps, double Worst, int Seconds);
+
+/// Чёрный ящик: пишет кадры и датчики, пока идёт игра.
+public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml? gpu, int worthSaving = 60)
+{
+    sealed class Tape(Running game, FrameTrace trace)
+    {
+        public readonly Running Game = game;
+        public readonly FrameTrace Trace = trace;
+        public readonly DateTime Started = DateTime.UtcNow;
+        public readonly List<float> Frames = new(1 << 20);
+        public readonly List<Sample> Samples = new(4096);
+        public IDisposable? Pulse;
+        public bool Quasar;
+        public int GpuLimit;
+    }
+
+    readonly Lock _gate = new();
+    Tape? _tape;
+
+    public LiveFrames? Live { get; private set; }
+
+    public void Start(Running game)
+    {
+        lock (_gate)
+        {
+            if (_tape is not null) return;
+            try
+            {
+                var tape = new Tape(game, new FrameTrace(game.Pid));
+                _tape = tape;
+                tape.Pulse = sensors.Listen(p => Take(tape, p));
+            }
+            catch (Win32Exception e) { Log.Write($"Счётчик кадров не запустился: {e.Message}"); }
+        }
+    }
+
+    /// Был ли квазар зажжён: отмечается, как только это стало известно.
+    public void MarkQuasar(bool on)
+    {
+        lock (_gate)
+        {
+            if (_tape is null) return;
+            _tape.Quasar |= on;
+            try { _tape.GpuLimit = gpu?.Power().CurrentWatts ?? 0; }
+            catch (NvmlException) { }
+        }
+    }
+
+    void Take(Tape tape, Pulse p)
+    {
+        lock (_gate)
+        {
+            if (_tape != tape) return;
+            var frames = tape.Trace.Drain();
+            var front = BackgroundScout.FrontPid() == tape.Game.Pid;
+            var ms = frames.Sum();
+            var fps = ms > 0 ? frames.Length * 1000.0 / ms : 0;
+            var worst = frames.Length > 0 ? frames.Max() : 0;
+            // Свёрнутая игра рисует для галочки, в статистику такое не идёт.
+            if (front) tape.Frames.AddRange(frames);
+            var g = p.Gpu;
+            tape.Samples.Add(new()
+            {
+                T = (int)(p.At - tape.Started).TotalSeconds, Fps = Math.Round(fps, 1), Worst = Math.Round(worst, 2), Front = front,
+                GpuLoad = g?.Load ?? 0, GpuWatts = Math.Round(g?.Watts ?? 0, 1), GpuTemp = g?.Temperature ?? 0, GpuMhz = g?.CoreMhz ?? 0, Vram = (int)((g?.VramUsed ?? 0) >> 20), Brakes = g?.Brakes ?? 0,
+                CpuLoad = p.Cpu.Load, CpuPeak = p.Cpu.Peak, CpuMhz = p.Cpu.Mhz, FreeRam = (int)(p.Memory.Available >> 20),
+            });
+            Live = new(fps, worst, tape.Samples.Count);
+        }
+    }
+
+    /// Останавливает запись. Короткие запуски не сохраняются.
+    public Session? Stop()
+    {
+        Tape? tape;
+        lock (_gate) { (tape, _tape, Live) = (_tape, null, null); }
+        if (tape is null) return null;
+        tape.Pulse?.Dispose();
+        tape.Trace.Dispose();
+        if (tape.Samples.Count(s => s is { Front: true, Fps: > 1 }) < worthSaving) return null;
+
+        var g = tape.Game.Game;
+        var session = new Session
+        {
+            Id = $"{tape.Started.ToLocalTime():yyyyMMdd-HHmmss}-{g.Id}", GameId = g.Id, GameName = g.Name, Started = tape.Started, Seconds = (int)(DateTime.UtcNow - tape.Started).TotalSeconds,
+            Quasar = tape.Quasar, GpuLimit = tape.GpuLimit, VramTotal = (int)((gpu?.Card().Vram ?? 0) >> 20), RefreshHz = Display.Current().Hz,
+            Summary = FrameStats.Of(tape.Frames.ToArray()), Samples = tape.Samples,
+        };
+        store.Save(session);
+        return session;
+    }
+}

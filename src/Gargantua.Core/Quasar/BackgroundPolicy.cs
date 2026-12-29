@@ -8,7 +8,16 @@ public enum Fate { Leave, Confine, Freeze }
 public readonly record struct Sentence(Fate Fate, string Reason);
 
 /// Sounding: процессы со звуком прямо сейчас. Busy: активно качают или пишут на диск.
-public sealed record Surroundings(int GamePid, int OwnPid, int FrontPid, IReadOnlySet<int> Sounding, IReadOnlySet<int> Busy, IReadOnlyDictionary<string, Fate> Fates);
+public sealed record Surroundings(int GamePid, int OwnPid, int FrontPid, IReadOnlySet<int> Sounding, IReadOnlySet<int> Busy, IReadOnlyDictionary<string, Fate> Fates)
+{
+    static readonly HashSet<int> Nobody = [];
+
+    /// Процессы известных игр, даже если игра ещё не распознана как запущенная.
+    public IReadOnlySet<int> Games { get; init; } = Nobody;
+
+    /// Нагружают видеокарту прямо сейчас: при ручном розжиге это, скорее всего, и есть игра.
+    public IReadOnlySet<int> Drawing { get; init; } = Nobody;
+}
 
 /// Решает судьбу фоновых программ. Чистая логика: ничего не открывает и не меняет.
 public static class BackgroundPolicy
@@ -92,7 +101,7 @@ public static class BackgroundPolicy
     {
         bool Any(HashSet<string> names) => members.Any(m => names.Contains(m.ShortName));
 
-        if (isGame) return new(Fate.Leave, "сама игра");
+        if (isGame || members.Any(m => x.Games.Contains(m.Id))) return new(Fate.Leave, "сама игра");
         if (members.Any(m => m.Id == x.OwnPid)) return new(Fate.Leave, "это я");
         if (Any(Network)) return new(Fate.Leave, "сеть не трогаю");
         if (Any(Launchers)) return new(Fate.Leave, "запускает игры");
@@ -100,6 +109,7 @@ public static class BackgroundPolicy
         if (members.FirstOrDefault(m => x.Fates.ContainsKey(m.ShortName)) is { } ruled) return new(x.Fates[ruled.ShortName], "твоё решение");
         if (members.Any(m => x.Sounding.Contains(m.Id))) return new(Fate.Leave, "звучит прямо сейчас");
         if (members.Any(m => m.Id == x.FrontPid)) return new(Fate.Leave, "открыто перед тобой");
+        if (members.Any(m => x.Drawing.Contains(m.Id))) return new(Fate.Leave, "рисует на видеокарте");
         if (root.Session == 0) return null;
         if (!Sleepers.Contains(root.ShortName)) return null;
         if (Any(Workers)) return new(Fate.Confine, "внутри идёт работа");

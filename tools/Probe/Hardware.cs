@@ -2,6 +2,32 @@ using Gargantua.Core.Platform;
 
 static class Hardware
 {
+    public static void Sensors()
+    {
+        foreach (var d in Disks.All()) Console.WriteLine($"{d.Number} [{d.Letters}] {d.Model}, {d.Kind}, {d.Size / 1e9:0} ГБ, {d.Health}");
+        using var cpu = new CpuMeter();
+        using var gpu = new Counter(@"\GPU Engine(*engtype_3D)\Utilization Percentage");
+        for (var i = 0; i < 4; i++) { Thread.Sleep(1000); var r = cpu.Read(); Console.WriteLine($"процессор {r.Load} %, пик {r.Peak} %, {r.Mhz} МГц (база {CpuMeter.BaseMhz}) [{string.Join(" ", r.Threads)}]"); }
+        Console.WriteLine(Memory.Read());
+        Console.WriteLine("рисуют: " + string.Join("; ", gpu.NextAll().Where(g => g.Value > 0.1).Select(g => $"{g.Key} {g.Value:0.0}%")));
+        Console.WriteLine("звучат: " + string.Join(", ", AudioSessions.Active()));
+    }
+
+    /// Кадры любой программы по номеру процесса.
+    public static void Frames(int process, int seconds)
+    {
+        using var trace = new FrameTrace(process);
+        var all = new List<float>();
+        for (var i = 0; i < seconds; i++)
+        {
+            Thread.Sleep(1000);
+            var f = trace.Drain();
+            all.AddRange(f);
+            Console.WriteLine($"{i + 1} с: {f.Length} кадров{(f.Length > 0 ? $", средний {f.Average():0.00} мс, худший {f.Max():0.00} мс" : "")}");
+        }
+        Console.WriteLine(Gargantua.Core.Recorder.FrameStats.Of(all.ToArray()));
+    }
+
     /// Влияет ли частота экрана на простой карты: перебирает частоты по несколько секунд и возвращает исходную.
     public static void IdleByHz(int[] rates)
     {
