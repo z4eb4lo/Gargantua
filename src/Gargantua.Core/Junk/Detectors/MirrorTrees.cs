@@ -80,7 +80,7 @@ public sealed class MirrorTrees : IDetector
                 "Живая копия остаётся на месте. Перед поглощением сверю содержимое, несовпавшее не трону.",
                 [$"Лишняя: {from.Path}, последняя запись {Say.Date(from.Modified)}",
                  $"Живая: {to.Path}, последняя запись {Say.Date(to.Modified)}",
-                 $"{Say.Files(files)} совпадают по имени, размеру и времени записи",
+                 $"Совпало по имени, размеру и времени записи: {Say.Files(files)}",
                  unique > 0 ? $"Есть только в лишней: {Say.Files(unique)}, их не трогаю" : "Ничего уникального в лишней нет"],
                 Tier.Orbit, sure ? 0.93 : 0.6, nodes, selected: sure, anchor: from.Path) with
             {
@@ -121,7 +121,8 @@ public sealed class MirrorTrees : IDetector
     {
         for (var at = n; !at.IsRoot; at = at.Parent)
             if (at.IsDir && Rebuildable.Contains(at.Name)) return false;
-        return !x.IsForeign(n.Path);
+        var path = n.Path;
+        return !x.IsForeign(path) && !x.Facts.TempDirs.Any(t => ScanContext.IsUnder(path, t));
     }
 
     /// Поднимаемся, пока имена совпадают: a\x\y и b\x\y приводят к паре (a, b).

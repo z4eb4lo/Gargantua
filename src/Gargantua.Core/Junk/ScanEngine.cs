@@ -23,10 +23,13 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
     [
         new DeadBins(), new ForgottenBin(), new OrphanInstallers(), new DriverWrappers(), new StuckImage(), new UpdateLeftovers(),
         new TornDownloads(), new StaleTemp(), new Traces(), new AppCaches(), new PackageCaches(), new OldVersions(), new GameTails(),
-        new BuildLeftovers(), new MirrorTrees(), new SpentInstallers(), new UnpackedArchives(), new DuplicateFiles(), new Leftovers(),
+        new BuildLeftovers(), new SpentInstallers(), new UnpackedArchives(), new DuplicateFiles(), new Leftovers(),
     ];
 
-    /// Идут вторым заходом: им нужно знать, что уже забрали остальные.
+    /// Идёт первым: всё внутри лишней копии уйдёт вместе с ней, другим находкам там искать нечего.
+    static readonly IDetector Vanguard = new MirrorTrees();
+
+    /// Идут последними: им нужно знать, что уже забрали остальные.
     static readonly IReadOnlyList<IDetector> Afterthoughts = [new ColdGiants(), new Squeeze()];
 
     public ScanResult Run(Action<ScanProgress>? report = null, CancellationToken stop = default)
@@ -67,7 +70,7 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
         var context = new ScanContext(volumes, facts!);
         var found = new ConcurrentBag<Finding>();
         var done = 0;
-        var total = Detectors.Count + Afterthoughts.Count;
+        var total = 1 + Detectors.Count + Afterthoughts.Count;
         void Hunt(IDetector detector)
         {
             Tick(detector.Label, (double)Volatile.Read(ref done) / total);
@@ -84,6 +87,8 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
         }
 
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = stop };
+        Hunt(Vanguard);
+        context.Claim(found.Where(f => f.Selected).SelectMany(f => f.Targets).Select(t => t.Path));
         Parallel.ForEach(Detectors, parallel, Hunt);
         context.Claim(Untangle(found).Where(f => f.Selected).SelectMany(f => f.Targets).Select(t => t.Path));
         Parallel.ForEach(Afterthoughts, parallel, Hunt);

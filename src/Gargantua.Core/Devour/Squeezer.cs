@@ -12,7 +12,7 @@ public enum SqueezeOutcome { Squeezed, NotWorth, Skipped }
 public static unsafe partial class Squeezer
 {
     const uint ProviderFile = 2, DeleteExternalBacking = 0x90314;
-    const int NotBeneficial = unchecked((int)0x80070158);
+    const int NotBeneficial = unchecked((int)0x80070158), NotBacked = 342;
 
     [StructLayout(LayoutKind.Sequential)]
     struct CompressionInfo { public uint Algorithm, Flags; }
@@ -50,8 +50,9 @@ public static unsafe partial class Squeezer
     {
         try
         {
-            using var file = File.OpenHandle(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
-            return Kernel32.DeviceIoControl(file, DeleteExternalBacking, null, 0, null, 0, out _, 0);
+            // Именно на чтение: открытие на запись распаковывает файл само, и команда ниже вернула бы ошибку.
+            using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return Kernel32.DeviceIoControl(file, DeleteExternalBacking, null, 0, null, 0, out _, 0) || Marshal.GetLastPInvokeError() == NotBacked;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }

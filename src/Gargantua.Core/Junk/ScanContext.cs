@@ -51,6 +51,7 @@ public sealed class ScanContext
     {
         Volumes = volumes;
         Facts = facts;
+        _installed = new(Installed);
         _gameDirs = new(() => [.. facts.Games.Select(g => Find(g.Folder)).OfType<Node>()]);
     }
 
@@ -76,6 +77,19 @@ public sealed class ScanContext
     /// Внутри этой папки кто-то работает прямо сейчас.
     public bool IsRunning(string folder) => Facts.Running.Any(p => IsUnder(p, folder));
 
+    /// Часть установленной программы: лежит в её папке или рядом с тем, на что ссылаются ярлыки и службы.
+    public bool IsInstalled(string path) => _installed.Value.Covers(path);
+
+    readonly Lazy<PathSet> _installed;
+
+    PathSet Installed()
+    {
+        var set = new PathSet();
+        foreach (var place in Facts.Apps.Select(a => a.Location).Concat(Facts.References.Select(Path.GetDirectoryName)))
+            if (place?.TrimEnd('\\') is { Length: > 3 } p && !IsUnder(p, Facts.UserProfile + '\\' + "source")) set.Add(p, 0);
+        return set;
+    }
+
     public bool IsReferenced(string folder) => Facts.References.Any(p => IsUnder(p, folder));
 
     public static bool IsUnder(string path, string folder)
@@ -97,12 +111,13 @@ public sealed class ScanContext
     readonly System.Collections.Concurrent.ConcurrentDictionary<Node, bool> _hasExe = new();
 
     readonly HashSet<Node> _claimed = [];
+    readonly PathSet _claimedPaths = new();
 
     /// Эти места уже забирает другая находка: следующие детекторы считают, что их нет.
     public void Claim(IEnumerable<string> paths)
     {
         foreach (var p in paths)
-            if (Find(p) is { } n) _claimed.Add(n);
+            if (Find(p) is { } n) { _claimed.Add(n); _claimedPaths.Add(p, 0); }
     }
 
     /// Файлы папки без игр, ссылок и того, что уже забирают другие находки.
@@ -121,7 +136,7 @@ public sealed class ScanContext
     readonly Lazy<HashSet<Node>> _gameDirs;
 
     /// Чужая территория: система, программы, игры, служебные папки инструментов. Искать там личный хлам и дубликаты бессмысленно и опасно.
-    public bool IsForeign(string path) =>
+    public bool IsForeign(string path) => _claimedPaths.Covers(path) ||
         IsUnder(path, Facts.Windows) || Facts.ProgramFiles.Any(p => IsUnder(path, p)) || IsUnder(path, Facts.ProgramData) ||
         IsUnder(path, Path.Combine(Facts.UserProfile, "AppData")) || Facts.Games.Any(g => IsUnder(path, g.Folder)) ||
         path.StartsWith(Facts.UserProfile + @"\.", StringComparison.OrdinalIgnoreCase) || Facts.CacheRoots.Values.Any(c => IsUnder(path, c)) ||

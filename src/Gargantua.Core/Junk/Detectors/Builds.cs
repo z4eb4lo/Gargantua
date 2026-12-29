@@ -73,7 +73,7 @@ public sealed partial class BuildLeftovers : IDetector
             yield return small[0] with
             {
                 Anchor = "", Title = $"Мелкие сборки, {Say.Count(small.Count, "проект", "проекта", "проектов")}",
-                Why = $"Промежуточные файлы проектов, которые стоят без движения дольше {Say.Days(QuietDays)}. По отдельности мелочь, вместе уже нет.",
+                Why = $"Промежуточные файлы проектов, которые стоят без движения дольше трёх недель. По отдельности мелочь, вместе уже нет.",
                 After = "Исходники остаются. При следующей сборке всё создастся заново.",
                 Facts = [.. small.OrderByDescending(f => f.Bytes).Take(5).Select(f => $"{f.Facts[0]}: {Say.Size(f.Bytes)}"), .. small.Count > 5 ? new[] { $"и ещё {small.Count - 5}" } : []],
                 Targets = [.. small.SelectMany(f => f.Targets)], Bytes = small.Sum(f => f.Bytes), Files = small.Sum(f => f.Files), Touched = small.Max(f => f.Touched),
@@ -82,7 +82,7 @@ public sealed partial class BuildLeftovers : IDetector
 
     /// Пакеты внутри установленной или переносной программы: часть программы, а не чей-то проект.
     static bool IsSomebodyElses(ScanContext x, string path) =>
-        x.IsForeign(path) || path.Contains(@"\site-packages\", StringComparison.OrdinalIgnoreCase) || x.Facts.TempDirs.Any(t => ScanContext.IsUnder(path, t));
+        x.IsForeign(path) || x.IsInstalled(path) || path.Contains(@"\site-packages\", StringComparison.OrdinalIgnoreCase) || x.Facts.TempDirs.Any(t => ScanContext.IsUnder(path, t));
 
     static Artifact? Classify(Node dir)
     {

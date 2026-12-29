@@ -1,0 +1,377 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using Gargantua.Core.Devour;
+using Gargantua.Core.Junk;
+using Gargantua.Core.Volume;
+
+namespace Gargantua.Tests.Devour;
+
+/// Настоящие файлы во временной папке. Папка своя у каждого теста и убирается за собой.
+public abstract class OnDisk : IDisposable
+{
+    protected readonly string Root = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N")[..12]);
+    protected readonly DateTime Scanned = DateTime.UtcNow.AddMinutes(-1);
+    static readonly DateTime Old = DateTime.UtcNow.AddDays(-90);
+
+    protected static CancellationToken Stop => TestContext.Current.CancellationToken;
+
+    protected OnDisk() => Directory.CreateDirectory(Root);
+
+    public void Dispose()
+    {
+        foreach (var f in Directory.EnumerateFiles(Root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
+            File.SetAttributes(f, FileAttributes.Normal);
+        Directory.Delete(Root, true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected string At(string relative) => Path.Combine(Root, relative);
+
+    protected string Put(string relative, string text = "x", DateTime? written = null)
+    {
+        var path = At(relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        File.SetCreationTimeUtc(path, written ?? Old);
+        File.SetLastWriteTimeUtc(path, written ?? Old);
+        return path;
+    }
+
+    protected Target Aim(string relative, string? twin = null)
+    {
+        var path = At(relative);
+        if (Directory.Exists(path)) return new(path, true, 0, Directory.GetFiles(path, "*", SearchOption.AllDirectories).Length, 0, 0) { Twin = twin is null ? null : At(twin) };
+        var f = new FileInfo(path);
+        return new(path, false, f.Length, 1, f.Length, UnixTime.FromDate(f.LastWriteTimeUtc)) { Twin = twin is null ? null : At(twin) };
+    }
+
+    protected static Finding Of(Method method, params Target[] targets) => new()
+    {
+        Kind = "test", Family = Family.Drafts, Title = "Проба", Why = "", After = "", Facts = [], Tier = Tier.Falling, Confidence = 1, Anchor = targets[0].Path,
+        Targets = targets, Bytes = targets.Sum(t => t.Bytes), Files = targets.Sum(t => t.Files), Method = method, Selected = true,
+    };
+}
+
+public class RemoverTests : OnDisk
+{
+    Remover Remover => new(Scanned);
+
+    [Fact]
+    public void Tree_disappears_with_read_only_and_hidden_files()
+    {
+        File.SetAttributes(Put(@"junk\a\readonly.bin"), FileAttributes.ReadOnly);
+        File.SetAttributes(Put(@"junk\a\b\hidden.bin"), FileAttributes.Hidden | FileAttributes.System);
+
+        var r = Remover.Delete(Aim("junk"));
+
+        Assert.False(Directory.Exists(At("junk")));
+        Assert.Equal(2, r.Files);
+        Assert.Empty(r.Skipped);
+    }
+
+    [Fact]
+    public void Link_is_removed_but_what_it_points_to_survives()
+    {
+        var precious = Put(@"precious\diploma.docx", "год работы");
+        Directory.CreateDirectory(At("junk"));
+        Junction(At(@"junk\link"), At("precious"));
+
+        Remover.Delete(Aim("junk"));
+
+        Assert.False(Directory.Exists(At("junk")));
+        Assert.Equal("год работы", File.ReadAllText(precious));
+    }
+
+    [Fact]
+    public void Busy_file_is_skipped_with_the_name_of_its_owner_and_the_rest_goes()
+    {
+        Put(@"junk\free.bin");
+        using var busy = new FileStream(Put(@"junk\busy.bin"), FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        var r = Remover.Delete(Aim("junk"));
+
+        Assert.False(File.Exists(At(@"junk\free.bin")));
+        Assert.True(File.Exists(At(@"junk\busy.bin")));
+        var skip = Assert.Single(r.Skipped);
+        Assert.Equal(At(@"junk\busy.bin"), skip.Path);
+        Assert.Contains(Process.GetCurrentProcess().ProcessName, skip.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, r.Files);
+    }
+
+    [Fact]
+    public void File_written_after_the_scan_is_alive()
+    {
+        Put(@"junk\old.bin");
+        Put(@"junk\new.bin", written: DateTime.UtcNow);
+
+        Remover.Delete(Aim("junk"));
+
+        Assert.True(File.Exists(At(@"junk\new.bin")));
+        Assert.False(File.Exists(At(@"junk\old.bin")));
+    }
+
+    [Fact]
+    public void Single_file_that_changed_since_the_scan_is_left_alone()
+    {
+        Put("single.bin", "было");
+        var target = Aim("single.bin");
+        Put("single.bin", "стало совсем другое");
+
+        var r = Remover.Delete(target);
+
+        Assert.True(File.Exists(target.Path));
+        Assert.Single(r.Skipped);
+    }
+
+    [Fact]
+    public void Very_long_and_cyrillic_paths_are_removed()
+    {
+        var deep = "мусор";
+        for (var i = 0; i < 12; i++) deep = Path.Combine(deep, $"очень-длинное-имя-папки-номер-{i:00}");
+        Put(Path.Combine(deep, "файл.bin"));
+        Assert.True(At(deep).Length > 300);
+
+        Remover.Delete(Aim("мусор"));
+
+        Assert.False(Directory.Exists(At("мусор")));
+    }
+
+    static void Junction(string link, string target)
+    {
+        using var p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
+        p.WaitForExit();
+        Assert.Equal(0, p.ExitCode);
+    }
+}
+
+public class PathGuardTests
+{
+    static readonly string Profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    public static TheoryData<string> Forbidden =>
+    [
+        @"C:\", @"D:\", @"C:\Windows", @"C:\Windows\System32", @"C:\Windows\System32\drivers\etc\hosts", @"C:\Program Files", @"C:\Users", @"C:\ProgramData",
+        @"C:\Windows\Installer", @"C:\Windows\Installer\{GUID}\icon.exe", @"D:\$Extend", @"D:\System Volume Information", @"D:\$RECYCLE.BIN",
+        Profile, Path.Combine(Profile, "AppData"), Path.Combine(Profile, @"AppData\Local"), Path.Combine(Profile, @"AppData\Roaming"), Path.Combine(Profile, "Documents"),
+        Path.Combine(Profile, "Desktop"), Path.Combine(Profile, "Downloads"), @"D:\a\..\..\Windows", "relative\\path", "", @"\\server\share\x",
+        Path.Combine(Profile, ".ssh"), Path.Combine(Profile, @".ssh\id_ed25519"),
+    ];
+
+    public static TheoryData<string> Allowed =>
+    [
+        @"C:\Windows\Installer\135d213.msi", @"C:\Windows\Temp\x", @"C:\Windows\SoftwareDistribution\Download\abc", @"C:\Windows.old", @"C:\$WinREAgent",
+        @"D:\$RECYCLE.BIN\S-1-5-21-9-9-9-1000", @"D:\code\game\target", @"C:\Program Files\Roblox\Versions\version-aaa", @"C:\Windows\MEMORY.DMP",
+        Path.Combine(Profile, @"AppData\Local\Discord\app-1.0.1"), Path.Combine(Profile, @"Downloads\setup.exe"),
+    ];
+
+    [Theory, MemberData(nameof(Forbidden))]
+    public void Vital_places_are_out_of_reach(string path) => Assert.False(PathGuard.Allows(path));
+
+    [Theory, MemberData(nameof(Allowed))]
+    public void Junk_is_within_reach(string path) => Assert.True(PathGuard.Allows(path));
+}
+
+public class QuarantineTests : OnDisk
+{
+    Quarantine Quarantine => new(At("state"), Scanned, vault: At("vault"));
+
+    [Fact]
+    public void Swallowed_things_come_back_byte_for_byte()
+    {
+        Put(@"proj\venv\lib\a.py", "print('привет')");
+        Put(@"proj\big.zip", new string('z', 100_000));
+        var before = Fingerprint(At("proj"));
+        var q = Quarantine;
+
+        var batch = q.Swallow(Of(Method.Quarantine, Aim(@"proj\venv"), Aim(@"proj\big.zip")), out _, stop: Stop);
+        Assert.False(Directory.Exists(At(@"proj\venv")));
+        Assert.False(File.Exists(At(@"proj\big.zip")));
+
+        var back = q.Restore(batch.Id);
+
+        Assert.Equal(before, Fingerprint(At("proj")));
+        Assert.Equal(2, back.Returned);
+        Assert.Empty(q.List());
+    }
+
+    [Fact]
+    public void Place_taken_since_then_is_not_overwritten()
+    {
+        Put("report.docx", "старое");
+        var q = Quarantine;
+        var batch = q.Swallow(Of(Method.Quarantine, Aim("report.docx")), out _, stop: Stop);
+        Put("report.docx", "новое");
+
+        q.Restore(batch.Id);
+
+        Assert.Equal("новое", File.ReadAllText(At("report.docx")));
+        Assert.Contains(Directory.GetFiles(Root, "report*"), f => File.ReadAllText(f) == "старое");
+    }
+
+    [Fact]
+    public void Quarantine_survives_a_restart_of_the_program()
+    {
+        Put("a.bin", "данные");
+        var batch = Quarantine.Swallow(Of(Method.Quarantine, Aim("a.bin")), out _, stop: Stop);
+
+        var again = Quarantine;
+
+        Assert.Equal(batch.Id, Assert.Single(again.List()).Id);
+        again.Restore(batch.Id);
+        Assert.Equal("данные", File.ReadAllText(At("a.bin")));
+    }
+
+    [Fact]
+    public void Only_expired_batches_evaporate()
+    {
+        Put("old.bin"); Put("new.bin");
+        var q = Quarantine;
+        var old = q.Swallow(Of(Method.Quarantine, Aim("old.bin")), out _, stop: Stop);
+        var fresh = q.Swallow(Of(Method.Quarantine, Aim("new.bin")), out _, stop: Stop);
+
+        q.Evaporate(DateTime.UtcNow.AddDays(Quarantine.KeepDays - 1));
+        Assert.Equal(2, q.List().Count);
+        q.Purge(old.Id, stop: Stop);
+
+        Assert.Equal(fresh.Id, Assert.Single(q.List()).Id);
+        q.Evaporate(DateTime.UtcNow.AddDays(Quarantine.KeepDays + 1));
+        Assert.Empty(q.List());
+        Assert.Empty(Directory.GetFiles(At("vault"), "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void Copy_is_taken_only_while_its_twin_is_intact()
+    {
+        Put(@"live\a.bin", "одно и то же"); Put(@"old\a.bin", "одно и то же");
+        Put(@"live\b.bin", "содержимое-1"); Put(@"old\b.bin", "содержимое-2");
+        Put(@"old\c.bin", "двойника уже нет");
+
+        Quarantine.Swallow(Of(Method.Quarantine, Aim(@"old\a.bin", @"live\a.bin"), Aim(@"old\b.bin", @"live\b.bin"), Aim(@"old\c.bin", @"live\c.bin")), out var r, stop: Stop);
+
+        Assert.False(File.Exists(At(@"old\a.bin")));
+        Assert.True(File.Exists(At(@"old\b.bin")));
+        Assert.True(File.Exists(At(@"old\c.bin")));
+        Assert.Equal(2, r.Skipped.Count);
+    }
+
+    [Fact]
+    public void Whole_folder_copy_needs_every_file_to_exist_in_the_twin()
+    {
+        Put(@"live\p\1.txt", "1"); Put(@"live\p\2.txt", "2"); Put(@"live\p\extra.txt", "живая копия может быть больше");
+        Put(@"old\p\1.txt", "1"); Put(@"old\p\2.txt", "2");
+        Put(@"live\q\1.txt", "1");
+        Put(@"old\q\1.txt", "1"); Put(@"old\q\only-here.txt", "уникальное");
+
+        Quarantine.Swallow(Of(Method.Quarantine, Aim(@"old\p", @"live\p"), Aim(@"old\q", @"live\q")), out var r, stop: Stop);
+
+        Assert.False(Directory.Exists(At(@"old\p")));
+        Assert.Equal("уникальное", File.ReadAllText(At(@"old\q\only-here.txt")));
+        Assert.Single(r.Skipped);
+    }
+
+    static string Fingerprint(string dir) => string.Join('\n', Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+        .Select(f => $"{Path.GetRelativePath(dir, f)} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))} {File.GetLastWriteTimeUtc(f):O}"));
+}
+
+public class SqueezerTests : OnDisk
+{
+    [Fact]
+    public void Squeezed_file_reads_the_same_and_takes_less_space()
+    {
+        var path = Put("frames.bgra", string.Concat(Enumerable.Repeat("пиксель за пикселем ", 60_000)));
+        var before = SHA256.HashData(File.ReadAllBytes(path));
+        var size = Squeezer.SizeOnDisk(path);
+
+        Assert.Equal(SqueezeOutcome.Squeezed, Squeezer.Squeeze(path));
+
+        Assert.True(Squeezer.SizeOnDisk(path) < size / 4);
+        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(path)));
+        Assert.True(Squeezer.Release(path));
+        Assert.Equal(size, Squeezer.SizeOnDisk(path));
+        Assert.Equal(before, SHA256.HashData(File.ReadAllBytes(path)));
+    }
+
+    [Fact]
+    public void Dense_file_is_left_as_it_was()
+    {
+        var path = At("noise.bin");
+        File.WriteAllBytes(path, RandomNumberGenerator.GetBytes(300_000));
+
+        Assert.Equal(SqueezeOutcome.NotWorth, Squeezer.Squeeze(path));
+    }
+
+    [Fact]
+    public void Forecast_matches_the_real_result()
+    {
+        var random = new Random(7);
+        var text = string.Concat(Enumerable.Range(0, 200_000).Select(_ => (char)('a' + random.Next(4))));
+        string[] files = [Put("a.txt", text), Put("b.txt", text), Put("c.txt", text)];
+
+        var forecast = Squeezer.Predict(files, At("scratch"))!.Value;
+        var real = files.Sum(f => { Squeezer.Squeeze(f); return Squeezer.SizeOnDisk(f); }) / (double)files.Sum(f => new FileInfo(f).Length);
+
+        Assert.Equal(real, forecast, 0.03);
+    }
+}
+
+public class DevourEngineTests : OnDisk
+{
+    DevourEngine Engine => new(new Quarantine(At("state"), Scanned, At("vault")), Scanned);
+
+    [Fact]
+    public void Report_tells_what_really_happened_to_each_finding()
+    {
+        Put(@"junk\a.bin", new string('a', 50_000)); Put("maybe.zip", new string('b', 50_000));
+        using var busy = new FileStream(Put(@"held\x.bin"), FileMode.Open, FileAccess.Read, FileShare.Read);
+        var gone = Of(Method.Delete, Aim("junk")) with { Anchor = "1" };
+        var kept = Of(Method.Quarantine, Aim("maybe.zip")) with { Anchor = "2" };
+        var stuck = Of(Method.Delete, Aim("held")) with { Anchor = "3" };
+        var steps = new List<DevourProgress>();
+
+        var report = Engine.Run([gone, kept, stuck], steps.Add, Stop);
+
+        Assert.Equal(1, report.Outcomes.Single(o => o.FindingId == gone.Id).Files);
+        Assert.NotNull(report.Outcomes.Single(o => o.FindingId == kept.Id).QuarantineId);
+        Assert.Equal(1, report.Outcomes.Single(o => o.FindingId == stuck.Id).SkippedCount);
+        Assert.Equal(3, steps.Where(s => s.Done).Select(s => s.FindingId).Distinct().Count());
+    }
+
+    [Fact]
+    public void Package_list_is_written_before_the_environment_goes_and_never_overwrites()
+    {
+        Put(@"ml\venv\pyvenv.cfg"); Put(@"ml\requirements.gargantua.txt", "прошлый список");
+        var f = Of(Method.Quarantine, Aim(@"ml\venv")) with { Recipe = new(At(@"ml\requirements.gargantua.txt"), "numpy==2.1.0") };
+
+        Engine.Run([f], null, Stop);
+
+        Assert.Equal("прошлый список", File.ReadAllText(At(@"ml\requirements.gargantua.txt")));
+        Assert.Contains(Directory.GetFiles(At("ml")), p => File.ReadAllText(p) == "numpy==2.1.0");
+    }
+
+    [Fact]
+    public void Forbidden_place_is_refused_even_if_a_detector_asks_for_it()
+    {
+        var f = Of(Method.Delete, new Target(@"C:\Windows\System32", true, 0, 0, 0, 0));
+
+        var o = Assert.Single(Engine.Run([f], null, Stop).Outcomes);
+
+        Assert.Equal(0, o.Files);
+        Assert.Equal(1, o.SkippedCount);
+        Assert.True(Directory.Exists(@"C:\Windows\System32"));
+    }
+
+    [Fact]
+    public void Folder_is_squeezed_by_the_same_rule_as_the_forecast()
+    {
+        var loose = Put(@"data\frames.bgra", string.Concat(Enumerable.Repeat("кадр ", 60_000)));
+        var other = Put(@"data\film.mp4", string.Concat(Enumerable.Repeat("кадр ", 60_000)));
+        var size = Squeezer.SizeOnDisk(other);
+
+        var o = Assert.Single(Engine.Run([Of(Method.Squeeze, Aim("data"))], null, Stop).Outcomes);
+
+        Assert.True(Squeezer.SizeOnDisk(loose) < size / 4);
+        Assert.Equal(size, Squeezer.SizeOnDisk(other));
+        Assert.Equal(1, o.Files);
+        Assert.True(o.Bytes > 0);
+    }
+}

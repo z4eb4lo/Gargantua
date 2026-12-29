@@ -75,7 +75,7 @@ public sealed class DuplicateFiles : IDetector
     static bool Fits(ScanContext x, Node n)
     {
         var path = n.Path;
-        return !x.IsForeign(path) && !ProgramParts.Contains(Path.GetExtension(n.Name)) && Path.HasExtension(n.Name) &&
+        return !x.IsForeign(path) && !x.IsInstalled(path) && !ProgramParts.Contains(Path.GetExtension(n.Name)) && Path.HasExtension(n.Name) &&
                !path.Contains(@"\node_modules\") && !path.Contains(@"\site-packages\") && !path.Contains(@"\.git\") && !path.Contains(@"\target\") && !path.Contains(@"\.cache\")
                || path.Contains(@"\blobs\sha256-", StringComparison.OrdinalIgnoreCase) && !x.IsForeign(path);
     }
@@ -124,7 +124,7 @@ public sealed class UnpackedArchives : IDetector
                 if (ix.Alloc(id) < MinBytes) continue;
                 var file = new Node(ix, id);
                 var ext = Extensions.FirstOrDefault(e => file.Name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
-                if (ext is null || x.Days(file.Touched) < 3 || x.IsForeign(file.Path)) continue;
+                if (ext is null || x.Days(file.Touched) < 3 || x.IsForeign(file.Path) || x.IsInstalled(file.Path)) continue;
                 var stem = file.Name[..^ext.Length].TrimEnd();
                 var folder = file.Parent.Child(stem) is { IsDir: true } d ? d : (Node?)null;
 
