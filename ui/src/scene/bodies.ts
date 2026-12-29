@@ -191,7 +191,7 @@ export class Bodies implements Layer {
         if (copies === 2) { const o = b.turn * 2.4 + c * Math.PI; at.x += Math.cos(o) * size * 1.12; at.z += Math.sin(o) * size * 1.12; at.y += Math.sin(o * 0.7) * size * 0.3 }
         if (pull > 0.01) this.q.setFromAxisAngle(AXIS_Y, -b.angle - Math.PI / 2)
         else this.q.setFromAxisAngle(b.spin, b.turn + c * 2)
-        this.s.set(size * (1 + 3.6 * pull), size * (1 - 0.55 * pull), size * (1 - 0.55 * pull))
+        this.s.set(size * (1 + 6.5 * pull), size * (1 - 0.62 * pull), size * (1 - 0.62 * pull))
         this.meshes[k].setMatrixAt(i, this.m.compose(at, this.q, this.s))
         this.looks[k].setXYZW(i, b.glow, b.hover, heat, alpha)
         this.kinds[k].setXYZW(i, b.seed + c * 0.37, b.look === 'giant' ? 2 : b.look === 'ice' ? 1 : 0, size, pull)

@@ -45,9 +45,11 @@ export class Hold {
   readonly on = (el: HTMLElement) => {
     const down = (e: PointerEvent) => { if (e.button === 0) { el.setPointerCapture(e.pointerId); this.down() } }
     const up = () => this.up()
+    // Кнопка может исчезнуть прямо под пальцем: браузер сообщит об этом посреди перерисовки, когда менять состояние нельзя.
+    const lost = () => queueMicrotask(up)
     const key = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) this.down() } }
     const unkey = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') this.up() }
-    const pairs = [['pointerdown', down], ['pointerup', up], ['pointercancel', up], ['lostpointercapture', up], ['keydown', key], ['keyup', unkey], ['blur', up]] as [string, EventListener][]
+    const pairs = [['pointerdown', down], ['pointerup', up], ['pointercancel', up], ['lostpointercapture', lost], ['keydown', key], ['keyup', unkey], ['blur', lost]] as [string, EventListener][]
     for (const [name, fn] of pairs) el.addEventListener(name, fn)
     return () => { for (const [name, fn] of pairs) el.removeEventListener(name, fn); cancelAnimationFrame(this.frame); sound.letgo(); this.held = false; if (this.share > 0) { this.share = 0; this.o.move?.(0) } }
   }

@@ -35,7 +35,7 @@
 <div class="hole" bind:this={el}>
   {#if share > 0}
     <svg class="arc" viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true" transition:fade={{ duration: 200 }}>
-      <circle r="1.045" pathLength="1" style:stroke-dasharray="{share} 1" vector-effect="non-scaling-stroke" />
+      <circle r="1.045" pathLength="1" style:stroke-dasharray="{share} 1" />
     </svg>
   {/if}
   {#key mode}
@@ -94,5 +94,5 @@
   button b { transition: text-shadow .5s; }
   button:hover b { text-shadow: 0 0 32px color-mix(in srgb, var(--accent) 75%, transparent); }
   .arc { position: absolute; width: calc(var(--r) * 2.4); height: calc(var(--r) * 2.4); translate: -50% -50%; rotate: -90deg; pointer-events: none; overflow: visible; }
-  .arc circle { fill: none; stroke: var(--paper); stroke-width: 2.5px; stroke-linecap: round; filter: drop-shadow(0 0 7px var(--accent)) drop-shadow(0 0 18px var(--accent)); }
+  .arc circle { fill: none; stroke: var(--paper); stroke-width: .022px; stroke-linecap: round; filter: drop-shadow(0 0 .06px var(--accent)) drop-shadow(0 0 .16px var(--accent)); }
 </style>

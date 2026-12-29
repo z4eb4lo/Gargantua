@@ -54,7 +54,7 @@ void main() {
   float edge = pow(1.0 - max(dot(n, eye), 0.0), 3.0);
   c += edge * (vec3(0.020, 0.026, 0.040) + glow * 0.045 * smoothstep(-0.7, 0.4, dot(n, sun)));
 
-  // Выбранное уже тлеет изнутри: трещины с жаром. Падающее раскаляется целиком.
+  // Выбранное уже тлеет изнутри: трещины с жаром.
   float wide = 1.0 - abs(lump(p * 0.62 + 31.0 + grit * 0.5) * 2.0 - 1.0), thin = 1.0 - abs(lump(p * 1.5 + 57.0 + grit * 0.4) * 2.0 - 1.0);
   float crack = 1.5 * pow(wide, 26.0) + 0.16 * pow(wide, 6.0) + 0.7 * pow(thin, 34.0) * smoothstep(0.35, 0.65, grit);
   float breath = 0.82 + 0.18 * sin(uTime * 1.3 + vKind.x * 40.0);
@@ -62,10 +62,16 @@ void main() {
   if (giant) c += ember * selected * edge * 1.6;
   else c += (ember * crack * 2.6 + ember * ember * 0.05) * selected * breath;
   c += edge * hover * vec3(1.0, 0.86, 0.68) * 1.5 + albedo * hover * 0.5;
-  c = mix(c, mix(vec3(2.6, 0.8, 0.18), vec3(7.0, 5.2, 3.6), heat) * (0.5 + grit), smoothstep(0.0, 1.0, heat) * 0.94);
+
+  // Падающее раскаляется добела и теряет края: у горизонта это уже не камень, а сгусток света.
+  // У круглого тела косинус спадает только у самой кромки, поэтому мягкий профиль даёт его высокая степень.
+  float face = max(dot(normalize(vNormal), eye), 1e-4), melt = smoothstep(0.02, 0.5, heat), core = pow(face, 4.0);
+  vec3 plasma = mix(vec3(1.5, 0.40, 0.07), mix(vec3(6.5, 4.4, 2.7), vec3(3.4, 5.0, 7.4), uHeat), heat * core);
+  c = mix(c, plasma * mix(0.4 + 1.2 * grit, 1.0, melt), melt);
+  float soft = pow(face, 5.0 * melt);
 
   float through = vBehind > 0.0 ? texelFetch(uHole, ivec2(gl_FragCoord.xy), 0).a : 1.0;
-  float a = seen * through;
+  float a = seen * through * soft;
   if (a < 0.004) discard;
-  frag = vec4(c * a, a);
+  frag = vec4(c * a, a * (1.0 - 0.92 * melt));
 }

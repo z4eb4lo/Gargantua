@@ -27,12 +27,24 @@ vec3 bend(vec3 v) {
 }
 
 void main() {
-  vec4 w = instanceMatrix * vec4(position, 1.0);
+  // Раскаляясь, глыба оплывает в гладкую каплю.
+  float melt = smoothstep(0.02, 0.5, aLook.z);
+  vec3 drop = normalize(position);
+  vec4 w = instanceMatrix * vec4(mix(position, drop * 0.84, melt), 1.0);
+  // Вытянутое тело ложится вдоль орбиты дугой, а не торчит палкой.
+  if (aKind.w > 0.01) {
+    vec3 o = instanceMatrix[3].xyz, d = w.xyz - o;
+    float far = length(o.xz);
+    vec3 away = vec3(o.x, 0.0, o.z) / far, along = vec3(-away.z, 0.0, away.x);
+    float turn = dot(d, along) / far;
+    vec3 arc = (away * cos(turn) + along * sin(turn)) * (far + dot(d, away)) + vec3(0.0, w.y, 0.0);
+    w.xyz = mix(w.xyz, arc, smoothstep(0.0, 0.3, aKind.w));
+  }
   vWorld = w.xyz;
   // Масштаб неравномерный (тело тянет в нить), поэтому нормаль через обратные длины осей.
   mat3 m = mat3(instanceMatrix);
   vec3 s = vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2]));
-  vNormal = normalize(m * (normal / s));
+  vNormal = normalize(m * (mix(normal, drop, melt) / s));
   vLocal = position;
   vLook = aLook;
   vKind = aKind;

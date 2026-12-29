@@ -56,6 +56,10 @@
     tag.dataset.flip = String(flip)
   }))
 
+  // Лента едет за тем, что сейчас падает, если человек сам её не листает.
+  const falling = $derived(app.job === 'devour' ? app.devourStep?.findingId : undefined)
+  $effect(() => { if (falling && list && !list.matches(':hover')) list.querySelector(`[data-id="${falling}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) })
+
   const RANKS = ['Голубая комета', 'Лиловая комета', 'Золотая комета']
   const skipped = $derived((app.meal?.outcomes ?? []).filter(o => o.skippedCount))
 </script>

@@ -11,11 +11,12 @@ const page = pages.find(p => p.type === 'page')
 const ws = new WebSocket(page.webSocketDebuggerUrl)
 await new Promise(r => ws.addEventListener('open', r, { once: true }))
 
-let next = 1
+let next = 1, live = false // до включения журнала браузер пересказывает старые ошибки прошлой страницы
 const waiting = new Map()
 ws.addEventListener('message', e => {
   const m = JSON.parse(e.data)
   if (m.id) { waiting.get(m.id)?.(m); waiting.delete(m.id) }
+  else if (!live) return
   else if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) console.log(`[${m.params.type}]`, m.params.args.map(a => a.value ?? a.description).join(' ').slice(0, 600))
   else if (m.method === 'Runtime.exceptionThrown') console.log('[исключение]', (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text).slice(0, 800))
 })
@@ -23,6 +24,7 @@ const call = (method, params = {}) => new Promise(r => { const id = next++; wait
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 await call('Runtime.enable')
+live = true
 await call('Page.enable')
 for (const s of steps) {
   if (s.size) await call('Emulation.setDeviceMetricsOverride', { width: s.size[0], height: s.size[1], deviceScaleFactor: 1, mobile: false })
