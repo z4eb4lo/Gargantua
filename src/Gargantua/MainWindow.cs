@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Gargantua.Core;
+using Gargantua.Core.Platform;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -61,7 +62,7 @@ public sealed partial class MainWindow : Form
             var web = _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Glyph.Void };
             Controls.Add(web);
             var flags = "--disable-features=msSmartScreenProtection --autoplay-policy=no-user-gesture-required" + (_options.DebugPort > 0 ? $" --remote-debugging-port={_options.DebugPort}" : "");
-            var environment = await CoreWebView2Environment.CreateAsync(null, Home.At("webview", ""), new() { AdditionalBrowserArguments = flags, Language = "ru-RU" });
+            var environment = await CoreWebView2Environment.CreateAsync(null, FolderRights.Nook(Home.At("webview")), new() { AdditionalBrowserArguments = flags, Language = "ru-RU" });
             await web.EnsureCoreWebView2Async(environment);
             if (_web != web) return; // пока грузились, окно успели выгрузить
             var core = web.CoreWebView2;

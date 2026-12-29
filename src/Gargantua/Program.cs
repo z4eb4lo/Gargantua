@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Gargantua.Core;
+using Gargantua.Core.Platform;
 
 namespace Gargantua;
 
@@ -91,22 +92,10 @@ static partial class Program
         catch (Win32Exception) { } // человек отказал в правах
     }
 
-    /// Программа работает с правами администратора и верит своим журналам, поэтому писать в её папку может только администратор.
+    /// Не вышло закрыть папку: работаем дальше, но честно пишем об этом в журнал.
     static void Seal(string folder)
     {
-        try
-        {
-            var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-            var rights = new DirectorySecurity();
-            rights.SetOwner(admins);
-            rights.SetAccessRuleProtection(true, false);
-            const InheritanceFlags down = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-            foreach (var sid in new[] { admins, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
-                rights.AddAccessRule(new(sid, FileSystemRights.FullControl, down, PropagationFlags.None, AccessControlType.Allow));
-            rights.AddAccessRule(new(WindowsIdentity.GetCurrent().User!, FileSystemRights.ReadAndExecute, down, PropagationFlags.None, AccessControlType.Allow));
-            Directory.CreateDirectory(folder);
-            new DirectoryInfo(folder).SetAccessControl(rights);
-        }
+        try { FolderRights.Seal(folder); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or PrivilegeNotHeldException) { Log.Write($"Права на свою папку: {e.Message}"); }
     }
 }
