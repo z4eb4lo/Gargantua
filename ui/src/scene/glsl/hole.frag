@@ -117,7 +117,7 @@ Slab sheet(vec3 p, vec3 q, vec3 dir, float foot) {
     kelvin += blaze * 5200.0;
   }
 
-  s.glow = blackbody(kelvin) * power * (5.4 + 9.0 * uHeat + 5.0 * uFeed) * uGlow;
+  s.glow = blackbody(kelvin) * mix(vec3(1.0), vec3(0.50, 0.78, 1.22), uHeat) * power * (5.4 + 9.0 * uHeat + 5.0 * uFeed) * uGlow;
   s.tau = density * 1.35 * cover / slope;
   return s;
 }
@@ -132,22 +132,31 @@ Slab haze(vec3 x, vec3 dir, float ds) {
   float y = x.y / h;
   float density = exp(-y * y) * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.35, 0.95, t)) * smoothstep(0.34, 0.80, n.z);
   float kelvin = mix(4300.0, 15000.0, uHeat) * pow(INNER / r, 0.70);
-  return Slab(blackbody(kelvin) * pow(INNER / r, 2.3) * (2.2 + 4.0 * uHeat) * uGlow, density * 0.42 / h * ds);
+  return Slab(blackbody(kelvin) * mix(vec3(1.0), vec3(0.42, 0.70, 1.15), uHeat) * pow(INNER / r, 2.3) * (2.2 + 4.0 * uHeat) * uGlow, density * 0.42 / h * ds);
 }
-/// Свечение струи: точный интеграл гауссова столба вокруг оси вращения вдоль отрезка луча.
-vec3 jet(vec3 a, vec3 d, float len) {
-  float mid = abs(a.y + d.y * len * 0.5);
-  if (mid < 1.0 || mid > 46.0) return vec3(0.0);
-  float w = 0.20 + 0.055 * mid;
-  float k = max(d.x * d.x + d.z * d.z, 1e-4), sk = sqrt(k);
-  float s0 = -(a.x * d.x + a.z * d.z) / k;
-  vec2 c = a.xz + d.xz * s0;
-  float column = exp(-dot(c, c) / (w * w)) * w / sk * 0.886 * (erfc_((s0 - len) * sk / w) - erfc_(s0 * sk / w));
-  float knots = 0.62 + 0.38 * sin(mid * 1.7 - uTime * 7.0 + 1.6 * sin(mid * 0.61 - uTime * 2.3));
-  float fall = exp(-mid * 0.075) * smoothstep(1.0, 2.6, mid) / (w * 2.2);
-  return vec3(0.42, 0.66, 1.0) * column * knots * fall * uJets;
+/// Точный интеграл гауссова столба шириной w вокруг оси вращения вдоль отрезка луча.
+float column(float rho2, float s0, float len, float sk, float w) {
+  return exp(-rho2 / (w * w)) * w / sk * 0.886 * (erfc_((s0 - len) * sk / w) - erfc_(s0 * sk / w));
 }
 
+/// Струи квазара: узкое слепящее ядро, вокруг него закрученная вуаль.
+vec3 jet(vec3 a, vec3 d, float len) {
+  float k = max(d.x * d.x + d.z * d.z, 1e-4), sk = sqrt(k);
+  float s0 = -(a.x * d.x + a.z * d.z) / k;
+  float y = a.y + d.y * clamp(s0, 0.0, len), h = abs(y);
+  if (h < 0.9 || h > 80.0) return vec3(0.0);
+  vec2 c = a.xz + d.xz * s0;
+  float rho2 = dot(c, c), rise = smoothstep(0.9, 2.4, h);
+  float turn = atan(c.y, c.x) * sign(y);
+  float braid = 0.66 + 0.34 * sin(turn + h * 0.95 - uTime * 6.0) * exp(-h * 0.02);
+  float pulse = 0.80 + 0.20 * sin(h * 0.55 - uTime * 4.2) * sin(h * 0.23 - uTime * 1.9);
+  float wc = 0.050 + 0.008 * h, wm = 0.12 + 0.024 * h, wv = 0.24 + 0.062 * h;
+  float strand = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(turn * 2.0 - h * 1.35 + uTime * 7.0), 2.0);
+  float core = column(rho2, s0, len, sk, wc) / wc * exp(-h * 0.110) * pulse;
+  float mid = column(rho2, s0, len, sk, wm) / wm * exp(-h * 0.080) * strand;
+  float veil = column(rho2, s0, len, sk, wv) / wv * exp(-h * 0.075) * braid;
+  return (vec3(0.80, 0.92, 1.0) * core * 1.7 + vec3(0.30, 0.60, 1.0) * mid * 0.62 + vec3(0.12, 0.32, 1.0) * veil * 0.26) * rise * uJets;
+}
 /// Звёзды остаются точками, как бы пространство их ни растянуло: размер считаем в пикселях, а не в градусах.
 vec3 starfield(vec3 d, vec3 dx, vec3 dy) {
   float gxx = dot(dx, dx), gyy = dot(dy, dy), gxy = dot(dx, dy);
@@ -219,6 +228,8 @@ void main() {
     float len = length(chord);
     vec3 dir = chord / len;
 
+    // Образы высших порядков тоньше пикселя и дают только рябь по краю тени.
+    if (p.y * q.y < 0.0 && ++turns > 2) { caught = true; break; }
     float lid = min(max(r, qr), OUTER) * 0.11;
     if (min(p.y, q.y) < lid && max(p.y, q.y) > -lid && min(r, qr) < OUTER * 1.02) {
       Slab s = sheet(p, q, dir, (path + 0.5 * len) * pixel);
@@ -231,8 +242,6 @@ void main() {
       }
     }    if (uJets > 0.001) light += clear * jet(p, dir, len);
 
-    // Четвёртый образ диска тоньше пикселя и даёт только рябь по краю тени.
-    if (p.y * q.y < 0.0 && ++turns > 2) { caught = true; break; }
     path += len;
     p = q; v = w; a = b; r = qr;
     if (r < 1.0) { caught = true; break; }
