@@ -9,6 +9,14 @@ switch (args.FirstOrDefault())
     case "mft": Mft(args[1][0], args.ElementAtOrDefault(2)); break;
     case "ls": Ls(args[1..]); break;
     case "scan": Scan(args.Contains("-v")); break;
+    case "gpu": Hardware.Gpu(); break;
+    case "quasar": QuasarLive.Run(); break;
+    case "freeze": QuasarLive.Freeze(); break;
+    case "judge": QuasarLive.Judge(); break;
+    case "victim": QuasarLive.Victim(); break;
+    case "freezer": QuasarLive.Freezer(int.Parse(args[1])); break;
+    case "hz": Hardware.IdleByHz([.. args[1..].Select(int.Parse)]); break;
+    case "gpu-idle": Hardware.GpuIdle(); break;
     default: Console.WriteLine("mft <диск> [wiztree.csv]"); break;
 }
 

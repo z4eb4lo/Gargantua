@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Gargantua.Core.Platform;
 
-public sealed record ProcessInfo(int Id, int ParentId, string Name, long PrivateBytes, long WorkingSet, long CpuTicks, long StartTicks, int Threads, int Session, string? Path)
+public sealed record ProcessInfo(int Id, int ParentId, string Name, long PrivateBytes, long WorkingSet, long CpuTicks, long StartTicks, int Threads, int Session, string? Path, long IoBytes = 0)
 {
     /// Имя без .exe, как его привыкли видеть.
     public string ShortName => Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? Name[..^4] : Name;
@@ -42,6 +42,7 @@ public static unsafe partial class ProcessList
         public nuint UniqueKey, PeakVirtual, Virtual;
         public uint PageFaults;
         public nuint PeakWorkingSet, WorkingSet, QuotaPeakPaged, QuotaPaged, QuotaPeakNonPaged, QuotaNonPaged, Pagefile, PeakPagefile, PrivatePages;
+        public long ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes;
     }
 
     static int _size = 1 << 20;
@@ -67,7 +68,7 @@ public static unsafe partial class ProcessList
                     var id = (int)p->Id;
                     if (id > 4)
                         result.Add(new(id, (int)p->ParentId, new string(p->Image.Text, 0, p->Image.Length / 2), (long)p->PrivatePages, (long)p->WorkingSet,
-                            p->UserTime + p->KernelTime, p->CreateTime, (int)p->Threads, (int)p->Session, paths ? PathOf(id) : null));
+                            p->UserTime + p->KernelTime, p->CreateTime, (int)p->Threads, (int)p->Session, paths ? PathOf(id) : null, p->ReadBytes + p->WriteBytes));
                     if (p->NextOffset == 0) return result;
                     at += p->NextOffset;
                 }

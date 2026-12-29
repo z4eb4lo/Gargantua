@@ -193,6 +193,22 @@ public static class Say
         return string.Join('\\', parts[from..]);
     }
 
+    /// Имена двух похожих мест так, чтобы их можно было различить: «старый\app» и «новый\app».
+    public static (string A, string B) Pair(string a, string b)
+    {
+        var (x, y) = (Place(a), Place(b));
+        if (!x.Equals(y, StringComparison.OrdinalIgnoreCase)) return (x, y);
+        var (p, q) = (a.TrimEnd('\\').Split('\\'), b.TrimEnd('\\').Split('\\'));
+        var tail = x.Split('\\').Length;
+        for (var i = tail + 1; i <= Math.Min(p.Length, q.Length); i++)
+        {
+            if (p[^i].Equals(q[^i], StringComparison.OrdinalIgnoreCase)) continue;
+            var gap = i > tail + 1 ? @"\…\" : @"\";
+            return (p[^i] + gap + x, q[^i] + gap + y);
+        }
+        return (a, b);
+    }
+
     public static string Files(long n) => Count(n, "файл", "файла", "файлов");
     public static string Days(double days) => Count((long)Math.Round(days), "день", "дня", "дней");
     public static string Date(DateTime utc) => utc.ToLocalTime().ToString("d MMMM yyyy", Ru);

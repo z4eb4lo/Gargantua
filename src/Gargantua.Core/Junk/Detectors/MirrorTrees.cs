@@ -73,7 +73,8 @@ public sealed class MirrorTrees : IDetector
             var sameDisk = stale.Ix == live.Ix;
             var unique = from.Files - files;
             var sure = sameDisk && home is null;
-            yield return (to.Path, x.Make("mirror", Family.Twins, $"«{Say.Place(from.Path)}» повторяет «{Say.Place(to.Path)}»",
+            var (staleName, liveName) = Say.Pair(from.Path, to.Path);
+            yield return (to.Path, x.Make("mirror", Family.Twins, $"«{staleName}» повторяет «{liveName}»",
                 !sameDisk ? "Одно и то же лежит на двух дисках. Похоже на резервную копию, поэтому решать тебе."
                 : home is not null ? "Две копии одной программы на одном диске. Может, так и задумано, поэтому решать тебе."
                 : "Одно и то же лежит на одном диске дважды. От поломки диска такая копия не спасает, а место занимает.",
