@@ -106,9 +106,9 @@ public static class BackgroundPolicy
         if (Any(Network)) return new(Fate.Leave, "сеть не трогаю");
         if (Any(Launchers)) return new(Fate.Leave, "запускает игры");
         if (Vital.Contains(root.ShortName)) return null;
-        if (members.FirstOrDefault(m => x.Fates.ContainsKey(m.ShortName)) is { } ruled) return new(x.Fates[ruled.ShortName], "твоё решение");
+        if (members.FirstOrDefault(m => x.Fates.ContainsKey(m.ShortName)) is { } ruled) return new(x.Fates[ruled.ShortName], "вы так решили");
         if (members.Any(m => x.Sounding.Contains(m.Id))) return new(Fate.Leave, "звучит прямо сейчас");
-        if (members.Any(m => m.Id == x.FrontPid)) return new(Fate.Leave, "открыто перед тобой");
+        if (members.Any(m => m.Id == x.FrontPid)) return new(Fate.Leave, "открыто перед вами");
         if (members.Any(m => x.Drawing.Contains(m.Id))) return new(Fate.Leave, "рисует на видеокарте");
         if (root.Session == 0) return null;
         if (!Sleepers.Contains(root.ShortName)) return null;

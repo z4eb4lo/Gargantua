@@ -9,6 +9,7 @@ uniform float uHeat;
 uniform float uEscape;
 out vec3 vTint;
 out float vBehind;
+float vAside;
 
 vec3 bend(vec3 v) {
   vec3 hole = viewMatrix[3].xyz;
@@ -18,6 +19,7 @@ vec3 bend(vec3 v) {
   vec3 side = v - axis * z;
   float b = max(length(side) / max(z, 0.01), 1e-4);
   vBehind = z - near;
+  vAside = length(side) * near / max(z, 0.01);
   return axis * z + side * (0.5 * (b + sqrt(b * b + 4.0 * (2.0 * behind / (near * max(z, 0.01))))) / b);
 }
 
@@ -42,5 +44,7 @@ void main() {
   // Крошка мельче пикселя не мерцает, а тускнеет.
   float faint = min(1.0, size / 1.6);
   vec3 warm = mix(vec3(1.0, 0.60, 0.30), vec3(0.58, 0.78, 1.0), uHeat);
+  // Внутри чёрного круга написан текст: искры, летящие к нам, гаснут перед ним и загораются за краем тени.
+  if (vBehind < 0.0) bright *= mix(1.0, smoothstep(2.5, 3.6, vAside), uEscape);
   vTint = warm * bright * faint * faint * (60.0 / (r * r + 60.0)) * (1.0 + uHeat);
 }

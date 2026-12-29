@@ -20,9 +20,10 @@
   const mode = $derived.by(() => {
     if (app.section === 'horizon') return app.burning ? 'lit' : app.scan && app.gain ? 'summary' : 'ask'
     if (app.section === 'accretion') return app.job === 'scan' ? 'scan' : app.job === 'devour' ? (app.flying ? 'none' : 'eating') : app.meal ? 'meal' : app.scan ? 'hold' : 'ask'
+    if (app.section === 'hawking') return app.batches.length ? 'held' : 'none'
     return app.section === 'quasar' ? 'light' : 'none'
   })
-  const gain = $derived(split(app.gain)), eaten = $derived(split(app.eaten)), freed = $derived(split(app.meal?.eaten ?? 0))
+  const gain = $derived(split(app.gain)), eaten = $derived(split(app.eaten)), freed = $derived(split(app.meal?.eaten ?? 0)), held = $derived(split(app.batches.reduce((s, b) => s + b.bytes, 0)))
   const share = $derived(mode === 'hold' ? eat.share : mode === 'light' ? light.share : mode === 'scan' ? app.scanStep?.fraction ?? 0 : 0)
 
   let now = $state(Date.now())
@@ -62,6 +63,8 @@
         <div role="status"><b class="big thin"><Digits value={eaten.n} /></b><small class="mono">{eaten.unit}<br>съедено</small></div>
       {:else if mode === 'meal'}
         <div><b class="big thin"><Digits value={freed.n} /></b><small class="mono">{freed.unit}</small></div>
+      {:else if mode === 'held'}
+        <div><b class="big thin"><Digits value={held.n} /></b><small class="mono">{held.unit}<br>ещё живы</small></div>
       {:else if mode === 'light' || mode === 'lit'}
         {const live = $derived(app.pulse?.live)}
         {#snippet inside()}

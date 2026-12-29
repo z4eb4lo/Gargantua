@@ -62,7 +62,7 @@ class Director {
       }
       case 'quasar': return { ...base, pose: { dist: 27, az: 0.9, el: 0.09, roll: 0.16, fov: 38, x, y: 0.02 } }
       case 'iron': return { ...base, pose: { dist: 76, az: 2.0, el: 0.16, roll: -0.2, fov: 34, x: x - 0.34, y: 0.62 }, dust: 0.6, glow: 0.9 }
-      case 'blackbox': return { ...base, pose: { dist: 38, az: 1.4, el: 0.045, roll: 0, fov: 34, x: 0, y: 0.6 }, dust: 0.5 }
+      case 'blackbox': return { ...base, pose: { dist: 47, az: 1.4, el: 0.045, roll: 0, fov: 34, x: 0, y: 0.55 }, dust: 0.5 }
       case 'hawking': return { ...base, pose: { dist: 62, az: 2.6, el: 0.3, roll: 0.1, fov: 34, x, y: 0.02 }, reach: 5.2, escape: 1, glow: 0.55, stars: 0.8 }
     }
   }

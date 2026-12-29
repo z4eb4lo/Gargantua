@@ -19,7 +19,7 @@ public sealed class DuplicateFiles : IDetector
         foreach (var r in repeats.Where(r => r.Extra.Alloc >= OwnCard))
             yield return x.Make("duplicate", Family.Twins, $"Двойник «{(r.Keep.Name.StartsWith("sha256-") ? r.Extra.Name : r.Keep.Name)}»",
                 r.Clear ? "Файл уже лежит на своём месте, а эта копия осталась там, куда его скачали."
-                        : "Один и тот же файл лежит в двух местах. Какое из них правильное, знаешь только ты.",
+                        : "Один и тот же файл лежит в двух местах. Какое из них правильное, знаете только вы.",
                 "Вторая копия остаётся. Перед поглощением сверю файлы целиком, байт за байтом.",
                 [$"Лишний: {r.Extra.Path}", $"Остаётся: {r.Keep.Path}", $"Размер {Say.Size(r.Extra.Size)}, начало, середина и конец совпадают"],
                 Tier.Orbit, r.Clear ? 0.93 : 0.6, [r.Extra], selected: r.Clear) with { Targets = [Target(x, r)] };
@@ -30,7 +30,7 @@ public sealed class DuplicateFiles : IDetector
             var (place, clear) = swarm.Key;
             yield return x.Make("duplicates", Family.Twins, $"Повторы в «{Say.Place(place)}»",
                 clear ? "Копии остались там, куда их скачали, а сами файлы уже разложены по местам."
-                      : "Одни и те же файлы лежат здесь по нескольку раз. Может, так задумано, поэтому решать тебе.",
+                      : "Одни и те же файлы лежат здесь по нескольку раз. Может, так задумано, поэтому решать вам.",
                 "По одному экземпляру каждого файла остаётся. Перед поглощением сверю содержимое целиком.",
                 [place, $"Повторов: {swarm.Count()}", .. swarm.OrderByDescending(r => r.Extra.Alloc).Take(3).Select(r => $"{r.Extra.Name}, {Say.Size(r.Extra.Alloc)}, остаётся в {r.Keep.Parent.Path}")],
                 Tier.Orbit, clear ? 0.93 : 0.6, [.. swarm.Select(r => r.Extra)], selected: clear, anchor: place) with { Targets = [.. swarm.Select(r => Target(x, r))] };

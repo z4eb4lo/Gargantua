@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte'
   import { fade, fly } from 'svelte/transition'
   import { director, type Scene } from './lib/director'
+  import { typefaces } from './lib/fonts'
   import { app, SECTIONS } from './lib/state.svelte'
   import { sound } from './lib/sound'
   import type { Section } from './lib/types'
@@ -9,10 +10,13 @@
   import Hole from './parts/Hole.svelte'
   import Icon from './parts/Icon.svelte'
   import Accretion from './sections/Accretion.svelte'
+  import Blackbox from './sections/Blackbox.svelte'
+  import Hawking from './sections/Hawking.svelte'
   import Horizon from './sections/Horizon.svelte'
+  import Quasar from './sections/Quasar.svelte'
 
   let canvas: HTMLCanvasElement
-  let drawn = $state(false)
+  let drawn = $state(false), lettered = $state(false)
   const system = matchMedia('(prefers-reduced-motion: reduce)')
   let systemCalm = $state(system.matches)
   const calm = $derived(app.settings.reducedMotion || systemCalm)
@@ -26,6 +30,7 @@
 
   onMount(() => {
     void app.init().catch(e => app.say(`Движок не отвечает: ${e.message}`, true))
+    void typefaces().then(() => { lettered = true })
     let close: (() => void) | undefined
     void director.open(canvas, untrack(() => scene)).then(c => { close = c; drawn = true })
     system.onchange = () => { systemCalm = system.matches }
@@ -79,13 +84,16 @@
 
 <canvas bind:this={canvas} class={{ grabbing: !!grab, point: app.section === 'accretion' && !!app.hovered }} onpointerdown={down} onpointerup={up} onpointercancel={up} onwheel={e => { director.stage?.rig.zoom(e.deltaY > 0 ? 1.08 : 0.925); director.stage?.wake(1) }}></canvas>
 
-{#if app.ready && drawn}
+{#if app.ready && drawn && lettered}
   <Header />
   <main>
     {#key app.section}
       <div class="section" out:fade={{ duration: 160 }}>
         {#if app.section === 'horizon'}<Horizon />
-        {:else if app.section === 'accretion'}<Accretion />{/if}
+        {:else if app.section === 'accretion'}<Accretion />
+        {:else if app.section === 'quasar'}<Quasar />
+        {:else if app.section === 'blackbox'}<Blackbox />
+        {:else if app.section === 'hawking'}<Hawking />{/if}
       </div>
     {/key}
   </main>

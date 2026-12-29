@@ -7,7 +7,7 @@
   const tabs: Record<string, HTMLElement> = $state({})
   let width = $state(0)
   // Метка под разделом летит вместе с камерой.
-  const mark = $derived.by(() => { void width; const t = tabs[app.section]; return t ? { x: t.offsetLeft, w: t.offsetWidth } : null })
+  const mark = $derived.by(() => { void width; void app.batches.length; const t = tabs[app.section]; return t ? { x: t.offsetLeft, w: t.offsetWidth } : null })
 
   function toggleSound() {
     const on = !app.settings.sound
@@ -47,7 +47,7 @@
   nav button:hover, nav .here { color: var(--paper); }
   nav i { font-style: normal; font-size: 11px; color: var(--accent); margin-left: 6px; vertical-align: 2px; }
   .mark { position: absolute; left: 0; bottom: 2px; height: 9px; pointer-events: none; transition: translate .9s cubic-bezier(.3, 1.15, .4, 1), width .9s cubic-bezier(.3, 1.15, .4, 1); }
-  .mark::before { content: ''; position: absolute; left: 12px; right: 12px; bottom: 3px; height: 1.5px; border-radius: 2px; background: linear-gradient(to right, transparent, var(--accent) 30% 70%, transparent); box-shadow: 0 0 12px 1px var(--accent); }
+  .mark::before { content: ''; position: absolute; left: 12px; right: 12px; bottom: 3px; height: 1.5px; border-radius: 2px; background: linear-gradient(to right, transparent, var(--accent) 30% 70%, transparent); filter: drop-shadow(0 0 5px var(--accent)) drop-shadow(0 0 9px var(--accent)); }
   .tools { justify-self: end; align-self: start; display: flex; height: 44px; }
   .tools button { width: 46px; height: 44px; display: grid; place-items: center; color: var(--soft); transition: background .2s, color .2s; }
   .tools button:hover { background: rgb(244 239 230 / .09); color: var(--paper); }
