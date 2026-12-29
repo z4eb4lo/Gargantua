@@ -1,0 +1,230 @@
+using System.Text;
+using Gargantua.Core.Audit;
+using Gargantua.Core.Platform;
+
+namespace Gargantua.Tests.Audit;
+
+public class FirmwareTests
+{
+    /// Собирает таблицу SMBIOS: заголовок структуры, поля по смещениям, затем строки с нулём на конце.
+    static byte[] Table(params (byte Type, int Length, (int At, byte[] Bytes)[] Fields, string[] Strings)[] structures)
+    {
+        var body = new List<byte>();
+        foreach (var (type, length, fields, strings) in structures)
+        {
+            var s = new byte[length];
+            (s[0], s[1]) = (type, (byte)length);
+            foreach (var (at, bytes) in fields) bytes.CopyTo(s, at);
+            body.AddRange(s);
+            foreach (var text in strings) { body.AddRange(Encoding.ASCII.GetBytes(text)); body.Add(0); }
+            if (strings.Length == 0) body.Add(0);
+            body.Add(0);
+        }
+        return [0, 3, 3, 0, .. BitConverter.GetBytes(body.Count), .. body];
+    }
+
+    static byte[] Word(int v) => BitConverter.GetBytes((ushort)v);
+
+    static (byte, int, (int, byte[])[], string[]) Module(int megabytes, int rated, int actual, string slot, string maker, string part) =>
+        (17, 0x28, [(0x0C, Word(megabytes)), (0x10, [1]), (0x12, [0x1A]), (0x15, Word(rated)), (0x17, [2]), (0x1A, [3]), (0x20, Word(actual))], [slot, maker, part]);
+
+    [Fact]
+    public void Board_bios_and_memory_are_read_from_the_table()
+    {
+        var f = Firmware.Parse(Table(
+            (0, 0x18, [(4, [1]), (5, [2]), (8, [3])], ["American Megatrends", "1.D0", "07/10/2024"]),
+            (2, 0x0F, [(4, [1]), (5, [2])], ["Micro-Star International Co., Ltd.", "MAG B560M MORTAR WIFI (MS-7D17)"]),
+            Module(8192, 3200, 3333, "ChannelA-DIMM0", "Kingston", "ACR32D4S2S1ME-8   "),
+            Module(8192, 3200, 3333, "ChannelA-DIMM1", "Samsung", "M378A1K43EB2-CWE"),
+            Module(0, 0, 0, "ChannelB-DIMM0", "", ""),
+            (127, 4, [], [])));
+
+        Assert.Equal("1.D0", f.BiosVersion);
+        Assert.Equal(new DateOnly(2024, 7, 10), f.BiosDate);
+        Assert.Equal("MAG B560M MORTAR WIFI (MS-7D17)", f.Board);
+        Assert.Equal(2, f.Memory.Count); // пустой слот не считается
+        Assert.Equal(new("ChannelA-DIMM0", "Kingston", "ACR32D4S2S1ME-8", 8L << 30, 3200, 3333), f.Memory[0]);
+    }
+
+    [Fact]
+    public void Broken_table_gives_an_empty_answer_instead_of_a_crash()
+    {
+        Assert.Empty(Firmware.Parse([]).Memory);
+        Assert.Empty(Firmware.Parse([0, 3, 3, 0, 255, 0, 0, 0, 17, 200, 1]).Memory);
+    }
+
+    [Fact]
+    public void This_machine_introduces_itself()
+    {
+        var f = Firmware.Read();
+
+        Assert.NotEmpty(f.Board);
+        Assert.All(f.Memory, m => Assert.True(m.Bytes >= 1L << 30 && m.ActualMts > 1000));
+        Assert.NotEmpty(f.Memory);
+    }
+}
+
+public class AuditorTests
+{
+    static readonly MachineFacts Healthy = new()
+    {
+        CpuName = "Intel Core i5-11400F", Cores = 6, Threads = 12,
+        Firmware = new("1.D0", new(2024, 7, 10), "MSI", "MAG B560M MORTAR", [Stick("ChannelA-DIMM0"), Stick("ChannelB-DIMM0")]),
+        Gpu = new("NVIDIA GeForce RTX 5050", "621.40", "98.07", 4, 8, 4, 16, 8L << 30, 8L << 30, 3090, 10001),
+        GpuPower = new(110, 140, 130, 130), GpuWatts = 11, GpuLoad = 0, GlobalPowerMode = null, HardwareScheduling = true, GpuMessageInterrupts = true,
+        Screen = new(2560, 1440, 260), BestHz = 260, Trim = true, GameMode = true,
+        Disks = [new(0, "KINGSTON SKC3000", DiskKind.Nvme, 1L << 40, "E", new(45, 5521, 99, 18L << 40, 0))],
+        Volumes = [new('E', 1L << 40, 200L << 30)], GameDrive = 'E',
+    };
+
+    static MemoryModule Stick(string slot, string maker = "Kingston", string part = "KF3200", int actual = 3200) => new(slot, maker, part, 8L << 30, 3200, actual);
+
+    static Check? Get(MachineFacts facts, string id) => Auditor.Judge(facts).SingleOrDefault(c => c.Id == id);
+
+    [Fact]
+    public void Healthy_machine_gets_no_complaints() =>
+        Assert.DoesNotContain(Auditor.Judge(Healthy), c => c.Grade is Grade.Warn or Grade.Bad);
+
+    [Fact]
+    public void Card_that_never_rests_is_reported_with_its_real_consumption()
+    {
+        var c = Get(Healthy with { GlobalPowerMode = new(NvProfiles.PowerMax, true, false), GpuWatts = 51 }, "gpu-idle")!;
+
+        Assert.Equal(Grade.Bad, c.Grade);
+        Assert.Contains("51 Вт", c.Value);
+        Assert.NotNull(c.Fix);
+    }
+
+    [Fact]
+    public void Consumption_under_load_is_not_passed_off_as_idle()
+    {
+        var c = Get(Healthy with { GlobalPowerMode = new(NvProfiles.PowerMax, true, false), GpuWatts = 120, GpuLoad = 90 }, "gpu-idle")!;
+
+        Assert.DoesNotContain("120", c.Value);
+        Assert.NotNull(c.Fix);
+    }
+
+    [Fact]
+    public void Memory_integrity_is_a_choice_with_a_warning_not_a_defect()
+    {
+        var c = Get(Healthy with { MemoryIntegrity = true, MemoryIntegrityWanted = true, HasVanguard = true }, "hvci")!;
+
+        Assert.Equal(Grade.Warn, c.Grade);
+        Assert.True(c.Restart);
+        Assert.Contains("Vanguard", c.Warning);
+    }
+
+    [Fact]
+    public void Change_waiting_for_a_restart_says_so_and_is_not_offered_again()
+    {
+        var c = Get(Healthy with { MemoryIntegrity = true, MemoryIntegrityWanted = false }, "hvci")!;
+
+        Assert.Null(c.Fix);
+        Assert.Contains("перезагруз", c.Value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Mixed_kits_and_one_empty_channel_are_noticed()
+    {
+        var mixed = Get(Healthy with { Firmware = Healthy.Firmware with { Memory = [Stick("ChannelA-DIMM0"), Stick("ChannelA-DIMM1", "Samsung", "M378"), Stick("ChannelB-DIMM0"), Stick("ChannelB-DIMM1", "Samsung", "M378")] } }, "ram")!;
+        var single = Get(Healthy with { Firmware = Healthy.Firmware with { Memory = [Stick("ChannelA-DIMM0"), Stick("ChannelA-DIMM1")] } }, "ram")!;
+        var slow = Get(Healthy with { Firmware = Healthy.Firmware with { Memory = [Stick("ChannelA-DIMM0", actual: 2133), Stick("ChannelB-DIMM0", actual: 2133)] } }, "ram")!;
+
+        Assert.Equal(Grade.Note, mixed.Grade);
+        Assert.Contains("Samsung", mixed.Why);
+        Assert.Equal(Grade.Bad, single.Grade);
+        Assert.Equal(Grade.Bad, slow.Grade);
+        Assert.Contains("XMP", slow.Why);
+    }
+
+    [Fact]
+    public void Screen_below_its_best_rate_can_be_fixed_in_one_click()
+    {
+        var c = Get(Healthy with { Screen = new(2560, 1440, 60) }, "screen")!;
+
+        Assert.Equal(Grade.Bad, c.Grade);
+        Assert.Contains("60", c.Value);
+        Assert.NotNull(c.Fix);
+    }
+
+    [Theory]
+    [InlineData(99, 0, 5000, Grade.Good)]
+    [InlineData(89, 2, 91593, Grade.Warn)]
+    [InlineData(5, 0, 20000, Grade.Bad)]
+    [InlineData(null, 40, 30000, Grade.Bad)]
+    public void Disk_health_is_graded_by_facts(int? left, long bad, long hours, Grade expected)
+    {
+        var disk = new DiskInfo(0, "Corsair Force GT", DiskKind.Sata, 240L << 30, "C", new(34, hours, left, null, bad));
+
+        Assert.Equal(expected, Get(Healthy with { Disks = [disk], Volumes = [new('C', 240L << 30, 60L << 30)] }, "disk-C")!.Grade);
+    }
+
+    [Fact]
+    public void Full_disk_is_sent_to_the_black_hole()
+    {
+        var disk = new DiskInfo(1, "WDC WD10EZEX", DiskKind.Hdd, 1000L << 30, "D", new(39, 49125, null, null, 0));
+        var c = Get(Healthy with { Disks = [disk], Volumes = [new('D', 1000L << 30, 10L << 30)] }, "disk-D")!;
+
+        Assert.Equal(Grade.Bad, c.Grade);
+        Assert.Equal("accretion", c.Goto);
+    }
+
+    [Fact]
+    public void Drive_in_a_slow_slot_is_noticed()
+    {
+        Assert.Equal(Grade.Warn, Get(Healthy with { NvmeLinks = [new(3, 4, 4, 4)] }, "nvme-slot")!.Grade);
+        Assert.Equal(Grade.Good, Get(Healthy with { NvmeLinks = [new(4, 4, 4, 4)] }, "nvme-slot")!.Grade);
+    }
+
+    [Fact]
+    public void Game_on_a_hard_drive_is_a_problem()
+    {
+        var disk = new DiskInfo(1, "WDC WD10EZEX", DiskKind.Hdd, 1000L << 30, "D", new(39, 1000, null, null, 0));
+
+        Assert.Equal(Grade.Warn, Get(Healthy with { Disks = [disk], Volumes = [new('D', 1000L << 30, 500L << 30)], GameDrive = 'D' }, "game-disk")!.Grade);
+        Assert.Equal(Grade.Good, Get(Healthy, "game-disk")!.Grade);
+    }
+}
+
+public class RepairsTests : IDisposable
+{
+    readonly string _folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N")[..12]);
+
+    public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); GC.SuppressFinalize(this); }
+
+    sealed class Knob(string value) : IRepair
+    {
+        public string Value = value;
+        public string Id => "knob";
+        public string Capture() => Value;
+        public void Apply() => Value = "починено";
+        public void Undo(string was) => Value = was;
+    }
+
+    [Fact]
+    public void Fix_remembers_what_was_there_and_gives_it_back_even_after_a_restart()
+    {
+        var knob = new Knob("как было");
+        new Repairs([knob], Path.Combine(_folder, "repairs.json")).Fix("knob");
+        Assert.Equal("починено", knob.Value);
+
+        var later = new Repairs([knob], Path.Combine(_folder, "repairs.json"));
+        Assert.True(later.CanUndo("knob"));
+        later.Undo("knob");
+
+        Assert.Equal("как было", knob.Value);
+        Assert.False(later.CanUndo("knob"));
+    }
+
+    [Fact]
+    public void Second_fix_does_not_forget_the_original_state()
+    {
+        var knob = new Knob("как было");
+        var r = new Repairs([knob], Path.Combine(_folder, "repairs.json"));
+        r.Fix("knob");
+        r.Fix("knob");
+        r.Undo("knob");
+
+        Assert.Equal("как было", knob.Value);
+    }
+}

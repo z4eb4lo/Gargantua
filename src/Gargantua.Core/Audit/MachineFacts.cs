@@ -1,0 +1,142 @@
+using System.Runtime.InteropServices;
+using Gargantua.Core.Platform;
+using Gargantua.Core.Quasar;
+using Microsoft.Win32;
+
+namespace Gargantua.Core.Audit;
+
+public readonly record struct VolumeSpace(char Letter, long Total, long Free);
+
+/// Всё, что известно о железе и о настройках, которые на него влияют.
+public sealed record MachineFacts
+{
+    public string CpuName { get; init; } = "";
+    public int Cores { get; init; }
+    public int Threads { get; init; }
+    public FirmwareInfo Firmware { get; init; } = new("", default, "", "", []);
+
+    public GpuCard? Gpu { get; init; }
+    public GpuPowerRange GpuPower { get; init; }
+    public double GpuWatts { get; init; }
+    public int GpuLoad { get; init; }
+    /// Режим питания, заданный человеком сразу для всех программ. null, если стоит заводской.
+    public NvSetting? GlobalPowerMode { get; init; }
+    public bool? HardwareScheduling { get; init; }
+    public bool HardwareSchedulingWanted { get; init; }
+    public bool? GpuMessageInterrupts { get; init; }
+
+    /// Действует сейчас и записано в настройках: между ними перезагрузка.
+    public bool MemoryIntegrity { get; init; }
+    public bool MemoryIntegrityWanted { get; init; }
+    public bool HasVanguard { get; init; }
+
+    public ScreenMode Screen { get; init; }
+    public int BestHz { get; init; }
+    public IReadOnlyList<DiskInfo> Disks { get; init; } = [];
+    public IReadOnlyList<PciLink> NvmeLinks { get; init; } = [];
+    public IReadOnlyList<VolumeSpace> Volumes { get; init; } = [];
+    public char? GameDrive { get; init; }
+    public bool Trim { get; init; }
+    public bool GameMode { get; init; }
+    public bool BackgroundCapture { get; init; }
+    public long SandboxBytes { get; init; }
+}
+
+public static unsafe partial class MachineReader
+{
+    [StructLayout(LayoutKind.Sequential)] struct AdapterQuery { public uint Adapter, Kind; public void* Data; public uint Size; }
+    [StructLayout(LayoutKind.Sequential)] struct AdapterByName { public fixed char Name[32]; public uint Adapter; public long Luid; public uint Source; }
+
+    [LibraryImport("gdi32")] private static partial int D3DKMTOpenAdapterFromGdiDisplayName(AdapterByName* x);
+    [LibraryImport("gdi32")] private static partial int D3DKMTQueryAdapterInfo(AdapterQuery* x);
+    [LibraryImport("gdi32")] private static partial int D3DKMTCloseAdapter(uint* adapter);
+    [LibraryImport("ntdll")] private static partial int NtQuerySystemInformation(int kind, void* buffer, int size, out int needed);
+    [LibraryImport("kernel32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetLogicalProcessorInformationEx(int relation, byte* buffer, ref uint size);
+
+    const string Lm = @"HKEY_LOCAL_MACHINE\", Cu = @"HKEY_CURRENT_USER\";
+    public const string IntegrityKey = Lm + @"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity",
+        GraphicsKey = Lm + @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", FileSystemKey = Lm + @"SYSTEM\CurrentControlSet\Control\FileSystem",
+        GameBarKey = Cu + @"Software\Microsoft\GameBar", CaptureKey = Cu + @"Software\Microsoft\Windows\CurrentVersion\GameDVR";
+
+    static int Number(string key, string name, int otherwise) => Registry.GetValue(key, name, null) as int? ?? otherwise;
+
+    public static MachineFacts Read(Nvml? gpu, IReadOnlyList<Game> games)
+    {
+        var genshin = games.FirstOrDefault(g => g.Id == "genshin");
+        var screen = Display.Current();
+        // Короткое среднее: одиночный замер может попасть на всплеск.
+        var readings = gpu is null ? [] : Enumerable.Range(0, 5).Select(_ => { Thread.Sleep(120); return gpu.Read(); }).ToArray();
+        return new()
+        {
+            CpuName = (Registry.GetValue(Lm + @"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "").Trim(),
+            Cores = CoreCount(), Threads = Environment.ProcessorCount, Firmware = Firmware.Read(),
+            Gpu = gpu?.Card(), GpuPower = gpu?.Power() ?? default,
+            GpuWatts = readings.Length == 0 ? 0 : readings.Average(r => r.Watts), GpuLoad = readings.Length == 0 ? 0 : (int)readings.Average(r => r.Load),
+            GlobalPowerMode = GlobalPowerMode(), HardwareScheduling = HardwareScheduling(), HardwareSchedulingWanted = Number(GraphicsKey, "HwSchMode", 0) == 2, GpuMessageInterrupts = MessageInterrupts(),
+            MemoryIntegrity = IntegrityRuns(), MemoryIntegrityWanted = Number(IntegrityKey, "Enabled", 0) == 1,
+            HasVanguard = Registry.GetValue(Lm + @"SYSTEM\CurrentControlSet\Services\vgc", "ImagePath", null) is not null,
+            Screen = screen, BestHz = Display.BestHz(screen), Disks = Disks.All(), NvmeLinks = Pci.Links("stornvme"),
+            Volumes = [.. DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true }).Select(d => new VolumeSpace(d.Name[0], d.TotalSize, d.TotalFreeSpace))],
+            GameDrive = genshin?.Folder[0], Trim = Number(FileSystemKey, "DisableDeleteNotification", 0) == 0, GameMode = Number(GameBarKey, "AutoGameModeEnabled", 1) != 0,
+            BackgroundCapture = Number(CaptureKey, "HistoricalCaptureEnabled", 0) == 1,
+            SandboxBytes = ProcessList.Snapshot().Where(p => p.Name.StartsWith("vmmemCmZygote", StringComparison.OrdinalIgnoreCase)).Sum(p => p.PrivateBytes),
+        };
+    }
+
+    static int CoreCount()
+    {
+        const int processorCore = 0;
+        uint size = 0;
+        GetLogicalProcessorInformationEx(processorCore, null, ref size);
+        var buffer = stackalloc byte[(int)size];
+        if (!GetLogicalProcessorInformationEx(processorCore, buffer, ref size)) return Environment.ProcessorCount;
+        var cores = 0;
+        for (var at = 0u; at < size; at += *(uint*)(buffer + at + 4)) cores++;
+        return cores;
+    }
+
+    static NvSetting? GlobalPowerMode()
+    {
+        using var p = NvProfiles.Open();
+        return p?.Get(p.Base(), NvProfiles.PowerMode) is { Own: true, Factory: false } s ? s : null;
+    }
+
+    static bool? HardwareScheduling()
+    {
+        var x = new AdapterByName();
+        @"\\.\DISPLAY1".AsSpan().CopyTo(new Span<char>(x.Name, 32));
+        if (D3DKMTOpenAdapterFromGdiDisplayName(&x) != 0) return null;
+        const uint wddm27 = 70, supported = 1, enabled = 2;
+        uint caps = 0;
+        var query = new AdapterQuery { Adapter = x.Adapter, Kind = wddm27, Data = &caps, Size = 4 };
+        var ok = D3DKMTQueryAdapterInfo(&query) == 0 && (caps & supported) != 0;
+        D3DKMTCloseAdapter(&x.Adapter);
+        return ok ? (caps & enabled) != 0 : null;
+    }
+
+    static bool? MessageInterrupts()
+    {
+        using var pci = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI");
+        foreach (var device in pci?.GetSubKeyNames().Where(n => n.StartsWith("VEN_10DE", StringComparison.OrdinalIgnoreCase)) ?? [])
+        {
+            using var d = pci!.OpenSubKey(device);
+            foreach (var instance in d!.GetSubKeyNames())
+            {
+                using var i = d.OpenSubKey(instance);
+                if (i?.GetValue("Class") as string is not "Display" && i?.GetValue("Service") as string is not "nvlddmkm") continue;
+                using var p = i.OpenSubKey(@"Device Parameters\Interrupt Management\MessageSignaledInterruptProperties");
+                if (p?.GetValue("MSISupported") is int v) return v == 1;
+            }
+        }
+        return null;
+    }
+
+    static bool IntegrityRuns()
+    {
+        const int codeIntegrity = 103;
+        const uint hvci = 0x400;
+        var info = stackalloc uint[2];
+        info[0] = 8;
+        return NtQuerySystemInformation(codeIntegrity, info, 8, out _) >= 0 && (info[1] & hvci) != 0;
+    }
+}

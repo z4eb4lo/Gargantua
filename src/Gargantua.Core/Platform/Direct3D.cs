@@ -101,6 +101,13 @@ public sealed unsafe partial class Direct3D : IDisposable
         fixed (uint* p = data) ((delegate* unmanaged<nint, nint, uint, void*, void*, uint, uint, void>)Method(_context, 48))(_context, constants, 0, null, p, 0, 0);
     }
 
+    /// Заливает буфер одним числом.
+    public void Fill(Store store, uint value)
+    {
+        var four = stackalloc uint[4] { value, value, value, value };
+        ((delegate* unmanaged<nint, nint, uint*, void>)Method(_context, 51))(_context, store.View, four);
+    }
+
     public void Dispatch(nint shader, nint constants, uint groupsX, uint groupsY, params ReadOnlySpan<Store> stores)
     {
         var views = stackalloc nint[stores.Length];

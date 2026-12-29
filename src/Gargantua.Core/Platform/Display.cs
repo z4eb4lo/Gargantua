@@ -41,14 +41,15 @@ public static unsafe partial class Display
         return best;
     }
 
-    /// Меняет частоту временно: в настройки Windows не записывается, после перезагрузки вернётся прежняя.
-    public static bool SetHz(int hz)
+    /// По умолчанию меняет частоту временно: в настройки Windows не записывается, после перезагрузки вернётся прежняя.
+    public static bool SetHz(int hz, bool forever = false)
     {
         var m = new DevMode { Size = (ushort)sizeof(DevMode) };
         if (EnumDisplaySettings(0, CurrentMode, &m) == 0) return false;
         m.Hz = (uint)hz;
         m.Fields = HasWidth | HasHeight | HasHz;
-        return ChangeDisplaySettings(0, &m, 0, 0, 0) == 0;
+        const uint saveToRegistry = 1;
+        return ChangeDisplaySettings(0, &m, 0, forever ? saveToRegistry : 0, 0) == 0;
     }
 
     static ScreenMode? Read(int index)

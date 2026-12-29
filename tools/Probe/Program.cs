@@ -22,6 +22,10 @@ switch (args.FirstOrDefault())
     case "freezer": QuasarLive.Freezer(int.Parse(args[1])); break;
     case "hz": Hardware.IdleByHz([.. args[1..].Select(int.Parse)]); break;
     case "gpu-idle": Hardware.GpuIdle(); break;
+    case "audit": Iron.Audit(); break;
+    case "bench": Iron.Measure(); break;
+    case "xray": Iron.Xray(int.Parse(args[1])); break;
+    case "tune": Iron.Tune(int.Parse(args[1]), int.Parse(args[2])); break;
     default: Console.WriteLine("mft <диск> [wiztree.csv]"); break;
 }
 
