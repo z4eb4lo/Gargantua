@@ -48,6 +48,9 @@ class App {
   scanStep = $state.raw<ScanStep | null>(null)
   found = $state.raw<Finding[]>([])
   hovered = $state<string | null>(null)
+  opened = $state<string | null>(null)
+  /** Наведение пришло из сцены, а не из списка: телу нужна подпись. */
+  pointed = $state(false)
 
   readonly courses = new SvelteMap<string, Course>()
   devourStep = $state.raw<DevourStep | null>(null)

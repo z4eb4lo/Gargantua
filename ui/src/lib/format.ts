@@ -57,17 +57,19 @@ export function hours(seconds: number) {
   return num(seconds / 3600, seconds < 36000 ? 1 : 0) + NB + 'ч'
 }
 
-/** Конец длинного пути важнее начала: режем середину. */
+/** Длинный путь: видно начало (чей проект) и имя, середина сокращена. */
 export function trail(path: string, max = 64) {
   if (path.length <= max) return path
-  const parts = path.split('\\'), tail: string[] = []
-  let room = max - parts[0].length - 3
-  for (let i = parts.length - 1; i > 0; i--) {
-    if (parts[i].length + 1 > room && tail.length) break
-    tail.unshift(parts[i]); room -= parts[i].length + 1
+  const parts = path.split('\\')
+  let name = parts.pop() ?? ''
+  const most = Math.floor(max * 0.55)
+  if (name.length > most) name = `${name.slice(0, Math.ceil(most * 0.45))}…${name.slice(-Math.floor(most * 0.5))}`
+  let head = parts.shift() ?? ''
+  for (const p of parts) {
+    if (head.length + p.length + name.length + 4 > max) break
+    head += '\\' + p
   }
-  const name = tail.join('\\')
-  return `${parts[0]}\\…\\${name.length > max ? '…' + name.slice(-max + 6) : name}`
+  return `${head}\\…\\${name}`
 }
 
 export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x))

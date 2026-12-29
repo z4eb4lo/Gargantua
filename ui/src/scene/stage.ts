@@ -33,7 +33,8 @@ export interface Frame {
   readonly calm: boolean
 }
 
-export interface Shadow { x: number; y: number; r: number }
+/** Чёрный круг на экране. free: середина той его части, которую не закрывает газ спереди, в долях радиуса вверх от центра. */
+export interface Shadow { x: number; y: number; r: number; free: number }
 
 const LEVELS = 6
 const JITTER = Array.from({ length: 16 }, (_, i) => [halton(i + 1, 2) - 0.5, halton(i + 1, 3) - 0.5])
@@ -91,7 +92,7 @@ export class Stage {
   private stir = 0
   private running = false
   private readonly meter: GpuMeter
-  readonly shadow: Shadow = { x: 0, y: 0, r: 0 }
+  readonly shadow: Shadow = { x: 0, y: 0, r: 0, free: 0 }
 
   constructor(readonly canvas: HTMLCanvasElement, start: Pose) {
     this.gl = new T.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
@@ -216,6 +217,7 @@ export class Stage {
     this.shadow.x = (now.x * 0.5 + 0.5) * this.width * css
     this.shadow.y = (0.5 - now.y * 0.5) * this.height * css
     this.shadow.r = (sin / Math.sqrt(1 - sin * sin)) * pxPerTan * css
+    this.shadow.free = 0.5 * (1 - Math.min(1, (2.95 * Math.abs(rig.eye.y / d)) / 2.6))
 
     const frame: Frame = { gl, camera: cam, rig, time: this.time, dt, width: this.width, height: this.height, hole: this.raw.texture, scene: this.raw.texture, heat: this.heat.x, calm: this.calm }
     for (const l of this.layers) l.step?.(frame)

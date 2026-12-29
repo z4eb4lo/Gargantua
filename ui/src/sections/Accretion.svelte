@@ -1,0 +1,231 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { fade } from 'svelte/transition'
+  import { director } from '../lib/director'
+  import { count, files, num, size, span, split, trail } from '../lib/format'
+  import { eat } from '../lib/holds'
+  import { app, rankOf } from '../lib/state.svelte'
+  import { sound } from '../lib/sound'
+  import Digits from '../parts/Digits.svelte'
+  import Row from '../parts/Finding.svelte'
+
+  const GROUPS = [
+    { method: 'delete', name: 'Падает само', note: 'Пересоздаётся само или уже никому не принадлежит. Удалю сразу.' },
+    { method: 'quarantine', name: 'На орбите', note: 'Улики говорят, что это лишнее. Неделю полежит в карантине, вернуть можно одним нажатием.' },
+    { method: 'squeeze', name: 'Сжать, не удаляя', note: 'Файлы останутся на месте и будут открываться как раньше, только займут меньше.' },
+    { method: 'advice', name: 'Далёкие', note: 'Большие и давно забытые. Сам не трогаю, решать вам.' },
+  ] as const
+  const groups = $derived(GROUPS.map(g => {
+    const list = (app.scan?.findings ?? []).filter(f => f.method === g.method && (app.job !== 'devour' || app.courses.has(f.id)))
+    return { ...g, list, all: list.reduce((s, f) => s + f.gain, 0), mine: list.reduce((s, f) => s + (app.picked.has(f.id) ? f.gain : 0), 0) }
+  }).filter(g => g.list.length))
+  const total = $derived(groups.reduce((s, g) => s + g.all, 0)), edible = $derived(groups.reduce((s, g) => s + (g.method === 'advice' ? 0 : g.all), 0))
+  const gain = $derived(split(app.gain))
+  const parts = $derived.by(() => {
+    const by = (m: string) => app.selection.filter(f => f.method === m).reduce((s, f) => s + f.gain, 0)
+    return [[by('delete'), 'исчезнут сразу'], [by('quarantine'), 'в карантин на неделю'], [by('squeeze'), 'сожмутся']].filter(p => p[0] as number > 0).map(p => `${size(p[0] as number)} ${p[1]}`).join(', ')
+  })
+  const mode = $derived(app.job === 'scan' ? 'scan' : app.flying ? 'none' : app.meal ? 'meal' : app.scan ? 'list' : 'ask')
+
+  function toggleGroup(g: (typeof groups)[number]) {
+    const to = g.list.some(f => !app.picked.has(f.id))
+    for (const f of g.list) app.toggle(f, to)
+    sound.tap(to)
+  }
+
+  // Нить от строки списка к телу на орбите.
+  let line: SVGPathElement, halo: SVGCircleElement, tag: HTMLElement
+  let list: HTMLElement | undefined = $state()
+  const tagged = $derived(app.scan?.findings.find(f => f.id === app.hovered))
+  onMount(() => director.onframe((_, spots) => {
+    if (!line) return
+    const spot = app.hovered && mode === 'list' && !app.job ? spots.find(s => s.id === app.hovered) : undefined
+    const on = spot && spot.alpha > 0.4
+    line.style.opacity = halo.style.opacity = on ? '1' : '0'
+    tag.style.opacity = on && app.pointed ? '1' : '0'
+    if (!on) return
+    const r = Math.max(9, spot.r * 1.12 + 5)
+    halo.setAttribute('cx', spot.x.toFixed(1)); halo.setAttribute('cy', spot.y.toFixed(1)); halo.setAttribute('r', r.toFixed(1))
+    const row = list?.querySelector(`[data-id="${app.hovered}"]`)?.getBoundingClientRect(), box = list?.getBoundingClientRect()
+    if (row && box && row.bottom > box.top && row.top < box.bottom) {
+      const x = row.left - 18, y = Math.min(box.bottom, Math.max(box.top, row.top + 29)), dx = x - 46 - spot.x, dy = y - spot.y, d = Math.hypot(dx, dy) || 1
+      line.setAttribute('d', `M${x} ${y}h-46L${(spot.x + dx / d * r).toFixed(1)} ${(spot.y + dy / d * r).toFixed(1)}`)
+    } else line.setAttribute('d', '')
+    const flip = spot.x < 240
+    tag.style.translate = `${(spot.x + (flip ? r + 12 : -r - 12)).toFixed(1)}px ${spot.y.toFixed(1)}px`
+    tag.dataset.flip = String(flip)
+  }))
+
+  const RANKS = ['Голубая комета', 'Лиловая комета', 'Золотая комета']
+  const skipped = $derived((app.meal?.outcomes ?? []).filter(o => o.skippedCount))
+</script>
+
+<section>
+  <svg class="thread" aria-hidden="true"><path bind:this={line} /><circle bind:this={halo} /></svg>
+  <div class="tag" bind:this={tag} aria-hidden="true">{#if tagged}<span>{tagged.title}</span><b>{size(tagged.gain)}</b>{/if}</div>
+
+  {#if mode === 'ask'}
+    <div class="intro">
+      <h1 class="rise">Ищу по уликам, а не по списку папок.</h1>
+      <p class="rise" style:--i={2}>Читаю таблицу файлов каждого диска напрямую: миллионы записей за полминуты. Потом выясняю, чья это вещь, когда её трогали, жива ли её копия и пересоздастся ли она сама. Пока вы не скажете, ничего не удаляю.</p>
+    </div>
+  {:else if mode === 'scan'}
+    {const s = $derived(app.scanStep)}
+    <div class="scan" in:fade={{ duration: 500, delay: 300 }}>
+      <h2>{s?.stage}</h2>
+      <p class="mono"><Digits value={num(s?.files ?? 0)} /> файлов{#if app.found.length}, находок {num(app.found.length)}: {size(app.found.reduce((a, f) => a + f.gain, 0))}{/if}</p>
+      <div class="tracks">
+        {#each app.drives as d (d.letter)}<div><b>{d.letter}</b><i><u style:scale="{s?.drives[d.letter] ?? 0} 1"></u></i></div>{/each}
+      </div>
+      <button class="link" onclick={() => app.stop()}>Остановить</button>
+    </div>
+  {:else if mode === 'list'}
+    <div class="panel" in:fade={{ duration: 500, delay: 260 }}>
+      <div class="top">
+        {#if app.job === 'devour'}
+          {const step = $derived(app.devourStep)}
+          <div class="sum"><b class="thin"><Digits value={split(app.eaten).n} /></b><span>{split(app.eaten).unit}<br><small>съедено из {size(app.gain)}</small></span></div>
+          <p class="path mono" aria-live="off">{step?.stage ?? 'Начинаю'}{#if step?.path}<br>{trail(step.path, 60)}{/if}</p>
+        {:else}
+          <div class="sum"><b class="thin"><Digits value={gain.n} /></b><span>{gain.unit}<br><small>выбрано из {size(edible)}</small></span></div>
+          <div class="bars" aria-hidden="true">
+            {#each groups as g (g.method)}<button tabindex="-1" class={g.method} style:flex-grow={Math.max(g.all, total * 0.03)} title="{g.name}: {size(g.all)}" onclick={() => list?.querySelector(`#g-${g.method}`)?.scrollIntoView({ behavior: 'smooth' })}><i style:scale="{g.all ? g.mine / g.all : 0} 1"></i></button>{/each}
+          </div>
+        {/if}
+      </div>
+
+      <div class="scroll fade" bind:this={list} onscroll={() => { app.hovered = null }}>
+        {#each groups as g (g.method)}
+          <div class="group" id="g-{g.method}">
+            <div class="cap"><h2>{g.name}</h2><span>{size(g.all)}</span>{#if g.method !== 'advice' && !app.job}<button class="link" onclick={() => toggleGroup(g)}>{g.list.some(f => !app.picked.has(f.id)) ? 'выбрать всё' : 'снять всё'}</button>{/if}</div>
+            <p>{g.note}</p>
+            <ul>{#each g.list as f (f.id)}<Row {f} />{/each}</ul>
+          </div>
+        {:else}
+          <div class="group"><div class="cap"><h2>Чисто</h2></div><p>Ничего стоящего не нашлось.</p></div>
+        {/each}
+        <button class="link again" disabled={!!app.job} onclick={() => app.startScan()}>Искать заново</button>
+      </div>
+
+      <div class="foot">
+        {#if app.job === 'devour'}
+          <button class="pill wide" onclick={() => app.stop()}>Остановиться на этом</button>
+        {:else}
+          <button class="eat" disabled={!app.gain} {@attach eat.on}>
+            <i style:scale="{eat.share} 1"></i>
+            <span>{app.gain ? `Держите, чтобы поглотить ${gain.n} ${gain.unit}` : 'Отметьте, что поглотить'}</span>
+          </button>
+          <p class="mono">{parts || '\u00a0'}</p>
+        {/if}
+      </div>
+    </div>
+  {:else if mode === 'meal' && app.meal}
+    {const m = $derived(app.meal)}
+    <div class="meal">
+      <div>
+        <h1 class="rise">{RANKS[rankOf(m.eaten)]}.</h1>
+        <p class="rise" style:--i={1}>
+          {#if m.freed > 0 || m.held === 0}На дисках прибавилось {size(Math.max(0, m.freed))} за {span(m.seconds)}.{/if}
+          {#if m.held}Ещё {size(m.held)} лежат в карантине и освободят место через неделю.{/if}
+        </p>
+        <div class="acts rise" style:--i={3}>
+          <button class="pill" onclick={() => { app.meal = null }}>К списку</button>
+          {#if m.held}<button class="link" onclick={() => { app.meal = null; app.go('hawking') }}>Открыть карантин</button>{/if}
+        </div>
+      </div>
+      <ul class="drives">
+        {#each m.drives as d, i (d.letter)}
+          <li class="rise" style:--i={2 + i} style:--was={1 - d.before / d.total} style:--now={1 - d.after / d.total}>
+            <b>{d.letter}</b><span class="track"><i></i></span>
+            <span class="mono">{size(d.before)} → <em>{size(d.after)}</em></span>
+          </li>
+        {/each}
+        {#if skipped.length}
+          <li class="left rise mono" style:--i={6}>
+            <details><summary>Не поддалось: {count(skipped.reduce((s, o) => s + o.skippedCount, 0), 'файл', 'файла', 'файлов')}</summary>
+              {#each skipped as o}{#each o.skipped.slice(0, 3) as s}<p>{trail(s.path, 56)}<br><small>{s.reason}</small></p>{/each}{/each}
+            </details>
+          </li>
+        {:else}<li class="left rise mono" style:--i={6}>{files(m.outcomes.reduce((s, o) => s + o.files, 0))}, ни одного отказа</li>{/if}
+      </ul>
+    </div>
+  {/if}
+</section>
+
+<style>
+  section { position: absolute; inset: 0; pointer-events: none; }
+  h1 { font-size: clamp(30px, 2.7vw, 54px); font-weight: 230; line-height: 1.08; letter-spacing: -.03em; }
+  h2 { font-size: 20px; font-weight: 400; letter-spacing: -.012em; }
+
+  .thread { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .thread path, .thread circle { fill: none; stroke: var(--accent); stroke-width: 1.2; opacity: 0; transition: opacity .18s; }
+  .tag { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity .18s; }
+  .tag span, .tag b { position: absolute; right: 0; white-space: nowrap; text-shadow: 0 0 12px #000, 0 0 4px #000; }
+  .tag span { bottom: 1px; font-size: 14px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+  .tag b { top: 1px; font: 400 12.5px var(--mono); color: var(--accent); }
+  .tag:global([data-flip='true']) span, .tag:global([data-flip='true']) b { right: auto; left: 0; }
+
+  .intro { position: absolute; left: var(--edge); bottom: 56px; width: min(42vw, 680px); }
+  .intro p { margin-top: 18px; max-width: 58ch; color: var(--soft); }
+
+  .scan { position: absolute; left: 50%; bottom: 54px; translate: -50% 0; width: min(560px, 70vw); text-align: center; }
+  .scan h2 { font-size: 24px; font-weight: 300; }
+  .scan p { color: var(--soft); margin: 8px 0 22px; }
+  .tracks { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 26px; margin-bottom: 20px; }
+  .tracks div { display: flex; align-items: center; gap: 12px; }
+  .tracks b { font: 400 12.5px var(--mono); color: var(--soft); }
+  .tracks i { flex: 1; height: 2px; background: rgb(244 239 230 / .16); border-radius: 2px; }
+  .tracks u { display: block; height: 100%; background: var(--accent); transform-origin: left; box-shadow: 0 0 12px var(--accent); transition: scale .3s linear; border-radius: 2px; }
+  .scan button { pointer-events: auto; }
+
+  .top { padding: 20px 0 12px; }
+  .sum { display: flex; align-items: flex-end; gap: 14px; }
+  .sum b { font-size: clamp(64px, 5.2vw, 96px); font-weight: 170; margin-left: -.07em; }
+  .sum span { font-size: 21px; font-weight: 300; line-height: 1.25; padding-bottom: 4px; }
+  .sum small { font-size: 14px; font-weight: 400; color: var(--soft); }
+  .path { color: var(--soft); margin-top: 16px; min-height: 40px; }
+  .bars { display: flex; gap: 3px; margin-top: 18px; height: 16px; align-items: center; }
+  .bars button { flex: 1 1 0; height: 16px; display: flex; align-items: center; position: relative; }
+  .bars button::before, .bars i { content: ''; position: absolute; left: 0; right: 0; height: 3px; border-radius: 3px; background: rgb(244 239 230 / .20); transition: height .2s; }
+  .bars i { background: var(--ember); transform-origin: left; transition: scale .6s var(--ease), height .2s; }
+  .bars button:hover::before, .bars button:hover i { height: 6px; }
+  .bars .advice::before { background: repeating-linear-gradient(to right, rgb(244 239 230 / .28) 0 3px, transparent 3px 7px); }
+
+  .panel .scroll { margin: 0 calc(var(--edge) * -1 + 10px) 0 -20px; padding: 8px calc(var(--edge) - 16px) 24px 20px; }
+  .group { padding-top: 16px; }
+  .group + .group { margin-top: 18px; }
+  .cap { display: flex; align-items: baseline; gap: 12px; }
+  .cap span { color: var(--faint); font-size: 14px; }
+  .cap .link { margin-left: auto; font-size: 13px; }
+  .group > p { color: var(--faint); font-size: 13.5px; max-width: 58ch; margin: 3px 0 8px; }
+  .again { display: inline-block; margin: 26px 0 8px; font-size: 14px; }
+
+  .foot { padding: 14px 0 26px; }
+  .foot p { color: var(--faint); font-size: 12px; text-align: center; margin-top: 11px; }
+  .eat { position: relative; width: 100%; height: 60px; border-radius: 30px; overflow: hidden; display: grid; place-items: center; text-align: center; font-size: 16px; font-weight: 500; color: #140a02; background: var(--ember); transition: box-shadow .4s, opacity .3s, scale .3s; touch-action: none; }
+  .eat i { position: absolute; inset: 0; background: #fff3df; transform-origin: left; }
+  .eat span { position: relative; }
+  .eat:hover:not(:disabled) { box-shadow: 0 0 46px rgb(255 154 60 / .45); }
+  .eat:active:not(:disabled) { scale: .985; }
+  .eat:disabled { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--line); font-weight: 400; }
+  .wide { width: 100%; height: 60px; border-radius: 30px; font-size: 15px; }
+
+  .meal { position: absolute; inset: auto var(--edge) 48px; display: grid; grid-template-columns: 1fr minmax(380px, 40%); gap: 60px; align-items: end; }
+  .meal p { color: var(--soft); margin-top: 14px; max-width: 52ch; }
+  .meal::before { content: ''; position: absolute; inset: -120px calc(var(--edge) * -1) -48px; z-index: -1; background: linear-gradient(to top, rgb(5 5 6 / .9), rgb(5 5 6 / .6) 55%, transparent); }
+  .meal button, .meal details { pointer-events: auto; }
+  .acts { display: flex; align-items: center; gap: 24px; margin-top: 26px; }
+  .drives { display: grid; gap: 14px; }
+  .drives li { display: grid; grid-template-columns: 20px 1fr 190px; gap: 14px; align-items: center; }
+  .drives b { font-weight: 300; font-size: 20px; }
+  .track { position: relative; height: 3px; background: rgb(244 239 230 / .15); border-radius: 3px; }
+  .track::before, .track i { content: ''; position: absolute; inset: 0; border-radius: 3px; transform-origin: left; }
+  .track::before { background: color-mix(in srgb, var(--ember) 70%, transparent); scale: var(--was) 1; animation: burn 2.6s ease 1.2s forwards; }
+  .track i { background: var(--paper); scale: var(--now) 1; }
+  @keyframes burn { to { opacity: .28; } }
+  .drives .mono { text-align: right; color: var(--faint); }
+  .drives em { font-style: normal; color: var(--paper); }
+  .drives .left { display: block; color: var(--faint); }
+  .drives .left p { margin-top: 8px; font-size: 11.5px; }
+  summary { cursor: pointer; }
+</style>

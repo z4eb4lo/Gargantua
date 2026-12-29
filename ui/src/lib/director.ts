@@ -92,6 +92,9 @@ class Director {
   pull(id: string, share: number) { this.bodies?.devour(id, share); this.stage?.wake(3) }
   spare(id: string) { this.bodies?.spare(id) }
 
+  /** Курсор над дырой: кольцо чуть ярче. */
+  warm(on: boolean) { if (this.stage && this.held === 0) { this.stage.glow.goal = on ? 1.35 : 1; this.stage.wake(1) } }
+
   /** Пока держат кнопку, выбранное подтягивается к краю. */
   tempt(ids: string[], share: number) {
     if (!this.stage || !this.bodies) return

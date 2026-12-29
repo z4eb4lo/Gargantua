@@ -1,0 +1,54 @@
+import { sound } from './sound'
+
+interface Options { seconds: number; able?: () => boolean; move?: (share: number) => void; done: () => void }
+
+/** Удержание вместо «Вы уверены?»: действие совершается, только если довести его до конца. Отпустил раньше, всё вернулось. */
+export class Hold {
+  share = $state(0)
+  held = $state(false)
+  private frame = 0
+  private last = 0
+  private spent = false
+
+  constructor(private readonly o: Options) {}
+
+  private down() {
+    if (this.held || this.spent || this.o.able?.() === false) return
+    this.held = true
+    this.last = performance.now()
+    cancelAnimationFrame(this.frame)
+    this.frame = requestAnimationFrame(t => this.step(t))
+  }
+  private up() {
+    this.held = false
+    this.spent = false
+  }
+
+  private step(now: number) {
+    const dt = Math.min(0.05, (now - this.last) / 1000)
+    this.last = now
+    this.share = Math.min(1, Math.max(0, this.share + (this.held ? dt / this.o.seconds : -dt * 2.6)))
+    this.o.move?.(this.share)
+    if (this.share >= 1) {
+      this.held = false
+      this.spent = true
+      this.share = 0
+      sound.letgo()
+      this.o.done()
+      return
+    }
+    if (this.held) sound.hold(this.share); else sound.letgo()
+    if (this.share > 0 || this.held) this.frame = requestAnimationFrame(t => this.step(t))
+  }
+
+  /** Вешается на кнопку: мышь, палец, пробел и Enter работают одинаково. */
+  readonly on = (el: HTMLElement) => {
+    const down = (e: PointerEvent) => { if (e.button === 0) { el.setPointerCapture(e.pointerId); this.down() } }
+    const up = () => this.up()
+    const key = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) this.down() } }
+    const unkey = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') this.up() }
+    const pairs = [['pointerdown', down], ['pointerup', up], ['pointercancel', up], ['lostpointercapture', up], ['keydown', key], ['keyup', unkey], ['blur', up]] as [string, EventListener][]
+    for (const [name, fn] of pairs) el.addEventListener(name, fn)
+    return () => { for (const [name, fn] of pairs) el.removeEventListener(name, fn); cancelAnimationFrame(this.frame); sound.letgo(); this.held = false; if (this.share > 0) { this.share = 0; this.o.move?.(0) } }
+  }
+}

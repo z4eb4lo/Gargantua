@@ -1,0 +1,98 @@
+<script lang="ts">
+  // Чёрный круг в центре дыры: главный циферблат и главная кнопка программы.
+  import { onMount } from 'svelte'
+  import { fade } from 'svelte/transition'
+  import { director } from '../lib/director'
+  import { num, span, split } from '../lib/format'
+  import { eat, light } from '../lib/holds'
+  import { sound } from '../lib/sound'
+  import { app } from '../lib/state.svelte'
+  import Digits from './Digits.svelte'
+
+  let el: HTMLElement
+  let was = { x: -1, y: -1, r: -1, free: -1 }
+  onMount(() => director.onframe(s => {
+    if (Math.abs(s.x - was.x) > 0.3 || Math.abs(s.y - was.y) > 0.3) { el.style.translate = `${s.x.toFixed(1)}px ${s.y.toFixed(1)}px`; was.x = s.x; was.y = s.y }
+    if (Math.abs(s.r - was.r) > 0.4) { el.style.setProperty('--r', s.r.toFixed(1) + 'px'); was.r = s.r }
+    if (Math.abs(s.free - was.free) > 0.004) { el.style.setProperty('--free', s.free.toFixed(3)); was.free = s.free }
+  }))
+
+  const mode = $derived.by(() => {
+    if (app.section === 'horizon') return app.burning ? 'lit' : app.scan && app.gain ? 'summary' : 'ask'
+    if (app.section === 'accretion') return app.job === 'scan' ? 'scan' : app.job === 'devour' ? (app.flying ? 'none' : 'eating') : app.meal ? 'meal' : app.scan ? 'hold' : 'ask'
+    return app.section === 'quasar' ? 'light' : 'none'
+  })
+  const gain = $derived(split(app.gain)), eaten = $derived(split(app.eaten)), freed = $derived(split(app.meal?.eaten ?? 0))
+  const share = $derived(mode === 'hold' ? eat.share : mode === 'light' ? light.share : mode === 'scan' ? app.scanStep?.fraction ?? 0 : 0)
+
+  let now = $state(Date.now())
+  $effect(() => { if (!app.quasar.since) return; const t = setInterval(() => { now = Date.now() }, 1000); return () => clearInterval(t) })
+  const lit = $derived(app.quasar.since ? span((now - +new Date(app.quasar.since)) / 1000) : '0:00')
+
+  const hot = (on: boolean) => { director.warm(on); if (on) sound.tick() }
+</script>
+
+<div class="hole" bind:this={el}>
+  {#if share > 0}
+    <svg class="arc" viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true" transition:fade={{ duration: 200 }}>
+      <circle r="1.045" pathLength="1" style:stroke-dasharray="{share} 1" vector-effect="non-scaling-stroke" />
+    </svg>
+  {/if}
+  {#key mode}
+    <div class="face" in:fade={{ duration: 420, delay: 160 }} out:fade={{ duration: 120 }}>
+      {#if mode === 'ask'}
+        <button onclick={() => app.startScan()} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)}>
+          <b class="call">Найти мусор</b>
+          <small class="mono">три диска, полминуты</small>
+        </button>
+      {:else if mode === 'summary'}
+        <button onclick={() => app.go('accretion')} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)}>
+          <b class="big thin"><Digits value={gain.n} /></b>
+          <small class="mono">{gain.unit} готовы исчезнуть</small>
+        </button>
+      {:else if mode === 'scan'}
+        <div role="status"><b class="big thin"><Digits value={num((app.scanStep?.fraction ?? 0) * 100)} /></b><small class="mono">процентов</small></div>
+      {:else if mode === 'hold'}
+        {#if app.gain}
+          <button {@attach eat.on} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)} aria-label="Держите, чтобы поглотить {gain.n} {gain.unit}">
+            <b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit}<br>держите</small>
+          </button>
+        {:else}<div><small class="mono">отметьте,<br>что съесть</small></div>{/if}
+      {:else if mode === 'eating'}
+        <div role="status"><b class="big thin"><Digits value={eaten.n} /></b><small class="mono">{eaten.unit}<br>съедено</small></div>
+      {:else if mode === 'meal'}
+        <div><b class="big thin"><Digits value={freed.n} /></b><small class="mono">{freed.unit}</small></div>
+      {:else if mode === 'light' || mode === 'lit'}
+        {const live = $derived(app.pulse?.live)}
+        {#snippet inside()}
+          {#if app.quasar.mood === 'on'}
+            {#if live && live.fps > 0}<b class="big thin"><Digits value={num(live.fps)} /></b><small class="mono">кадров в секунду</small>
+            {:else}<b class="mid thin"><Digits value={lit} /></b><small class="mono">квазар горит</small>{/if}
+            {#if mode === 'light'}<small class="mono hint">держите, чтобы погасить</small>{/if}
+          {:else if app.quasar.mood === 'off'}
+            <b class="call">Зажечь</b><small class="mono">держите</small>
+          {:else}<b class="call">{app.quasar.mood === 'igniting' ? 'Разгорается' : 'Гаснет'}</b>{/if}
+        {/snippet}
+        {#if mode === 'light'}<button {@attach light.on} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)} aria-label={app.quasar.mood === 'on' ? 'Держите, чтобы погасить квазар' : 'Держите, чтобы зажечь квазар'}>{@render inside()}</button>
+        {:else}<button onclick={() => app.go('quasar')} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)}>{@render inside()}</button>{/if}
+      {/if}
+    </div>
+  {/key}
+</div>
+
+<style>
+  .hole { --r: 200px; --free: .3; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
+  .face { position: absolute; width: calc(var(--r) * 1.86); height: calc(var(--r) * 1.86); translate: -50% -50%; }
+  .face > * { padding-bottom: calc(var(--r) * var(--free) * 1.9); width: 100%; height: 100%; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(var(--r) * .055); pointer-events: auto; }
+  button:focus-visible { outline-offset: -6px; border-radius: 50%; }
+  b { font-weight: 170; }
+  .big { font-size: calc(var(--r) * .58); }
+  .mid { font-size: calc(var(--r) * .42); }
+  .call { font-size: clamp(19px, calc(var(--r) * .165), 40px); font-weight: 250; letter-spacing: -.02em; line-height: 1.15; }
+  small { color: var(--soft); font-size: clamp(11.5px, calc(var(--r) * .066), 15px); line-height: 1.5; }
+  .hint { color: var(--faint); }
+  button b { transition: text-shadow .5s; }
+  button:hover b { text-shadow: 0 0 32px color-mix(in srgb, var(--accent) 75%, transparent); }
+  .arc { position: absolute; width: calc(var(--r) * 2.4); height: calc(var(--r) * 2.4); translate: -50% -50%; rotate: -90deg; pointer-events: none; overflow: visible; }
+  .arc circle { fill: none; stroke: var(--paper); stroke-width: 2.5px; stroke-linecap: round; filter: drop-shadow(0 0 7px var(--accent)) drop-shadow(0 0 18px var(--accent)); }
+</style>
