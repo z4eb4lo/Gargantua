@@ -90,11 +90,11 @@
   h1 { font-size: clamp(32px, 3.05vw, 62px); font-weight: 230; line-height: 1.06; letter-spacing: -.032em; }
   .word p { margin-top: 18px; max-width: 46ch; color: var(--soft); font-size: clamp(14.5px, .95vw, 17px); }
 
-  .lines { position: absolute; right: var(--edge); bottom: 172px; width: min(31vw, 500px); }
-  .lines button { display: grid; grid-template-columns: 8px 1fr auto 18px; gap: 14px; align-items: center; width: 100%; min-height: 46px; border-top: 1px solid var(--line); transition: background .3s; }
+  .lines { position: absolute; right: var(--edge); bottom: 172px; width: clamp(372px, 31vw, 500px); }
+  .lines button { display: grid; grid-template-columns: 8px auto minmax(0, 1fr) 18px; gap: 14px; align-items: center; width: 100%; min-height: 46px; border-top: 1px solid var(--line); transition: background .3s; }
   .lines li:last-child button { border-bottom: 1px solid var(--line); }
   .lines span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lines em { font-style: normal; color: var(--soft); }
+  .lines em { font-style: normal; color: var(--soft); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lines i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); justify-self: center; }
   .lines .bad { background: var(--danger); box-shadow: 0 0 10px var(--danger); }
   .lines .warn { background: var(--ember); }

@@ -13,7 +13,7 @@
   let was = { x: -1, y: -1, r: -1, free: -1 }
   onMount(() => director.onframe(s => {
     if (Math.abs(s.x - was.x) > 0.3 || Math.abs(s.y - was.y) > 0.3) { el.style.translate = `${s.x.toFixed(1)}px ${s.y.toFixed(1)}px`; was.x = s.x; was.y = s.y }
-    if (Math.abs(s.r - was.r) > 0.4) { el.style.setProperty('--r', s.r.toFixed(1) + 'px'); was.r = s.r }
+    if (Math.abs(s.r - was.r) > 0.4) { el.style.setProperty('--r', s.r.toFixed(1) + 'px'); el.toggleAttribute('data-tiny', s.r < 72); was.r = s.r }
     if (Math.abs(s.free - was.free) > 0.004) { el.style.setProperty('--free', s.free.toFixed(3)); was.free = s.free }
   }))
 
@@ -56,15 +56,15 @@
       {:else if mode === 'hold'}
         {#if app.gain}
           <button {@attach eat.on} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)} aria-label="Держите, чтобы поглотить {gain.n} {gain.unit}">
-            <b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit}<br>держите</small>
+            <b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit}<span class="rest">держите</span></small>
           </button>
         {:else}<div><small class="mono">отметьте,<br>что съесть</small></div>{/if}
       {:else if mode === 'eating'}
-        <div role="status"><b class="big thin"><Digits value={eaten.n} /></b><small class="mono">{eaten.unit}<br>съедено</small></div>
+        <div role="status"><b class="big thin"><Digits value={eaten.n} /></b><small class="mono">{eaten.unit}<span class="rest">съедено</span></small></div>
       {:else if mode === 'meal'}
         <div><b class="big thin"><Digits value={freed.n} /></b><small class="mono">{freed.unit}</small></div>
       {:else if mode === 'held'}
-        <div><b class="big thin"><Digits value={held.n} /></b><small class="mono">{held.unit}<br>ещё живы</small></div>
+        <div><b class="big thin"><Digits value={held.n} /></b><small class="mono">{held.unit}<span class="rest">ещё живы</span></small></div>
       {:else if mode === 'light' || mode === 'lit'}
         {const live = $derived(app.pulse?.live)}
         {#snippet inside()}
@@ -94,6 +94,9 @@
   .call { font-size: clamp(19px, calc(var(--r) * .165), 40px); font-weight: 250; letter-spacing: -.02em; line-height: 1.15; }
   small { color: var(--soft); font-size: clamp(11.5px, calc(var(--r) * .066), 15px); line-height: 1.5; }
   .hint { color: var(--faint); }
+  .rest { display: block; }
+  /* В маленьком круге вторая строка легла бы на диск. */
+  .hole:global([data-tiny]) .rest { display: none; }
   button b { transition: text-shadow .5s; }
   button:hover b { text-shadow: 0 0 32px color-mix(in srgb, var(--accent) 75%, transparent); }
   .arc { position: absolute; width: calc(var(--r) * 2.4); height: calc(var(--r) * 2.4); translate: -50% -50%; rotate: -90deg; pointer-events: none; overflow: visible; }

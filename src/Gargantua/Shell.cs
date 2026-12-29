@@ -29,6 +29,7 @@ public sealed class Shell : ApplicationContext
 
         agent.Quasar.Changed += () => Post(OnQuasar);
         agent.Quasar.Recorded += s => Post(() => OnRecorded(s));
+        agent.Watcher.Focus += inGame => { if (inGame) Post(() => _window?.StepAside()); };
         Microsoft.Win32.SystemEvents.SessionEnding += OnSessionEnding;
     }
 

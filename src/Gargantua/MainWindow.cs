@@ -36,7 +36,8 @@ public sealed partial class MainWindow : Form
         StartPosition = FormStartPosition.CenterScreen;
         using var icon = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico");
         if (icon is not null) Icon = new(icon);
-        _cooling.Tick += (_, _) => { _cooling.Stop(); if (!Visible) Unload(); };
+        // Пока идёт скан или поглощение, окно остаётся в памяти: ему ещё показывать итог.
+        _cooling.Tick += (_, _) => { if (_agent.IsBusy) return; _cooling.Stop(); if (!Visible) Unload(); };
     }
 
     public void Reveal(string? section)
@@ -154,11 +155,13 @@ public sealed partial class MainWindow : Form
         ResumeLayout();
     }
 
-    /// Игра запустилась: уходим с дороги и отдаём ей память и видеокарту.
+    /// Игра запустилась или снова перед глазами: уходим с дороги и отдаём ей память и видеокарту.
     public void StepAside()
     {
         if (Visible) Hide();
-        Unload();
+        if (!_agent.IsBusy) { Unload(); return; }
+        Notify("visible", false);
+        _cooling.Start();
     }
 
     void Unload()

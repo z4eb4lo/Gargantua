@@ -167,7 +167,7 @@ public sealed class FreezeStage(BackgroundScout scout) : ILiveStage
 
     public string Id => "freeze";
     public string Title => "Заморозка";
-    public string About => "Останавливает тяжёлые молчащие программы, пока игра перед глазами. Свернул игру, и они оживают мгновенно. Музыку, загрузки, VPN и ИИ-агентов не трогает.";
+    public string About => "Останавливает тяжёлые молчащие программы, пока игра перед глазами. Свернёте игру, и они оживут мгновенно. Музыку, загрузки, VPN и ИИ-агентов не трогает.";
 
     public Plan Prepare(Ignition x)
     {

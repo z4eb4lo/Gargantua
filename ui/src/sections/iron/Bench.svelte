@@ -14,7 +14,7 @@
   const insight = $derived.by(() => {
     if (!now?.disks.length) return ''
     const by = [...now.disks].sort((a, b) => a.random - b.random), [fast, slow] = [by[0], by[by.length - 1]]
-    return slow.random / fast.random > 3 ? `Мелочь диск ${fast.letter}: находит в ${num(slow.random / fast.random)} раз быстрее, чем ${slow.letter}:. Всё, что запускаете часто, держите на ${fast.letter}:.` : ''
+    return slow.random / fast.random > 3 ? `Мелочь диск ${fast.letter} находит в ${num(slow.random / fast.random)} раз быстрее, чем ${slow.letter}. Всё, что запускаете часто, держите на ${fast.letter}.` : ''
   })
   const dip = $derived(now && now.cpu.dip < now.cpu.mhz * 0.97)
 </script>

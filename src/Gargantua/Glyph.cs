@@ -34,11 +34,12 @@ public static partial class Glyph
         using (var hole = new SolidBrush(Void)) g.FillEllipse(hole, cx - r, cy - r, r * 2, r * 2);
         using (var ring = new Pen(color, Math.Max(1.4f, box.Width * 0.085f))) g.DrawEllipse(ring, cx - r, cy - r, r * 2, r * 2);
 
-        // Диск: линза, тонкая на концах.
+        // Диск: линза, тонкая на концах, с тем же наклоном, что у значка программы.
         var (half, thick) = (box.Width * 0.49f, Math.Max(1.1f, box.Width * 0.055f));
         using var disk = new GraphicsPath();
         disk.AddBezier(cx - half, cy, cx - half / 2, cy - thick, cx + half / 2, cy - thick, cx + half, cy);
         disk.AddBezier(cx + half, cy, cx + half / 2, cy + thick, cx - half / 2, cy + thick, cx - half, cy);
+        using (var tilt = new Matrix()) { tilt.RotateAt(-17, new(cx, cy)); disk.Transform(tilt); }
         using var light = new SolidBrush(Color.FromArgb(255, (color.R + 255) / 2, (color.G + 255) / 2, (color.B + 255) / 2));
         g.FillPath(light, disk);
     }
