@@ -46,8 +46,8 @@ class Director {
     this.show(first, true)
     stage.start()
     stage.wake(4)
-    // Железо готовим заранее, но не вперемешку с первым появлением дыры.
-    const later = setTimeout(() => { void twin.load() }, 3500)
+    // Комету и железо готовим заранее, но не вперемешку с первым появлением дыры.
+    const later = setTimeout(() => { void comet.compile(stage.renderer).then(() => twin.load()) }, 3500)
     return () => { clearTimeout(later); stage.stop(); this.stage = this.bodies = this.twin = this.cometLayer = null }
   }
 

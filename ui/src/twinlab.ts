@@ -12,11 +12,15 @@ interface View {
   names: string[]; yaw?: number; pitch?: number; roll?: number; fill?: number; fov?: number
   zoom?: [number, number, number]; at?: Record<string, number[]>; spin?: number; light?: Partial<Light>
 }
-interface Light { env: number; key: number; fill: number; rim: number; bloom: number; exposure: number; shadows: boolean }
+interface Light {
+  env: number; key: number; fill: number; glow: number; wash: number; exposure: number; shadows: boolean
+  disk: number; haze: number; ember: number; ice: number; lamp: number   // составные части неба
+}
 
-const light: Light = { env: 1, key: 2.6, fill: 0.55, rim: 0, bloom: 0.115, exposure: 1, shadows: true }
+const light: Light = { env: 1.0, key: 4.0, fill: 0.25, glow: 1.6, wash: 2.6, exposure: 1.3, shadows: true, disk: 1, haze: 0.3, ember: 0.35, ice: 1.4, lamp: 0.8 }
 const WARM = new T.Color('#FFB877'), COOL = new T.Color('#6E8FC8')
 const KEY = new T.Vector3(-0.78, 0.72, -0.30).normalize(), FILL = new T.Vector3(0.62, 0.22, 0.76).normalize()
+const GLOW = new T.Vector3(-0.80, 0.58, 0.42).normalize(), WASH = new T.Vector3(0.66, 0.16, 0.80).normalize()
 
 const canvas = document.getElementById('c') as HTMLCanvasElement
 const gl = new T.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' })
@@ -29,14 +33,18 @@ gl.shadowMap.type = T.PCFShadowMap
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(28, 1, 0.1, 200)
 
 /** Небо для отражений: наклонённый раскалённый диск слева сзади, холодный софтбокс справа спереди, почти чёрный остаток. */
-function sky() {
+const skies = new Map<string, T.Texture>()
+function sky(l: Light) {
+  const id = [l.disk, l.haze, l.ember, l.ice, l.lamp].join()
+  const ready = skies.get(id)
+  if (ready) return ready
   const world = new T.Scene()
   world.add(new T.Mesh(new T.SphereGeometry(10, 96, 64), new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false,
-    uniforms: { uWarm: { value: WARM }, uCool: { value: COOL } },
+    uniforms: { uWarm: { value: WARM }, uCool: { value: COOL }, uDisk: { value: l.disk }, uHaze: { value: l.haze }, uEmber: { value: l.ember }, uIce: { value: l.ice }, uLamp: { value: l.lamp } },
     vertexShader: 'varying vec3 v; void main() { v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      varying vec3 v; uniform vec3 uWarm, uCool;
+      varying vec3 v; uniform vec3 uWarm, uCool; uniform float uDisk, uHaze, uEmber, uIce, uLamp;
       float band(vec3 d, vec3 c, float roll, vec2 size, float inner) {
         vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), c)), u = cross(c, r);
         float z = dot(d, c);
@@ -55,21 +63,25 @@ function sky() {
       void main() {
         vec3 d = normalize(v);
         vec3 disk = normalize(vec3(-0.80, 0.55, -0.62));
-        float ring = band(d, disk, -0.42, vec2(1.55, 0.36), 0.20);
-        vec3 c = uWarm * ring * 15.0 + vec3(1.0, 0.86, 0.68) * pow(ring, 3.0) * 7.0;
-        c += uWarm * 0.34 * pow(max(dot(d, disk) * 0.5 + 0.5, 0.0), 5.0);
-        c += uCool * soft(d, normalize(vec3(0.70, 0.34, 0.80)), vec2(0.62, 0.40), 0.10) * 1.55;
-        c += uWarm * soft(d, normalize(vec3(-0.92, 0.12, 0.62)), vec2(0.16, 0.85), 0.08) * 1.25;
-        c += uCool * 0.030 * (0.55 + 0.45 * d.y) + vec3(0.004);
+        float ring = band(d, disk, -0.42, vec2(1.15, 0.40), 0.20);
+        vec3 c = (uWarm * ring * 16.0 + vec3(1.0, 0.86, 0.68) * pow(ring, 3.0) * 8.0) * uDisk;
+        // зарево газа вокруг диска: широкое, заходит на лицевую сторону
+        vec3 pale = mix(uWarm, vec3(1.0), 0.42), ice = mix(uCool, vec3(0.75, 0.80, 0.88), 0.45);
+        c += pale * uHaze * pow(max(dot(d, normalize(vec3(-0.80, 0.62, 0.10))) * 0.5 + 0.5, 0.0), 5.0);
+        c += pale * uEmber * soft(d, normalize(vec3(-0.62, 0.50, 0.86)), vec2(0.30, 0.55), 0.24);
+        c += ice * uIce * soft(d, normalize(vec3(0.70, 0.26, 0.90)), vec2(0.40, 0.60), 0.16);
+        // узкая полоса над камерой: проводит блик по верхним фаскам и делит лицевые плоскости градиентом
+        c += mix(ice, vec3(1.0), 0.5) * uLamp * soft(d, normalize(vec3(-0.05, 0.80, 0.62)), vec2(1.30, 0.13), 0.10);
+        c += ice * 0.055 * (0.65 + 0.35 * d.y) + vec3(0.006);
         gl_FragColor = vec4(c, 1.0);
       }`,
   })))
   const maker = new T.PMREMGenerator(gl)
   const map = maker.fromScene(world, 0, 0.1, 100, { size: 512 }).texture
   maker.dispose()
+  skies.set(id, map)
   return map
 }
-scene.environment = sky()
 
 const key = new T.DirectionalLight(WARM, 1), fill = new T.DirectionalLight(COOL, 1)
 key.castShadow = true
@@ -78,6 +90,9 @@ key.shadow.radius = 3
 key.shadow.bias = -0.0004
 key.shadow.normalBias = 0.006
 scene.add(key, key.target, fill, fill.target)
+// Близкие прожекторы: дают перепад света по плоскостям, которого нет у неба на бесконечности. RectAreaLight не годится, он светит сквозь стенки.
+const glow = new T.SpotLight(WARM, 1, 0, 0.62, 1, 2), wash = new T.SpotLight(COOL, 1, 0, 0.62, 1, 2)
+for (const l of [glow, wash]) { l.castShadow = true; l.shadow.mapSize.set(2048, 2048); l.shadow.radius = 5; l.shadow.bias = -0.0006; l.shadow.normalBias = 0.008; scene.add(l, l.target) }
 
 const down = new Pass(downFrag, { uSource: { value: null }, uTexel: { value: new T.Vector2() }, uFirst: { value: 0 } })
 const up = new Pass(upFrag, { uSource: { value: null }, uBase: { value: null }, uTexel: { value: new T.Vector2() }, uSpread: { value: 0.6 } })
@@ -123,7 +138,7 @@ async function load() {
 const boxCorners = (b: T.Box3) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => new T.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z))
 
 /** Поставить деталь в кадр: стадия вращается, свет и камера неподвижны, как в приложении. */
-function pose(v: View, w: number, h: number) {
+function pose(v: View, w: number, h: number, now: Light) {
   stage.clear()
   stage.rotation.set(0, 0, 0)
   for (const name of v.names) {
@@ -156,6 +171,15 @@ function pose(v: View, w: number, h: number) {
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld(true)
   for (const [l, dir] of [[key, KEY], [fill, FILL]] as const) { l.position.copy(mid).addScaledVector(dir, r * 3); l.target.position.copy(mid); l.updateMatrixWorld(); l.target.updateMatrixWorld() }
+  for (const [l, dir, power] of [[glow, GLOW, now.glow], [wash, WASH, now.wash]] as const) {
+    const far = r * 2.6
+    l.position.copy(mid).addScaledVector(dir, far)
+    l.target.position.copy(mid)
+    l.intensity = power * far * far
+    l.shadow.camera.near = far - r * 1.2; l.shadow.camera.far = far + r * 1.2
+    l.shadow.camera.updateProjectionMatrix()
+    l.updateMatrixWorld(); l.target.updateMatrixWorld()
+  }
   const s = key.shadow.camera
   s.left = s.bottom = -r; s.right = s.top = r; s.near = r; s.far = r * 5
   s.updateProjectionMatrix()
@@ -163,7 +187,8 @@ function pose(v: View, w: number, h: number) {
 
 function paint(v: View, x: number, y: number, w: number, h: number) {
   const l = { ...light, ...v.light }
-  pose(v, w, h)
+  pose(v, w, h, l)
+  scene.environment = sky(l)
   scene.environmentIntensity = l.env
   key.intensity = l.key; fill.intensity = l.fill
   key.castShadow = l.shadows
@@ -184,6 +209,8 @@ function paint(v: View, x: number, y: number, w: number, h: number) {
   gl.setScissorTest(false)
 }
 
+let warm = false
+
 /** Несколько ракурсов сеткой на одном холсте. */
 async function show(views: View[], cols = Math.ceil(Math.sqrt(views.length))) {
   const W = innerWidth, H = innerHeight, rows = Math.ceil(views.length / cols), w = Math.floor(W / cols), h = Math.floor(H / rows)
@@ -191,8 +218,13 @@ async function show(views: View[], cols = Math.ceil(Math.sqrt(views.length))) {
   gl.setSize(W, H, true)
   gl.setRenderTarget(null)
   gl.clear()
-  views.forEach((v, i) => paint(v, (i % cols) * w, H - (Math.floor(i / cols) + 1) * h, w, h))
-  await new Promise(r => requestAnimationFrame(r))
+  // второй проход нужен первому кадру: шейдеры собираются в фоне, картинки ещё едут в видеопамять
+  for (let pass = 0; pass < 2; pass++) {
+    views.forEach((v, i) => paint(v, (i % cols) * w, H - (Math.floor(i / cols) + 1) * h, w, h))
+    if (!warm) await gl.compileAsync(scene, camera)
+    await new Promise(r => setTimeout(r, warm ? 30 : 700))
+    warm = true
+  }
   const e = gl.getContext().getError()
   return `кадр ${W}x${H}, вызовов ${gl.info.render.calls}, треугольников ${gl.info.render.triangles}${e ? `, ошибка GL ${e}` : ''}`
 }

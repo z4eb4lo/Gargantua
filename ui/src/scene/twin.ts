@@ -137,12 +137,14 @@ export class Twin implements Layer {
         const look = mesh.material as T.MeshPhysicalMaterial
         if (look.name === 'screen-panel') { mesh.material = this.panel ??= this.monitor(); return }
         this.tame(look, part)
-        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'] as const) if (look[k]) { look[k].anisotropy = 16; textures.add(look[k]) }
+        for (const x of Object.values(look)) if (x instanceof T.Texture) { x.anisotropy = 16; textures.add(x) }
       })
       this.pieces.push(new Piece(node, i, place))
       this.group.add(node)
     })
     for (const t of textures) { gl.initTexture(t); await new Promise(requestAnimationFrame) }
+    // Всё уже на видеокарте: распакованные картинки в памяти страницы больше не нужны.
+    for (const t of textures) (t.image as Partial<ImageBitmap>).close?.()
     await gl.compileAsync(scene, this.camera)
     this.arrange()
     this.show(this.wanted)
