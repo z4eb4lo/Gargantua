@@ -102,15 +102,17 @@ public sealed record Session
     public FrameSummary Summary { get; init; }
     public IReadOnlyList<Sample> Samples { get; init; } = [];
 
-    internal Session WithActivity()
+    internal Session WithActivity(bool preserveMixed = false)
     {
         var (on, off) = (0, 0);
+        var incomplete = false;
         foreach (var s in Samples)
             if (s.Front && s.Fps > 1)
             {
+                if (s.Quasar is null) incomplete = true;
                 if (s.Quasar ?? Quasar) on++; else off++;
             }
-        return this with { ActiveSeconds = on + off, Quasar = on > 0, Mixed = on > 0 && off > 0 };
+        return this with { ActiveSeconds = on + off, Quasar = on > 0, Mixed = (on > 0 && off > 0) || (preserveMixed && incomplete) };
     }
 }
 
@@ -277,7 +279,7 @@ public sealed class SessionStore(string folder)
                 || x.Worst < 0 || !double.IsFinite(x.Worst) || x.GpuWatts < 0 || !double.IsFinite(x.GpuWatts)
                 || x.CpuLoad is < 0 or > 100 || x.CpuPeak is < 0 or > 100 || x.GpuLoad is < 0 or > 100
                 || x.GpuMhz < 0 || x.CpuMhz < 0 || x.FreeRam < 0 || x.Vram < 0)) return fallback;
-            var session = (head with { Samples = data }).WithActivity();
+            var session = (head with { Samples = data }).WithActivity(preserveMixed: head.Mixed);
             if (session.ActiveSeconds > (long)head.Seconds + 1) return fallback;
             return samples ? session : session with { Samples = [] };
         }

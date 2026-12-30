@@ -557,6 +557,26 @@ public class SessionStoreTests : IDisposable
         Assert.Equal(1, restored.ActiveSeconds);
     }
 
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(true, 299)]
+    [InlineData(false, 0)]
+    public void Legacy_profile_survives_incomplete_sample_modes(bool mixed, int known)
+    {
+        var store = new SessionStore(_folder);
+        var header = new { Id = "old", GameId = "test", GameName = "Проба", Seconds = 300,
+            Quasar = true, Mixed = mixed, Summary = new { Frames = 18000, Fps = 60 } };
+        var samples = Enumerable.Range(1, 300).Select(t => t <= known
+            ? $$"""{"T":{{t}},"Front":true,"Fps":60,"Quasar":true}"""
+            : $$"""{"T":{{t}},"Front":true,"Fps":60}""");
+        Archive("old", JsonSerializer.Serialize(header), "[" + string.Join(",", samples) + "]");
+        var path = Path.Combine(_folder, "old.json.gz");
+        var before = File.ReadAllBytes(path);
+        foreach (var s in new[] { Assert.Single(store.List()), store.Load("old")! })
+            Assert.Equal((300, true, mixed), (s.ActiveSeconds, s.Quasar, s.Mixed));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
     [Fact]
     public void Legacy_list_counts_focused_seconds_and_recovers_mixed_profile_without_rewriting()
     {
