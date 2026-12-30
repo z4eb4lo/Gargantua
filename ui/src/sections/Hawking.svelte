@@ -9,7 +9,7 @@
 
   const list = $derived([...app.batches].sort((a, b) => b.at.localeCompare(a.at)))
   let open = $state<string | null>(null), busy = $state<string | null>(null)
-  const blocked = $derived(!!busy || !!app.job || !app.visible || app.section !== 'hawking')
+  const blocked = $derived(!!busy || !!app.job || app.preview || !app.visible || app.section !== 'hawking')
   async function act(id: string, work: () => Promise<unknown>) {
     if (blocked) return
     busy = id

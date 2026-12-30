@@ -57,6 +57,7 @@
         <div role="status"><b class="big thin"><Digits value={num((app.scanStep?.fraction ?? 0) * 100)} /></b><small class="mono">процентов</small></div>
       {:else if mode === 'hold'}
         {#if app.quarantineIncomplete}<button onclick={() => app.go('hawking')}><b class="call">К карантину</b></button>
+        {:else if app.preview}<div><b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit} выбрано</small></div>
         {:else if app.gain}
           <button {@attach eat.on} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)} aria-label="Держите, чтобы поглотить {gain.n} {gain.unit}">
             <b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit}<span class="rest">держите</span></small>

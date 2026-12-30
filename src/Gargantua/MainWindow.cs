@@ -83,7 +83,8 @@ public sealed partial class MainWindow : Form
                 Log.Write($"Интерфейс упал: {e.ProcessFailedKind} {e.Reason}");
                 if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited) BeginInvoke(() => { if (_web != web) return; Unload(); if (Visible) _ = Load(); });
             };
-            _bridge = new(_agent, json => Send(json, web), action => BeginInvoke(() => { if (_web == web) Act(action); }));
+            var preview = _options.DebugPort > 0 || _options.Ui is not null || _options.StandIn is not null;
+            _bridge = new(_agent, json => Send(json, web), action => BeginInvoke(() => { if (_web == web) Act(action); }), preview);
             core.WebMessageReceived += (_, e) => { if (_web == web && e.Source.StartsWith(Origin, StringComparison.Ordinal)) _bridge?.Receive(e.WebMessageAsJson); };
             core.Navigate(Origin + (_section is null ? "" : "#" + _section));
         }

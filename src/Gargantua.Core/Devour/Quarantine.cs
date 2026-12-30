@@ -19,7 +19,7 @@ public sealed record Batch(string Id, string Kind, string Title, DateTime At, Da
     public bool Partial { get; init; }
 }
 
-public sealed record Comeback(int Returned, int Renamed, IReadOnlyList<Skip> Failed);
+public sealed record Comeback(int Returned, int Renamed, IReadOnlyList<Skip> Failed, string? FirstRename = null);
 
 /// Файлы остаются на своём томе до явного выбора человека. Две описи записываются до любого переноса.
 public sealed class Quarantine(string stateFolder, DateTime scannedAt = default, string? vault = null)
@@ -156,6 +156,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             if (List().FirstOrDefault(b => b.Id == id) is not { } batch) return new(0, 0, [new(id, "опись недоступна")]);
             var back = 0;
             var renamed = 0;
+            string? firstRename = null;
             var failed = new List<Skip>();
             var left = new List<Held>();
             if (batch.Partial) failed.Add(new(batch.Title, "удаление было прервано: можно вернуть только уцелевшие файлы"));
@@ -174,7 +175,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                     if ((now.Size < 0) != item.IsDir || item.Snapshot is { } snapshot && !SameObject(snapshot[""], now)) throw FileTree.Changed();
                     FileTree.Move(item.At, place, now);
                     back++;
-                    if (place != item.From) renamed++;
+                    if (place != item.From) { renamed++; firstRename ??= place; }
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -183,7 +184,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                 }
             }
             Finish(batch, Remaining(batch, left));
-            return new(back, renamed, failed);
+            return new(back, renamed, failed, firstRename);
         }
         finally { Active.TryRemove(Records, out _); }
     }

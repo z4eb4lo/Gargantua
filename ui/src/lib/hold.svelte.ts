@@ -1,6 +1,6 @@
 import { sound } from './sound'
 
-interface Options { seconds: number; able?: () => boolean; move?: (share: number) => void; done: () => void }
+interface Options { seconds: number; able?: () => boolean; target?: () => unknown; move?: (share: number) => void; done: () => void }
 
 /** Удержание вместо «Вы уверены?»: действие совершается, только если довести его до конца. Отпустил раньше, всё вернулось. */
 export class Hold {
@@ -9,12 +9,14 @@ export class Hold {
   private frame = 0
   private last = 0
   private spent = false
+  private target: unknown
 
   constructor(private readonly o: Options) {}
 
   private down() {
     if (this.held || this.spent || document.hidden || this.o.able?.() === false) return
     this.share = 0
+    this.target = this.o.target?.()
     this.held = true
     this.last = performance.now()
     cancelAnimationFrame(this.frame)
@@ -26,8 +28,8 @@ export class Hold {
   }
 
   private step(now: number) {
-    if (this.held && (document.hidden || this.o.able?.() === false)) this.up()
-    const dt = Math.min(0.05, (now - this.last) / 1000)
+    if (this.held && (document.hidden || this.o.able?.() === false || this.o.target?.() !== this.target)) this.up()
+    const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000))
     this.last = now
     this.share = Math.min(1, Math.max(0, this.share + (this.held ? dt / this.o.seconds : -dt * 2.6)))
     this.o.move?.(this.share)

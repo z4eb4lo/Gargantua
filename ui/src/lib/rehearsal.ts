@@ -129,7 +129,7 @@ const verdict: Verdict = {
 }
 
 const commands: Record<string, (x: any) => unknown> = {
-  hello: () => ({ ...hello, settings, quasar, sessions: sessions.map(s => ({ ...s, samples: [] })), quarantine: batches, quarantineIncomplete: false, scan: seeded.includes('scan') ? scan : null, bench: hello.bench }),
+  hello: () => ({ ...hello, preview: false, settings, quasar, sessions: sessions.map(s => ({ ...s, samples: [] })), quarantine: batches, quarantineIncomplete: false, scan: seeded.includes('scan') ? scan : null, bench: hello.bench }),
   machine: () => load<Machine>('machine'),
   background: () => load<Program[]>('background'),
   games: () => load<Game[]>('games'),
@@ -137,7 +137,7 @@ const commands: Record<string, (x: any) => unknown> = {
   devour: x => devour(x.ids),
   stop: () => { stopped = true },
   ignore: () => settings,
-  restore: x => { batches = batches.filter(b => b.id !== x.id); return { returned: 1, renamed: 0, failed: [], quarantine: batches, quarantineIncomplete: false, drives: scan.drives } },
+  restore: x => { batches = batches.filter(b => b.id !== x.id); return { returned: 1, renamed: 0, firstRename: null, failed: [], quarantine: batches, quarantineIncomplete: false, drives: scan.drives } },
   purge: async x => { await sleep(500); const files = batches.find(b => b.id === x.id)?.files ?? 0; batches = batches.filter(b => b.id !== x.id); return { files, skippedCount: 0, skipped: [], quarantine: batches, quarantineIncomplete: false, drives: scan.drives } },
   ignite: () => shine(),
   extinguish: async () => { quasar = { ...quasar, mood: 'extinguishing' }; emit('quasar', quasar); await sleep(700); return quasar = { ...quasar, mood: 'off', byHand: false, since: null, report: [] } },

@@ -20,6 +20,7 @@ async function check() {
   let total = 0
   const expect = (ok, reason) => { total++; if (!ok) problems.push(reason) }
   await until(() => app.scan && document.querySelector('main'))
+  expect(app.picked.size === 0, 'Снятые галочки вернулись при загрузке прежнего списка')
   const screen = () => document.querySelector('main').innerText
   const old = () => /неделю|распад через|через 7 дней/i.test(screen())
   const batch = (id, flags) => ({
@@ -36,6 +37,10 @@ async function check() {
   expect(/уцелевш|частичн|часть файлов/i.test(row('Остаток')?.innerText), 'Нет предупреждения о частичном удалении')
   expect(row('Целиком')?.querySelector('button.danger:enabled'), 'Нет способа удалить после проверки')
   expect(!document.querySelector('.foot button.danger:enabled'), 'Доступно массовое удаление прерванных операций')
+  app.preview = true
+  await delay(80)
+  expect(!document.querySelector('.acts button:enabled'), 'Можно изменить карантин из отладочного окна')
+  app.preview = false
   app.job = 'bench'
   await delay(60)
   expect(!document.querySelector('.acts button:enabled'), 'Доступно изменение карантина во время замеров')
@@ -59,6 +64,25 @@ async function check() {
   app.opened = held.id
   await until(() => document.querySelector('.group .after'))
   expect(!old() && /карантин/i.test(document.querySelector('.foot').innerText), 'Не объяснено действие с выбранными файлами')
+  app.preview = true
+  await delay(180)
+  expect(!document.querySelector('.foot .eat:enabled, .hole button:enabled'), 'Можно подтвердить очистку из отладочного окна')
+  app.preview = false
+  await delay(220)
+  const eat = document.querySelector('.foot .eat')
+  eat.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
+  await delay(180)
+  app.toggle(app.scan.findings.find(f => f.method === 'delete'), true)
+  await delay(650)
+  expect(!document.querySelector('.hole .arc') && !app.job, 'Удержание продолжается после добавления нового файла')
+  eat.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }))
+  app.toggle(app.scan.findings.find(f => f.method === 'delete'), false)
+  eat.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
+  await delay(2400)
+  expect(app.job === 'devour' || app.meal, 'Неизменившийся выбор не удаётся подтвердить')
+  eat.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }))
+  await until(() => !app.job)
+  expect(app.meal?.outcomes.length === 1 && app.meal.outcomes[0]?.findingId === held.id, 'Операция затронула другую находку')
   app.meal = { freed: 0, eaten: 2 ** 30, held: 2 ** 30, outcomes: [], drives: [], seconds: 2 }
   await delay(650)
   expect(!old() && /карантин/i.test(screen()) && !/прибавилось/i.test(screen()), 'Перенос обещает освободить место')

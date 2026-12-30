@@ -29,10 +29,12 @@ public sealed class Bridge : IDisposable
     readonly Action<string> _window;
     readonly IDisposable _pulse;
     readonly Dictionary<string, Func<JsonElement, object?>> _commands;
+    readonly bool _preview;
 
-    public Bridge(Agent agent, Action<string> send, Action<string> window)
+    public Bridge(Agent agent, Action<string> send, Action<string> window, bool preview)
     {
         (_agent, _send, _window) = (agent, send, window);
+        _preview = preview;
         _commands = new()
         {
             ["hello"] = _ => Hello(),
@@ -50,11 +52,13 @@ public sealed class Bridge : IDisposable
             ["restore"] = x =>
             {
                 var r = agent.Alone("возврат из карантина", _ => agent.Quarantine.Restore(Text(x, "id")));
-                return new { r.Returned, r.Renamed, r.Failed, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Drives = Drives() };
+                Log.Write($"Возврат из карантина: возвращено {r.Returned}, переименовано {r.Renamed}, отказов {r.Failed.Count}");
+                return new { r.Returned, r.Renamed, r.FirstRename, r.Failed, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Drives = Drives() };
             },
             ["purge"] = x =>
             {
                 var t = agent.Alone("удаление из карантина", stop => agent.Quarantine.Purge(Text(x, "id"), null, stop));
+                Log.Write($"Удаление из карантина: файлов {t.Files}, пропущено {t.SkippedCount}");
                 return new { t.Bytes, t.Files, t.SkippedCount, t.Skipped, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Drives = Drives() };
             },
             ["ignite"] = _ => { agent.Ignite(); return Quasar(); },
@@ -99,6 +103,13 @@ public sealed class Bridge : IDisposable
         var (id, name) = (doc.RootElement.GetProperty("id").GetInt32(), doc.RootElement.GetProperty("cmd").GetString() ?? "");
         var args = doc.RootElement.TryGetProperty("args", out var a) ? a.Clone() : default;
         if (!_commands.TryGetValue(name, out var run)) { Reply(id, null, $"Неизвестная команда {name}"); return; }
+        // Даже при прямом обращении из отладчика доступны только просмотр, поиск и замеры.
+        if (_preview && name is not ("hello" or "scan" or "stop" or "quarantine" or "machine" or "games" or "background"
+            or "sessions" or "session" or "bench" or "xray" or "window"))
+        {
+            Reply(id, null, "Режим просмотра. Для изменений откройте программу без отладки.");
+            return;
+        }
         Task.Factory.StartNew(() =>
         {
             try { Reply(id, run(args), null); }
@@ -117,7 +128,7 @@ public sealed class Bridge : IDisposable
 
     object Hello() => new
     {
-        Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), _agent.Settings, Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
+        Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), Preview = _preview, _agent.Settings, Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
         Sessions = _agent.Sessions.List(), Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Games = Games(), Bench = _agent.Measurements.List(),
         Drives = Drives(),
     };

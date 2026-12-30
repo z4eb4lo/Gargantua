@@ -69,7 +69,7 @@
           </button></li>
         {/each}
       </ul>
-      <HoldButton text="Стереть запись" danger done={() => app.forget(s.id)} />
+      {#key s.id}<HoldButton text="Стереть запись" danger disabled={app.preview || id !== s.id} done={() => app.forget(s.id)} />{/key}
     </div>
   {:else if !app.sessions.length}
     <div class="none">

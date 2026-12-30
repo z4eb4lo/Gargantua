@@ -229,6 +229,37 @@ public class QuarantineTests : OnDisk
     }
 
     [Fact]
+    public void Locked_return_keeps_both_records_and_retry_reports_the_new_path()
+    {
+        const string name = "Возврат.part";
+        var path = Put(name, new string('я', 4 << 20));
+        var hash = SHA256.HashData(File.ReadAllBytes(path));
+        var written = File.GetLastWriteTimeUtc(path);
+        var q = Quarantine;
+        var batch = q.Swallow(Of(Method.Quarantine, Aim(name)), out _, stop: Stop);
+        var saved = Assert.Single(batch.Items).At;
+        using (File.Open(saved, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var refused = q.Restore(batch.Id);
+            Assert.Equal(0, refused.Returned);
+            Assert.False(string.IsNullOrWhiteSpace(Assert.Single(refused.Failed).Reason));
+            Assert.Equal(batch.Id, Assert.Single(q.List()).Id);
+            Assert.Equal(2, Directory.GetFiles(At(@"state\quarantine")).Length);
+        }
+        Put(name, "занято");
+        var restored = Quarantine.Restore(batch.Id);
+        Assert.Empty(restored.Failed);
+        Assert.Equal(1, restored.Returned);
+        Assert.Equal(1, restored.Renamed);
+        Assert.Equal("занято", File.ReadAllText(path));
+        var other = Assert.Single(Directory.GetFiles(Root, "*.part"), f => f != path);
+        Assert.Equal(hash, SHA256.HashData(File.ReadAllBytes(other)));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(other));
+        Assert.Empty(q.List());
+        Assert.Equal(other, restored.FirstRename);
+    }
+
+    [Fact]
     public void Quarantine_survives_a_restart_of_the_program()
     {
         Put("a.bin", "данные");

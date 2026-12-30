@@ -116,9 +116,9 @@
         {#if app.job === 'devour'}
           <button class="pill wide" onclick={() => app.stop()}>Остановиться на этом</button>
         {:else}
-          <button class="eat" disabled={!app.gain || !!app.job || app.quarantineIncomplete} {@attach eat.on}>
+          <button class="eat" disabled={!app.gain || !!app.job || app.preview || app.quarantineIncomplete} {@attach eat.on}>
             <i style:scale="{eat.share} 1"></i>
-            <span>{app.gain ? `Держите, чтобы поглотить ${gain.n} ${gain.unit}` : 'Отметьте, что поглотить'}</span>
+            <span>{app.preview ? 'Режим просмотра' : app.gain ? `Держите, чтобы поглотить ${gain.n} ${gain.unit}` : 'Отметьте, что поглотить'}</span>
           </button>
           <p class="mono">{app.quarantineIncomplete ? 'Очистка приостановлена: проверьте опись карантина' : parts || '\u00a0'}</p>
         {/if}

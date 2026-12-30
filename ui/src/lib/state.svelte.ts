@@ -1,7 +1,7 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { ask, on } from './bridge'
 import { director } from './director'
-import { files } from './format'
+import { files, trail } from './format'
 import { sound } from './sound'
 import type { Rank } from '../scene/comet'
 import type { PartId } from '../scene/twin'
@@ -24,6 +24,7 @@ const PAST = 90
 /** Всё, что знает интерфейс. Большие ответы движка хранятся как есть, без глубоких прокси. */
 class App {
   ready = $state(false)
+  preview = $state(false)
   section = $state<Section>('horizon')
   visible = $state(true)
   maximized = $state(false)
@@ -90,10 +91,11 @@ class App {
     on<Section>('section', s => this.go(s))
 
     const h = await ask<Hello>('hello')
-    Object.assign(this, { version: h.version, settings: h.settings, autostart: h.autostart, games: h.games, sessions: h.sessions, bench: h.bench })
+    Object.assign(this, { version: h.version, preview: h.preview, settings: h.settings, autostart: h.autostart, games: h.games, sessions: h.sessions, bench: h.bench })
     sound.on = h.settings.sound
     this.quasar = h.quasar
-    if (h.scan) this.adopt(h.scan)
+    // После выгрузки окна нет сведений о снятых галочках. Рекомендации отмечаем лишь при новом поиске.
+    if (h.scan) this.adopt(h.scan, true)
     this.vault(h)
     this.ready = true
     this.inspect()
@@ -182,7 +184,7 @@ class App {
 
   devour() {
     const ids = this.selection.map(f => f.id)
-    if (!ids.length || this.job || this.quarantineIncomplete) return
+    if (!ids.length || this.job || this.preview || this.quarantineIncomplete) return
     this.courses.clear()
     for (const id of ids) this.courses.set(id, 'waiting')
     this.eaten = 0
@@ -229,10 +231,10 @@ class App {
     if (r.drives) this.drives = r.drives
   }
   async restore(b: Batch) {
-    const r = await this.run('quarantine', () => ask<Vault & { returned: number; renamed: number; failed: Skip[] }>('restore', { id: b.id }))
+    const r = await this.run('quarantine', () => ask<Vault & { returned: number; renamed: number; firstRename: string | null; failed: Skip[] }>('restore', { id: b.id }))
     if (!r) return
     this.vault(r)
-    const renamed = r.renamed ? ` Под новым именем: ${r.renamed}.` : ''
+    const renamed = r.firstRename ? ` Новый путь: ${trail(r.firstRename, 80)}${r.renamed > 1 ? ` и ещё ${r.renamed - 1}` : ''}.` : ''
     if (r.failed.length) this.say(`Возвращено: ${r.returned}.${renamed} ${r.failed.map(f => f.reason).slice(0, 2).join('. ')}`, true)
     else { sound.back(); this.say(`«${b.title}» снова на месте.${renamed}`) }
   }
