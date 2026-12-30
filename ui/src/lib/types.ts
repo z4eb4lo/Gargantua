@@ -4,7 +4,6 @@ export type Section = 'horizon' | 'accretion' | 'quasar' | 'iron' | 'blackbox' |
 export type Tier = 'falling' | 'orbit' | 'distant'
 export type Method = 'delete' | 'quarantine' | 'squeeze' | 'advice'
 export type Family = 'ghosts' | 'drafts' | 'builds' | 'twins' | 'wrappers' | 'caches' | 'traces' | 'squeeze' | 'giants'
-export type Fate = 'leave' | 'confine' | 'freeze'
 export type Grade = 'good' | 'note' | 'warn' | 'bad'
 
 export interface Drive { letter: string; total: number; free: number; files?: number }
@@ -26,10 +25,10 @@ export interface Batch { id: string; kind: string; title: string; at: string; ex
 export interface StageInfo { id: string; title: string; about: string }
 export interface StageReport { id: string; title: string; status: 'applied' | 'skipped' | 'failed' | 'reverted'; detail: string }
 export interface Quasar { mood: 'off' | 'igniting' | 'on' | 'extinguishing'; byHand: boolean; since: string | null; game: { id: string; name: string } | null; report: StageReport[]; stages: StageInfo[] }
-export interface QuasarSettings { off: string[]; auto: string[]; gpuWatts: number; coreOffset: number; memoryOffset: number; record: boolean; fates: Record<string, Fate> }
+export interface QuasarSettings { off: string[]; auto: string[]; gpuWatts: number; coreOffset: number; memoryOffset: number; record: boolean }
 export interface Settings { quasar: QuasarSettings; ignored: string[]; sound: boolean; reducedMotion: boolean }
 export interface Game { id: string; name: string; source: string; seconds: number }
-export interface Program { name: string; title: string; count: number; bytes: number; fate: Fate; reason: string; chosen: Fate | null }
+export interface Program { name: string; count: number; bytes: number; cpu: number }
 
 /** Загрузка везде в процентах, частоты в мегагерцах. */
 export interface Pulse {

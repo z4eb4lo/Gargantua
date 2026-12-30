@@ -16,17 +16,23 @@ public interface IRepair
 public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
 {
     readonly Lock _gate = new();
-    readonly Dictionary<string, string> _was = Load(path);
+    readonly Dictionary<string, string>? _was = Load(path);
 
-    public bool CanUndo(string id) { lock (_gate) return _was.ContainsKey(id); }
+    public bool CanUndo(string id) { lock (_gate) return _was?.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
 
     public void Fix(string id)
     {
         lock (_gate)
         {
+            if (_was is null) throw new InvalidOperationException("Не удалось прочитать исходные настройки. Починка отменена.");
             var r = repairs.Single(r => r.Id == id);
             // Повторная починка не должна затереть память о том, что было в самом начале.
-            if (_was.TryAdd(id, r.Capture())) Save();
+            if (!_was.ContainsKey(id))
+            {
+                var before = r.Capture();
+                Save(new(_was) { [id] = before });
+                _was.Add(id, before);
+            }
             r.Apply();
             Log.Write($"Починка {id} применена");
         }
@@ -36,24 +42,23 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
     {
         lock (_gate)
         {
+            if (_was is null) throw new InvalidOperationException("Не удалось прочитать исходные настройки");
             repairs.Single(r => r.Id == id).Undo(_was[id]);
+            var next = new Dictionary<string, string>(_was);
+            next.Remove(id);
+            Save(next);
             _was.Remove(id);
-            Save();
             Log.Write($"Починка {id} отменена");
         }
     }
 
-    void Save()
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path + ".new", JsonSerializer.SerializeToUtf8Bytes(_was));
-        File.Move(path + ".new", path, true);
-    }
+    void Save(Dictionary<string, string> next) => StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(next));
 
-    static Dictionary<string, string> Load(string path)
+    static Dictionary<string, string>? Load(string path)
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllBytes(path)) ?? [] : []; }
-        catch (Exception e) when (e is JsonException or IOException) { Log.Write($"Память о починках не читается: {e.Message}"); return []; }
+        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllBytes(path)); }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return []; }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { Log.Write($"Память о починках не читается: {e.Message}"); return null; }
     }
 }
 

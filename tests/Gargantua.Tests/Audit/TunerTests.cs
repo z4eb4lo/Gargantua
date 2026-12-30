@@ -13,6 +13,7 @@ public class TunerTests
 
         public (int Min, int Max) CoreRange => (-1000, 1000);
         public (int Min, int Max) MemoryRange => (-2000, 6000);
+        public (int Core, int Memory) Current => (Core, Memory);
 
         public void Set(int core, int memory) => (Core, Memory) = (core, memory);
 
@@ -71,6 +72,32 @@ public class TunerTests
         Tune(card, new() { MaxCore = 120, MaxMemory = 600 });
 
         Assert.Equal((120, 600), (card.HighestCore, card.HighestMemory));
+    }
+
+    [Fact]
+    public void Cancellation_after_proof_does_not_publish_a_successful_tune()
+    {
+        using var cancel = new CancellationTokenSource();
+        var card = new FakeCard(170, 400, 1200) { Core = -15, Memory = 75 };
+        Assert.Throws<OperationCanceledException>(() => new Tuner(card, new()).Run(s =>
+        {
+            if (s is { Phase: TunePhase.Proof, Ok: true }) cancel.Cancel();
+            Assert.NotEqual(TunePhase.Done, s.Phase);
+        }, cancel.Token));
+        Assert.Equal((-15, 75), card.Current);
+    }
+
+    [Fact]
+    public void Cancellation_restores_existing_offsets_and_never_tries_the_cancelled_point()
+    {
+        var card = new FakeCard(170, 400, 1200) { Core = -60, Memory = 100 };
+        using var cancel = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() => new Tuner(card, new()).Run(s =>
+        {
+            if (s.Core == 90) cancel.Cancel();
+        }, cancel.Token));
+        Assert.Equal((-60, 100), card.Current);
+        Assert.DoesNotContain(card.Tried, t => t.Core == 90);
     }
 
     [Fact]

@@ -52,7 +52,7 @@ public sealed class Shell : ApplicationContext
 
     void ToggleQuasar()
     {
-        if (_agent.Quasar.Mood == QuasarMood.Off) _agent.Quasar.IgniteByHand();
+        if (_agent.Quasar.Mood == QuasarMood.Off && !_agent.IsBusy) _agent.Ignite();
         else if (_agent.Quasar.Mood == QuasarMood.On) _agent.Quasar.Extinguish();
     }
 
@@ -71,10 +71,12 @@ public sealed class Shell : ApplicationContext
             var done = q.Report.Where(r => r.Status == StageStatus.Applied).ToDictionary(r => r.Id, r => r.Detail);
             var parts = new List<string>();
             if (done.TryGetValue("gpu-power", out var watts)) parts.Add(watts);
-            if (done.TryGetValue("confine", out var confined)) parts.Add($"фон на одном ядре ({confined.Split(" на ")[0]})");
-            if (done.ContainsKey("services")) parts.Add("службы на паузе");
+            if (done.ContainsKey("power")) parts.Add("игровой план питания");
+            if (done.TryGetValue("screen", out var screen)) parts.Add(screen);
             Toast.Show("Квазар зажжён", $"{g.Game.Name}. {string.Join(", ", parts)}", Glyph.Quasar, null);
         }
+        if (_mood == QuasarMood.Off && q.Report.Any(r => r.Status == StageStatus.Failed))
+            Toast.Show("Проверьте настройки", "Квазар не смог применить или вернуть настройки. Подробности в разделе «Квазар».", Glyph.Ember, () => ShowWindow("quasar"));
         // Игра запущена: интерфейс выгружается, чтобы не занимать ни память, ни видеокарту.
         if (q.Game is not null) _window?.StepAside();
     }

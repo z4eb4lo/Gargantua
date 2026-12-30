@@ -92,7 +92,6 @@ public static unsafe class LatencyXray
 
     public static LatencyReport Run(int seconds, Action<LatencyReport>? progress = null, CancellationToken stop = default)
     {
-        ProcessControl.RaisePrivileges(); // без этого Windows прячет адреса драйверов
         const uint dpc = 0x20, interrupt = 0x40;
         const byte threadedDpc = 66, isr = 67, ordinaryDpc = 68, timerDpc = 69;
         var tally = new LatencyTally(DriverMap.Current());

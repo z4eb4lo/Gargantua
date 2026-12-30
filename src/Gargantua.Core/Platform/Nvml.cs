@@ -13,6 +13,14 @@ public enum GpuBrake : ulong
 public readonly record struct GpuPowerRange(int MinWatts, int MaxWatts, int DefaultWatts, int CurrentWatts);
 public readonly record struct GpuOffset(int Mhz, int Min, int Max);
 
+public interface IGpuControls
+{
+    GpuPowerRange Power();
+    void SetPower(int watts);
+    GpuOffset Offset(bool memory);
+    void SetOffset(bool memory, int mhz);
+}
+
 public sealed record GpuReading(int Temperature, double Watts, int CoreMhz, int MemoryMhz, int Load, int MemoryLoad, long VramUsed, long VramTotal, int PState, int Fan, GpuBrake Brakes);
 
 public sealed record GpuCard(string Name, string Driver, string Bios, int PcieGen, int PcieWidth, int PcieMaxGen, int PcieMaxWidth, long Bar1, long Vram, int MaxCoreMhz, int MaxMemoryMhz);
@@ -23,7 +31,7 @@ public sealed class NvmlException(string call, int code, string text) : Exceptio
 }
 
 /// Видеокарта через штатную библиотеку NVIDIA. Одна карта, один объект на всё приложение.
-public sealed unsafe partial class Nvml : IDisposable
+public sealed unsafe partial class Nvml : IGpuControls, IDisposable
 {
     const string Dll = "nvml";
     readonly nint _gpu;

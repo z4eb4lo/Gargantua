@@ -20,8 +20,6 @@ public sealed record QuasarSettings
     /// Записывать ли игровые сессии в чёрный ящик.
     public bool Record { get; init; } = true;
 
-    /// Решения человека по программам: имя без .exe → не трогать, прижать или заморозить.
-    public Dictionary<string, Fate> Fates { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed record AppSettings
@@ -50,8 +48,6 @@ public sealed record AppSettings
 
     public void Save(string path)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path + ".new", JsonSerializer.SerializeToUtf8Bytes(this, Json));
-        File.Move(path + ".new", path, true);
+        StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(this, Json));
     }
 }

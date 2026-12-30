@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fade } from 'svelte/transition'
   import Slider from '../../parts/Slider.svelte'
+  import HoldButton from '../../parts/HoldButton.svelte'
   import { num, span } from '../../lib/format'
   import { app } from '../../lib/state.svelte'
   import type { TuneStep } from '../../lib/types'
@@ -60,15 +61,15 @@
   {/if}
   <div class="acts">
     {#if app.job === 'tune'}<button class="pill" onclick={() => app.stop()}>Прервать</button>
-    {:else}<button class="pill" disabled={!!app.job || app.burning} onclick={() => app.tune()}>{q.coreOffset || q.memoryOffset ? 'Откалибровать заново' : 'Откалибровать карту'}</button>{/if}
-    <span>{app.burning ? 'Сначала погасите квазар.' : 'Несколько минут. Экран может моргнуть: значит, нашёлся предел.'}</span>
+    {:else}<HoldButton seconds={2} danger text={q.coreOffset || q.memoryOffset ? 'Откалибровать заново' : 'Откалибровать карту'} disabled={!!app.job || app.burning || !!app.quasar.game || !power} done={() => app.tune()} />{/if}
+    <span>{app.burning || app.quasar.game ? 'Сначала закройте игру и погасите квазар.' : 'Сохраните работу. Возможны сбой драйвера и зависание компьютера. Для запуска удерживайте кнопку 2 секунды.'}</span>
   </div>
 </div>
 
 <div class="group two">
   <Slider label="Ядро" value={q.coreOffset} min={0} max={300} step={5} show={mhz} onset={v => app.change({ quasar: { coreOffset: v } })} />
   <Slider label="Память" value={q.memoryOffset} min={0} max={3000} step={50} show={mhz} onset={v => app.change({ quasar: { memoryOffset: v } })} />
-  <p>{#if q.off.includes('gpu-clocks')}Ступень «Разгон видеокарты» выключена, прибавка не применяется. <button class="link" onclick={() => app.flip('off', 'gpu-clocks')}>Включить</button>{:else}Прибавка действует только в игре и снимается вместе с квазаром. После сбоя драйвера ступень отключится сама.{/if}</p>
+  <p>{#if q.off.includes('gpu-clocks')}Ступень «Разгон видеокарты» выключена. Прибавка не применяется. <button class="link" onclick={() => app.flip('off', 'gpu-clocks')}>Включить</button>{:else}Прибавка действует, пока горит квазар. При сбоях драйвера <button class="link" onclick={() => app.flip('off', 'gpu-clocks')}>отключите разгон</button> и погасите квазар.{/if}</p>
 </div>
 
 <style>

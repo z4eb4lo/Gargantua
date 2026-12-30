@@ -83,6 +83,7 @@ public sealed class GpuRig(Nvml gpu) : ITunable, IDisposable
     readonly Dictionary<int, ulong> _pourTruth = [];
     readonly uint[] _answer = new uint[Answers];
 
+    public (int Core, int Memory) Current => (gpu.Offset(false).Mhz, gpu.Offset(true).Mhz);
     public (int Min, int Max) CoreRange => gpu.Offset(false) is var o ? (o.Min, o.Max) : default;
     public (int Min, int Max) MemoryRange => gpu.Offset(true) is var o ? (o.Min, o.Max) : default;
 
@@ -90,6 +91,7 @@ public sealed class GpuRig(Nvml gpu) : ITunable, IDisposable
     {
         gpu.SetOffset(false, core);
         gpu.SetOffset(true, memory);
+        if (Current != (core, memory)) throw new InvalidOperationException("Драйвер не подтвердил пробные частоты");
     }
 
     public Trial Run(TimeSpan time, CancellationToken stop)

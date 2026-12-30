@@ -1,67 +1,57 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { count, size } from '../../lib/format'
-  import { sound } from '../../lib/sound'
+  import { count, num, size } from '../../lib/format'
   import { app } from '../../lib/state.svelte'
-  import type { Fate, Program } from '../../lib/types'
 
-  onMount(() => { void app.lookAround() })
-
-  // Этих утилита не тронет, даже если попросить.
-  const SEALED = ['это я', 'сама игра', 'сеть не трогаю', 'нужно системе', 'служба', 'запускает игры']
-  const sealed = (p: Program) => p.fate === 'leave' && !p.chosen && SEALED.includes(p.reason)
-  const list = $derived((app.programs ?? []).filter(p => !sealed(p))), safe = $derived((app.programs ?? []).filter(sealed))
-  const frozen = $derived(list.filter(p => p.fate === 'freeze')), confined = $derived(list.filter(p => p.fate === 'confine'))
-  const FATES: { id: Fate; name: string; path: string }[] = [
-    { id: 'leave', name: 'Не трогать', path: 'M10 4.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z' },
-    { id: 'confine', name: 'Прижать к одному ядру', path: 'M3 10h5M5.8 7.4L8.4 10l-2.6 2.6M17 10h-5M14.2 7.4L11.6 10l2.6 2.6' },
-    { id: 'freeze', name: 'Заморозить', path: 'M10 3v14M3.9 6.5l12.2 7M16.1 6.5l-12.2 7M8.2 4.6L10 6.3l1.8-1.7M8.2 15.4l1.8-1.7 1.8 1.7' },
-  ]
-  // Одинаковые названия у разных программ: люди читают их один раз.
-  const calm = $derived([...new Set(safe.map(p => p.title))])
+  let busy = $state(false), byMemory = $state(false)
+  const rows = $derived(byMemory ? [...app.programs ?? []].sort((a, b) => b.bytes - a.bytes) : app.programs ?? [])
+  const peak = $derived((byMemory ? rows[0]?.bytes : rows[0]?.cpu) || 1)
+  async function measure() {
+    busy = true
+    try { await app.lookAround() } finally { busy = false }
+  }
+  onMount(() => { void measure() })
 </script>
 
-{#if app.programs}
-  <p class="lead">Если зажечь прямо сейчас, {frozen.length ? `заморожу ${count(frozen.length, 'программу', 'программы', 'программ')} и верну ${size(frozen.reduce((s, p) => s + p.bytes, 0))} памяти, ещё ` : ''}{count(confined.length, 'программу', 'программы', 'программ')} прижму к одному ядру.</p>
-  <ul>
-    {#each list as p, i (p.name)}
-      <li class="rise" style:--i={Math.min(i, 12)}>
+<p class="lead">Снимок нагрузки без игры и самой Гаргантюа. Квазар оставляет все программы и службы в покое.</p>
+<div class="summary">
+  <span role="status" aria-atomic="true">{busy ? 'Измеряю нагрузку…' : `${count(rows.length, 'программа', 'программы', 'программ')} · ${size(rows.reduce((s, p) => s + p.bytes, 0))}`}</span>
+  <button class="link" disabled={busy} onclick={measure}>Обновить</button>
+</div>
+{#if rows.length}
+  <div class="heads">
+    <span>Программа</span>
+    <button aria-pressed={!byMemory} onclick={() => byMemory = false}>ЦП {byMemory ? '' : '↓'}</button>
+    <button aria-pressed={byMemory} onclick={() => byMemory = true}>Память {byMemory ? '↓' : ''}</button>
+  </div>
+  <ul aria-busy={busy}>
+    {#each rows as p, i (p.name)}
+      <li class="rise" style:--i={Math.min(i, 8)}>
         <div>
-          <h3>{p.title}{#if p.count > 1}<small>{count(p.count, 'процесс', 'процесса', 'процессов')}</small>{/if}</h3>
-          <p>{p.reason}{#if p.chosen}, <button class="link" onclick={() => app.decide(p, null)}>решай сам</button>{/if}</p>
+          <h3 title={p.name}>{p.name}{#if p.count > 1}<small>×{p.count}</small>{/if}</h3>
+          <i aria-hidden="true" style:scale="{(byMemory ? p.bytes : p.cpu) / peak} 1"></i>
         </div>
+        <span class="mono">{num(p.cpu, 1)} %</span>
         <span class="mono">{size(p.bytes)}</span>
-        <div class="fates" role="radiogroup" aria-label="Что делать с {p.title}">
-          {#each FATES as f (f.id)}
-            <button role="radio" aria-checked={p.fate === f.id} aria-label={f.name} title={f.name} class={f.id} onclick={() => { if (p.fate !== f.id) { sound.tap(f.id !== 'leave'); void app.decide(p, f.id) } }}>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d={f.path} /></svg>
-            </button>
-          {/each}
-        </div>
       </li>
     {/each}
   </ul>
-  {#if safe.length}
-    <h3 class="cap">Не трону, даже если попросите</h3>
-    <p class="safe">{calm.join(', ')}. Это система, сеть и VPN, лаунчеры и я сам.</p>
-  {/if}
-{:else}<p class="lead">Смотрю, кто чем занят…</p>{/if}
+  <p class="note">ЦП — доля всех логических процессоров за время замера. Память — выделенная программе, включая выгруженную на диск. Шкала показывает долю от лидера. Скрыты программы до 20 МБ без заметной нагрузки.</p>
+{/if}
 
 <style>
-  .lead { padding: 14px 0 8px; color: var(--soft); max-width: 56ch; }
-  li { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: center; min-height: 58px; }
-  li > div:first-child { min-width: 0; }
+  .lead { padding: 14px 0; color: var(--soft); max-width: 56ch; }
+  .summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  button { min-height: 40px; }
+  li, .heads { display: grid; grid-template-columns: minmax(0, 1fr) 76px 96px; gap: 14px; align-items: center; text-align: right; }
+  .heads { margin-top: 6px; color: var(--soft); font-size: 13px; border-bottom: 1px solid var(--line); }
+  .heads span, li div { text-align: left; }
+  .heads button { text-align: right; }
+  button:hover, button[aria-pressed='true'] { color: var(--accent); }
+  li { min-height: 50px; }
   h3 { font-size: 15px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  h3 small { margin-left: 10px; font-size: 12.5px; color: var(--faint); }
-  li p { font-size: 13px; color: var(--faint); }
+  small { margin-left: 10px; font-size: 13px; color: var(--soft); }
+  i { display: block; height: 2px; margin-top: 6px; background: linear-gradient(90deg, var(--accent), transparent); transform-origin: left; transition: scale .3s; }
   .mono { color: var(--soft); white-space: nowrap; }
-  .fates { display: flex; padding: 3px; border-radius: 20px; box-shadow: inset 0 0 0 1px var(--line); }
-  .fates button { width: 34px; height: 32px; display: grid; place-items: center; border-radius: 16px; color: rgb(244 239 230 / .42); transition: color .2s, background .25s, box-shadow .25s; }
-  .fates button:hover { color: var(--paper); }
-  .fates [aria-checked='true'] { color: var(--paper); background: rgb(244 239 230 / .13); }
-  .fates .confine[aria-checked='true'] { color: var(--ember); background: rgb(255 154 60 / .16); }
-  .fates .freeze[aria-checked='true'] { color: var(--quasar); background: rgb(142 197 255 / .18); box-shadow: 0 0 16px rgb(142 197 255 / .25); }
-  svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-  .cap { margin-top: 26px; }
-  .safe { font-size: 13.5px; color: var(--faint); margin-top: 6px; max-width: 64ch; }
+  .note { margin-top: 14px; color: var(--soft); font-size: 13px; }
 </style>

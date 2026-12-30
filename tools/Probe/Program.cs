@@ -16,10 +16,6 @@ switch (args.FirstOrDefault())
     case "sensors": Hardware.Sensors(); break;
     case "frames": Hardware.Frames(int.Parse(args[1]), int.Parse(args[2])); break;
     case "quasar": QuasarLive.Run(); break;
-    case "freeze": QuasarLive.Freeze(); break;
-    case "judge": QuasarLive.Judge(); break;
-    case "victim": QuasarLive.Victim(); break;
-    case "freezer": QuasarLive.Freezer(int.Parse(args[1])); break;
     case "hz": Hardware.IdleByHz([.. args[1..].Select(int.Parse)]); break;
     case "gpu-idle": Hardware.GpuIdle(); break;
     case "audit": Iron.Audit(); break;

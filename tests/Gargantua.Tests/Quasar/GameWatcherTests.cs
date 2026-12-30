@@ -17,6 +17,14 @@ public class GameWatcherTests
         Assert.Equal(10, Find(P(5, @"C:\Windows\explorer.exe"), P(10, @"E:\Genshin Impact game\GenshinImpact.exe", 20))?.Pid);
 
     [Fact]
+    public void Unknown_path_and_system_session_do_not_trigger_automatic_hardware_changes()
+    {
+        var p = P(10, @"E:\Genshin Impact game\GenshinImpact.exe");
+        Assert.Null(Find(p with { Path = null }));
+        Assert.Null(Find(p with { Session = 0 }));
+    }
+
+    [Fact]
     public void Namesake_from_another_folder_is_not_the_game() =>
         Assert.Null(Find(P(10, @"C:\Temp\GenshinImpact.exe")));
 

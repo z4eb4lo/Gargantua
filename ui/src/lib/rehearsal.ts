@@ -57,7 +57,6 @@ function pulse() {
 
 const REPORT: Record<string, [string, 'applied' | 'skipped']> = {
   power: ['Сбалансированная → Квазар', 'applied'], 'gpu-power': ['130 → 140 Вт', 'applied'], 'gpu-clocks': ['ядро +120, память +900 МГц', 'applied'], screen: ['уже 260 Гц', 'skipped'],
-  confine: ['66 процессов на 2 потоках из 12', 'applied'], freeze: ['17 процессов, 1,9 ГБ', 'applied'], services: ['Windows Search, обновления', 'applied'],
 }
 async function shine() {
   quasar = { ...quasar, mood: 'igniting', byHand: true, since: new Date().toISOString(), report: [] }

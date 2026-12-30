@@ -103,15 +103,12 @@ public static class Auditor
     static Check Integrity(MachineFacts m)
     {
         const string title = "Целостность памяти";
-        var vanguard = m.HasVanguard ? " Vanguard (VALORANT) может потребовать включить её обратно." : "";
         return (m.MemoryIntegrity, m.MemoryIntegrityWanted) switch
         {
-            (true, true) => new("hvci", "cpu", title, Grade.Warn, "включена",
-                "Windows перепроверяет код ядра через виртуализацию. На процессорах этого поколения (Rocket Lake) Tom's Hardware намерил 3–6 % кадров потерь. Microsoft сама советует отключать её тем, кому важнее игры.")
-            { Fix = "Отключить", Restart = true, Warning = "Это обмен защиты на кадры: вредоносному драйверу станет проще закрепиться в системе." + vanguard },
+            (true, true) => new("hvci", "cpu", title, Grade.Good, "включена", "Windows проверяет код ядра с помощью виртуализации. Игровой режим сохраняет эту защиту."),
             (true, false) => new("hvci", "cpu", title, Grade.Note, "выключится после перезагрузки", "Настройка записана, старая ещё действует."),
             (false, true) => new("hvci", "cpu", title, Grade.Note, "включится после перезагрузки", "Настройка записана, старая ещё действует."),
-            _ => new("hvci", "cpu", title, Grade.Good, "выключена", "Процессор не тратит время на проверку ядра через виртуализацию. Защита от вредоносных драйверов при этом слабее."),
+            _ => new("hvci", "cpu", title, Grade.Note, "выключена", "Windows не проверяет код ядра с помощью виртуализации. Игровой режим не меняет эту настройку."),
         };
     }
 
@@ -197,10 +194,10 @@ public static class Auditor
 
     static Check GameMode(MachineFacts m) => m.GameMode
         ? new("game-mode", "system", "Игровой режим Windows", Grade.Good, "включён", "Windows не ставит обновления и отдаёт игре приоритет.")
-        : new("game-mode", "system", "Игровой режим Windows", Grade.Warn, "выключен", "С ним Windows не ставит обновления посреди игры.") { Fix = "Включить" };
+        : new("game-mode", "system", "Игровой режим Windows", Grade.Note, "выключен", "Настройка Windows действует независимо от квазара.");
 
     static Check Capture(MachineFacts m) => m.BackgroundCapture
-        ? new("capture", "gpu", "Фоновая запись игр", Grade.Warn, "включена", "Xbox Game Bar постоянно пишет последние минуты игры: занимает кодировщик, диск и видеопамять.") { Fix = "Выключить" }
+        ? new("capture", "gpu", "Фоновая запись игр", Grade.Note, "включена", "Запись последних минут игры в Xbox Game Bar может занимать кодировщик, диск и видеопамять.")
         : new("capture", "gpu", "Фоновая запись игр", Grade.Good, "выключена", "Xbox Game Bar не пишет видео в фоне.");
 
     static Check? Sandbox(MachineFacts m) => m.SandboxBytes <= 0 ? null

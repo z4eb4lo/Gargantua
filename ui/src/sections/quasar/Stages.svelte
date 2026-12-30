@@ -13,7 +13,7 @@
     <li class={['rise', { off, lit: app.burning && r?.status === 'applied', bad: r?.status === 'failed' }]} style:--i={i}>
       <Switch on={!off} label={s.title} onflip={() => app.flip('off', s.id)} />
       <div>
-        <h3>{s.title}{#if r && app.quasar.mood !== 'off'}<span class="mono" in:fade={{ duration: 300 }}>{r.detail}</span>{/if}</h3>
+        <h3>{s.title}{#if r && (app.quasar.mood !== 'off' || r.status === 'failed')}<span class="mono" in:fade={{ duration: 300 }}>{r.detail}</span>{/if}</h3>
         <p>{s.about}</p>
       </div>
     </li>

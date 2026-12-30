@@ -6,6 +6,7 @@ using Gargantua.Core.Audit;
 using Gargantua.Core.Devour;
 using Gargantua.Core.Junk;
 using Gargantua.Core.Quasar;
+using Gargantua.Core.Quasar.Stages;
 using Gargantua.Core.Recorder;
 
 namespace Gargantua;
@@ -44,15 +45,15 @@ public sealed class Bridge : IDisposable
             ["quarantine"] = _ => agent.Quarantine.List().Select(Show),
             ["restore"] = x => { var r = agent.Alone("возврат из карантина", _ => agent.Quarantine.Restore(Text(x, "id"))); return new { r.Returned, r.Renamed, r.Failed, Quarantine = agent.Quarantine.List().Select(Show) }; },
             ["purge"] = x => { var t = agent.Alone("удаление из карантина", stop => agent.Quarantine.Purge(Text(x, "id"), null, stop)); return new { t.Bytes, t.Files, t.SkippedCount, Quarantine = agent.Quarantine.List().Select(Show) }; },
-            ["ignite"] = _ => { agent.Quasar.IgniteByHand(); return Quasar(); },
+            ["ignite"] = _ => { agent.Ignite(); return Quasar(); },
             ["extinguish"] = _ => { agent.Quasar.Extinguish(); return Quasar(); },
             ["settings"] = x => { agent.Change(s => Merge(s, x)); return agent.Settings; },
             ["autostart"] = x => { Autostart.Set(x.GetProperty("on").GetBoolean()); return Autostart.IsOn; },
             ["games"] = _ => Games(),
-            ["background"] = _ => Background(),
+            ["background"] = _ => BackgroundScout.Look(agent.Watcher.Now?.Pid ?? 0),
             ["machine"] = _ => Machine(),
-            ["repair"] = x => { agent.Repairs.Fix(Text(x, "id")); return Machine(); },
-            ["unrepair"] = x => { agent.Repairs.Undo(Text(x, "id")); return Machine(); },
+            ["repair"] = x => { agent.Repair(Text(x, "id"), false); return Machine(); },
+            ["unrepair"] = x => { agent.Repair(Text(x, "id"), true); return Machine(); },
             ["bench"] = _ => { agent.Measure((stage, fraction) => Event("bench", new { stage, fraction })); return agent.Measurements.List(); },
             ["tune"] = _ => { var r = agent.Tune(s => Event("tune", s)); return new { Result = r, agent.Settings }; },
             ["xray"] = x => agent.Xray(x.GetProperty("seconds").GetInt32(), r => Event("xray", Show(r))) is var r ? Show(r) : null,
@@ -131,21 +132,6 @@ public sealed class Bridge : IDisposable
         return _agent.Library().Select(g => new { g.Id, g.Name, g.Source, Seconds = played.GetValueOrDefault(g.Id) });
     }
 
-    /// Что квазар сделал бы с открытыми программами прямо сейчас: по одной строке на программу.
-    object Background()
-    {
-        var (all, verdicts) = _agent.Scout.Look(new(_agent.Watcher.Now?.Game, _agent.Watcher.Now?.Pid ?? 0, _agent.Settings.Quasar));
-        var own = Environment.ProcessId;
-        return all.Where(p => verdicts.ContainsKey(p.Id) && p.Id != own && p.Session != 0).GroupBy(p => p.ShortName, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new
-            {
-                Name = g.Key, Title = _agent.Scout.TitleOf(g.First()), Count = g.Count(), Bytes = g.Sum(p => p.PrivateBytes),
-                Fate = g.Select(p => verdicts[p.Id]).MaxBy(v => v.Fate).Fate, Reason = g.Select(p => verdicts[p.Id]).MaxBy(v => v.Fate).Reason,
-                Chosen = _agent.Settings.Quasar.Fates.TryGetValue(g.Key, out var f) ? f : (Fate?)null,
-            })
-            .Where(g => g.Bytes > 20 << 20 || g.Chosen is not null).OrderByDescending(g => g.Fate).ThenByDescending(g => g.Bytes);
-    }
-
     /// Интерфейс присылает только изменившиеся поля.
     static AppSettings Merge(AppSettings s, JsonElement x)
     {
@@ -160,7 +146,6 @@ public sealed class Bridge : IDisposable
         if (Has(q, "coreOffset", out var core)) z = z with { CoreOffset = Math.Clamp(core.GetInt32(), 0, 600) };
         if (Has(q, "memoryOffset", out var memory)) z = z with { MemoryOffset = Math.Clamp(memory.GetInt32(), 0, 4000) };
         if (Has(q, "record", out var record)) z = z with { Record = record.GetBoolean() };
-        if (Has(q, "fates", out var fates)) z = z with { Fates = new(fates.Deserialize<Dictionary<string, Fate>>(Json)!, StringComparer.OrdinalIgnoreCase) };
         return s with { Quasar = z };
     }
 

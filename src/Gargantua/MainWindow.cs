@@ -62,8 +62,9 @@ public sealed partial class MainWindow : Form
         {
             var web = _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Glyph.Void };
             Controls.Add(web);
-            var flags = "--disable-features=msSmartScreenProtection --autoplay-policy=no-user-gesture-required" + (_options.DebugPort > 0 ? $" --remote-debugging-port={_options.DebugPort}" : "");
+            var flags = "--autoplay-policy=no-user-gesture-required" + (_options.DebugPort > 0 ? $" --remote-debugging-port={_options.DebugPort}" : "");
             var environment = await CoreWebView2Environment.CreateAsync(null, FolderRights.Nook(Home.At("webview")), new() { AdditionalBrowserArguments = flags, Language = "ru-RU" });
+            if (_web != web) return;
             await web.EnsureCoreWebView2Async(environment);
             if (_web != web) return; // пока грузились, окно успели выгрузить
             var core = web.CoreWebView2;
@@ -80,10 +81,10 @@ public sealed partial class MainWindow : Form
             core.ProcessFailed += (_, e) =>
             {
                 Log.Write($"Интерфейс упал: {e.ProcessFailedKind} {e.Reason}");
-                if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited) BeginInvoke(() => { Unload(); if (Visible) _ = Load(); });
+                if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited) BeginInvoke(() => { if (_web != web) return; Unload(); if (Visible) _ = Load(); });
             };
-            _bridge = new(_agent, Send, action => BeginInvoke(() => Act(action)));
-            core.WebMessageReceived += (_, e) => { if (e.Source.StartsWith(Origin, StringComparison.Ordinal)) _bridge?.Receive(e.WebMessageAsJson); };
+            _bridge = new(_agent, json => Send(json, web), action => BeginInvoke(() => { if (_web == web) Act(action); }));
+            core.WebMessageReceived += (_, e) => { if (_web == web && e.Source.StartsWith(Origin, StringComparison.Ordinal)) _bridge?.Receive(e.WebMessageAsJson); };
             core.Navigate(Origin + (_section is null ? "" : "#" + _section));
         }
         catch (Exception e)
@@ -93,10 +94,16 @@ public sealed partial class MainWindow : Form
         }
     }
 
-    void Send(string json)
+    void Send(string json, WebView2? source = null)
     {
         if (IsDisposed || !IsHandleCreated) return;
-        BeginInvoke(() => { try { _web?.CoreWebView2?.PostWebMessageAsJson(json); } catch (InvalidOperationException) { } catch (COMException) { } });
+        BeginInvoke(() =>
+        {
+            if (source is not null && _web != source) return;
+            try { if (_web?.CoreWebView2 is { } core && core.Source.StartsWith(Origin, StringComparison.Ordinal)) core.PostWebMessageAsJson(json); }
+            catch (InvalidOperationException) { }
+            catch (COMException) { }
+        });
     }
 
     /// Текстуры модели интерфейс распаковывает у себя в памяти и читает оттуда же.

@@ -122,13 +122,14 @@ public class AuditorTests
     }
 
     [Fact]
-    public void Memory_integrity_is_a_choice_with_a_warning_not_a_defect()
+    public void System_security_and_capture_settings_are_read_only()
     {
         var c = Get(Healthy with { MemoryIntegrity = true, MemoryIntegrityWanted = true, HasVanguard = true }, "hvci")!;
 
-        Assert.Equal(Grade.Warn, c.Grade);
-        Assert.True(c.Restart);
-        Assert.Contains("Vanguard", c.Warning);
+        Assert.Equal(Grade.Good, c.Grade);
+        Assert.Null(c.Fix);
+        Assert.Null(Get(Healthy with { BackgroundCapture = true }, "capture")?.Fix);
+        Assert.Null(Get(Healthy with { GameMode = false }, "game-mode")?.Fix);
     }
 
     [Fact]
@@ -231,6 +232,32 @@ public class RepairsTests : IDisposable
 
         Assert.Equal("как было", knob.Value);
         Assert.False(later.CanUndo("knob"));
+    }
+
+    [Fact]
+    public void Corrupt_repair_backup_is_preserved_and_prevents_writes()
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(path, "{ оборвано");
+        var knob = new Knob("исходное");
+        var r = new Repairs([knob], path);
+        Assert.Throws<InvalidOperationException>(() => r.Fix("knob"));
+        Assert.Equal("исходное", knob.Value);
+        Assert.Equal("{ оборвано", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Repeated_writes_cannot_bypass_a_failed_backup()
+    {
+        var knob = new Knob("исходное");
+        var path = Path.Combine(_folder, "repairs.json");
+        var r = new Repairs([knob], path);
+        Directory.CreateDirectory(path + ".new");
+        Assert.Throws<UnauthorizedAccessException>(() => r.Fix("knob"));
+        Assert.Throws<UnauthorizedAccessException>(() => r.Fix("knob"));
+        Assert.False(r.CanUndo("knob"));
+        Assert.Equal("исходное", knob.Value);
     }
 
     [Fact]

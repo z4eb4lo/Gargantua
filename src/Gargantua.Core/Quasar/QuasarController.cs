@@ -7,15 +7,16 @@ public enum QuasarMood { Off, Igniting, On, Extinguishing }
 /// Дирижёр: узнаёт об игре, зажигает и гасит квазар, ведёт запись. Живёт в фоне всё время.
 public sealed class QuasarController : IDisposable
 {
-    static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(6), Refreeze = TimeSpan.FromSeconds(2.5);
+    static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(6);
 
     readonly QuasarEngine _engine;
     readonly GameWatcher _watcher;
     readonly SessionRecorder _recorder;
     readonly Func<QuasarSettings> _settings;
     readonly Lock _gate = new();
-    DateTime _lastTick;
-    CancellationTokenSource? _refreeze;
+    long _lastTick;
+    Running? _retry;
+    bool _closing;
 
     public QuasarMood Mood { get; private set; }
     /// Зажжён рукой, поэтому с выходом из игры сам не погаснет.
@@ -34,7 +35,6 @@ public sealed class QuasarController : IDisposable
         engine.Stage += _ => Changed?.Invoke();
         watcher.Started += OnStarted;
         watcher.Stopped += OnStopped;
-        watcher.Focus += OnFocus;
         watcher.Beat += OnBeat;
     }
 
@@ -64,20 +64,20 @@ public sealed class QuasarController : IDisposable
         Changed?.Invoke();
     }
 
-    /// Уход из игры отпускает замороженное сразу. Возврат ждёт пару секунд: вдруг человек просто мелькнул окнами.
-    void OnFocus(bool front)
-    {
-        _refreeze?.Cancel();
-        if (!front) { _engine.Focus(false); return; }
-        var wait = _refreeze = new();
-        Task.Delay(Refreeze, wait.Token).ContinueWith(_ => { _engine.Tick(); if (!wait.IsCancellationRequested) _engine.Focus(true); }, wait.Token, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
-    }
-
     void OnBeat()
     {
-        if (Mood != QuasarMood.On || DateTime.UtcNow - _lastTick < TickEvery) return;
-        _lastTick = DateTime.UtcNow;
-        _engine.Tick();
+        lock (_gate)
+        {
+            if (_closing || Mood != QuasarMood.Off || _lastTick != 0 && Environment.TickCount64 - _lastTick < TickEvery.TotalMilliseconds) return;
+            if (!_engine.Tick()) return;
+            _lastTick = Environment.TickCount64;
+            if (!_engine.HasLeftovers && _retry is { } pending)
+            {
+                _retry = null;
+                if (_watcher.Now == pending && _settings().Auto.Contains(pending.Game.Id)) Ignite(pending, byHand: false);
+            }
+        }
+        Changed?.Invoke();
     }
 
     public void IgniteByHand() => Ignite(_watcher.Now, byHand: true);
@@ -86,17 +86,20 @@ public sealed class QuasarController : IDisposable
     {
         lock (_gate)
         {
-            // Уже горел без игры: перезажигаем, чтобы все ступени знали, кого беречь.
-            if (Mood == QuasarMood.On) _engine.Extinguish();
+            if (_closing || Mood == QuasarMood.On) return;
+            _retry = null;
             Mood = QuasarMood.Igniting;
             ByHand = byHand;
             Changed?.Invoke();
             _engine.Ignite(new(game?.Game, game?.Pid ?? 0, _settings()));
-            _lastTick = DateTime.UtcNow;
-            Since = DateTime.UtcNow;
-            Mood = QuasarMood.On;
+            if (_engine.IsOn) (Mood, Since) = (QuasarMood.On, DateTime.UtcNow);
+            else
+            {
+                (Mood, Since, ByHand) = (QuasarMood.Off, null, false);
+                if (!byHand && _engine.HasLeftovers) _retry = game;
+            }
         }
-        _recorder.MarkQuasar(true);
+        _recorder.MarkQuasar(Mood == QuasarMood.On);
         Changed?.Invoke();
     }
 
@@ -104,8 +107,8 @@ public sealed class QuasarController : IDisposable
     {
         lock (_gate)
         {
+            _retry = null;
             if (Mood == QuasarMood.Off) return;
-            _refreeze?.Cancel();
             Mood = QuasarMood.Extinguishing;
             Changed?.Invoke();
             _engine.Extinguish();
@@ -116,6 +119,7 @@ public sealed class QuasarController : IDisposable
 
     public void Dispose()
     {
+        lock (_gate) _closing = true;
         _watcher.Dispose();
         Extinguish();
         _recorder.Stop();

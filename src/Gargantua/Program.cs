@@ -13,8 +13,12 @@ public sealed record Options(bool Tray, string? Ui, int DebugPort, string? Stand
 {
     public static Options Parse(string[] args)
     {
+#if DEBUG
         string? After(string key) => Array.IndexOf(args, key) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
         return new(args.Contains("--tray"), After("--ui"), int.TryParse(After("--debug-port"), out var port) ? port : 0, After("--play"));
+#else
+        return new(args.Contains("--tray"), null, 0, null);
+#endif
     }
 }
 

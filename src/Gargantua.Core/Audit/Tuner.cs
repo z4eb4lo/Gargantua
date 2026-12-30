@@ -8,6 +8,7 @@ public readonly record struct Trial(int Errors, double Compute, double Bandwidth
 
 public interface ITunable
 {
+    (int Core, int Memory) Current { get; }
     (int Min, int Max) CoreRange { get; }
     (int Min, int Max) MemoryRange { get; }
     void Set(int core, int memory);
@@ -46,6 +47,8 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
     public TuneResult Run(Action<TuneStep>? progress, CancellationToken stop)
     {
         var clock = Stopwatch.StartNew();
+        stop.ThrowIfCancellationRequested();
+        var before = card.Current;
         try
         {
             var start = Try(TunePhase.Baseline, 0, 0, Short, 0.02, progress, stop)
@@ -79,18 +82,22 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
             while ((core, memory) != (0, 0) && (proof = Try(TunePhase.Proof, core, memory, Long, 0.8, progress, stop)) is null)
                 (core, memory) = (Math.Max(0, core - CoreMargin), Math.Max(0, memory - MemoryMargin));
 
+            stop.ThrowIfCancellationRequested();
             var end = proof ?? start;
             var done = new TuneStep(TunePhase.Done, core, memory, true, "", end, 1);
             progress?.Invoke(done);
+            stop.ThrowIfCancellationRequested();
             return new(core, memory, end.Compute / start.Compute - 1, end.Bandwidth / start.Bandwidth - 1, _resets, _steps, clock.Elapsed.TotalSeconds);
         }
-        finally { card.Set(0, 0); }
+        finally { card.Set(before.Core, before.Memory); }
     }
 
     /// null, если точка не прошла.
     Trial? Try(TunePhase phase, int core, int memory, TimeSpan time, double fraction, Action<TuneStep>? progress, CancellationToken stop, Func<Trial, string?>? judge = null)
     {
+        stop.ThrowIfCancellationRequested();
         progress?.Invoke(new(phase, core, memory, null, "", default, fraction));
+        stop.ThrowIfCancellationRequested();
         Trial t = default;
         string? fault;
         try

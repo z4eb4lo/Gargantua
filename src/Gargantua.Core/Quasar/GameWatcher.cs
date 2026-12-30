@@ -41,8 +41,8 @@ public sealed unsafe partial class GameWatcher : IDisposable
     public static Running? Match(IReadOnlyList<ProcessInfo> all, IReadOnlyList<Game> games, Func<ProcessInfo, string?> pathOf)
     {
         foreach (var g in games.Where(g => g.Processes.Length > 0))
-            foreach (var p in all.Where(p => g.Processes.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))
-                if (pathOf(p) is not { } path || ScanContext.IsUnder(path, g.Folder)) return new(g, p.Id, p.StartTicks);
+            foreach (var p in all.Where(p => p.Session != 0 && g.Processes.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))
+                if (pathOf(p) is { } path && ScanContext.IsUnder(path, g.Folder)) return new(g, p.Id, p.StartTicks);
 
         foreach (var p in all.Where(p => p.PrivateBytes >= Grown && p.Session != 0).OrderByDescending(p => p.PrivateBytes))
             if (!Helpers.Any(h => p.Name.Contains(h, StringComparison.OrdinalIgnoreCase)) && pathOf(p) is { } path &&
@@ -50,19 +50,13 @@ public sealed unsafe partial class GameWatcher : IDisposable
         return null;
     }
 
-    /// Процессы любых известных игр: их не должна касаться ни одна ступень, даже до того, как игра распознана.
-    public bool BelongsToGame(ProcessInfo p)
-    {
-        var games = _library();
-        return games.Any(g => g.Processes.Contains(p.Name, StringComparer.OrdinalIgnoreCase)) || PathOf(p) is { } path && games.Any(g => ScanContext.IsUnder(path, g.Folder));
-    }
-
     string? PathOf(ProcessInfo p)
     {
         lock (_paths)
         {
             if (_paths.TryGetValue((p.Id, p.StartTicks), out var known)) return known;
-            return _paths[(p.Id, p.StartTicks)] = ProcessList.PathOf(p.Id);
+            if (ProcessList.PathOf(p.Id) is not { } path) return null;
+            return _paths[(p.Id, p.StartTicks)] = path;
         }
     }
 
@@ -70,15 +64,14 @@ public sealed unsafe partial class GameWatcher : IDisposable
     {
         while (!_stop.IsCancellationRequested)
         {
-            try { Look(); }
+            try { Observe(ProcessList.Snapshot()); }
             catch (Exception e) { Log.Write($"Наблюдатель за играми: {e}"); }
             _stop.Token.WaitHandle.WaitOne(1500);
         }
     }
 
-    void Look()
+    internal void Observe(IReadOnlyList<ProcessInfo> all)
     {
-        var all = ProcessList.Snapshot();
         if (_now is { } running)
         {
             if (all.Any(p => p.Id == running.Pid && p.StartTicks == running.Start)) { Beat?.Invoke(); return; }
@@ -86,7 +79,7 @@ public sealed unsafe partial class GameWatcher : IDisposable
             _front = false;
             Stopped?.Invoke(running);
         }
-        if (Match(all, _library(), PathOf) is { } found)
+        if (Match(all, _library(), p => p.Path ?? PathOf(p)) is { } found)
         {
             _now = found;
             Started?.Invoke(found);

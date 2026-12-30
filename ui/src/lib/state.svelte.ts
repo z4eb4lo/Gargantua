@@ -5,7 +5,7 @@ import { sound } from './sound'
 import type { Rank } from '../scene/comet'
 import type { PartId } from '../scene/twin'
 import type {
-  Batch, Check, DevourStep, Drive, Fate, Finding, Game, Hello, Latency, Machine, Meal, Measurement, Program, Pulse, Quasar, QuasarSettings, Scan, ScanStep, Section, Session, Settings, TuneResult, TuneStep, Verdict,
+    Batch, Check, DevourStep, Drive, Finding, Game, Hello, Latency, Machine, Meal, Measurement, Program, Pulse, Quasar, QuasarSettings, Scan, ScanStep, Section, Session, Settings, TuneResult, TuneStep, Verdict,
 } from './types'
 
 export type Job = 'scan' | 'devour' | 'bench' | 'tune' | 'xray'
@@ -27,7 +27,7 @@ class App {
   visible = $state(true)
   maximized = $state(false)
   version = $state('')
-  settings = $state.raw<Settings>({ quasar: { off: [], auto: [], gpuWatts: 0, coreOffset: 0, memoryOffset: 0, record: true, fates: {} }, ignored: [], sound: true, reducedMotion: false })
+  settings = $state.raw<Settings>({ quasar: { off: [], auto: [], gpuWatts: 0, coreOffset: 0, memoryOffset: 0, record: true }, ignored: [], sound: true, reducedMotion: false })
   autostart = $state(false)
   drives = $state.raw<Drive[]>([])
   games = $state.raw<Game[]>([])
@@ -255,12 +255,6 @@ class App {
     if (r !== undefined) { this.autostart = r; sound.tap(r) }
   }
   async lookAround() { this.programs = await this.attempt(() => ask<Program[]>('background')) ?? this.programs }
-  async decide(p: Program, fate: Fate | null) {
-    const fates = { ...this.settings.quasar.fates }
-    if (fate) fates[p.name] = fate; else delete fates[p.name]
-    await this.change({ quasar: { fates } })
-    await this.lookAround()
-  }
   tune() {
     this.tuneSteps = []
     this.tuned = null

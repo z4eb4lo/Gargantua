@@ -17,7 +17,8 @@ public sealed class Agent : IDisposable
 
     readonly Lock _gate = new();
     readonly string _settingsPath = Home.At("settings.json");
-    readonly System.Threading.Timer _evaporation;
+    readonly ManualResetEventSlim _idle = new(true);
+    bool _closing;
     (DateTime At, IReadOnlyList<Game> Games) _library;
     CancellationTokenSource? _busy;
     string? _busyWith;
@@ -27,7 +28,6 @@ public sealed class Agent : IDisposable
     public Nvml? Gpu { get; }
     public SensorHub Sensors { get; }
     public GameWatcher Watcher { get; }
-    public BackgroundScout Scout { get; }
     public SessionRecorder Recorder { get; }
     public QuasarController Quasar { get; }
     public Quarantine Quarantine { get; } = new(Home.Folder);
@@ -42,37 +42,26 @@ public sealed class Agent : IDisposable
     public Agent(string? standIn = null)
     {
         _standIn = standIn is null ? null : new("genshin", "Genshin Impact", Path.GetDirectoryName(standIn)!, [Path.GetFileName(standIn)], "проверка");
-        ProcessControl.RaisePrivileges();
         Settings = AppSettings.Load(_settingsPath);
         Gpu = Nvml.Open();
         Sensors = new(Gpu);
         Watcher = new(Library);
-        Scout = new(Environment.ProcessId, Watcher.BelongsToGame);
+        Watcher.Started += _ => StopCurrent();
         Recorder = new(Sensors, Sessions, Gpu);
         var engine = new QuasarEngine(
-            [new PowerStage(), new GpuPowerStage(Gpu), new GpuClocksStage(Gpu), new ConfineStage(Scout), new FreezeStage(Scout), new ServicesStage(), new ScreenStage()],
+            [new PowerStage(), new GpuPowerStage(Gpu), new GpuClocksStage(Gpu), new ScreenStage()],
             new Journal(Home.At("quasar.json")));
         Quasar = new(engine, Watcher, Recorder, () => Settings.Quasar);
         Repairs = new(
         [
             new GpuIdleRepair(() => [.. Library().SelectMany(g => g.Processes.Select(p => (p.ToLowerInvariant(), g.Name)))]),
-            new RegistryRepair("hvci", MachineReader.IntegrityKey, "Enabled", 0),
             new RegistryRepair("hags", MachineReader.GraphicsKey, "HwSchMode", 2),
             new RegistryRepair("trim", MachineReader.FileSystemKey, "DisableDeleteNotification", 0),
-            new RegistryRepair("game-mode", MachineReader.GameBarKey, "AutoGameModeEnabled", 1),
-            new RegistryRepair("capture", MachineReader.CaptureKey, "HistoricalCaptureEnabled", 0),
             new ScreenRepair(),
         ], Home.At("repairs.json"));
-        _evaporation = new(_ => Quietly("Испарение карантина", () => Quarantine.Evaporate(DateTime.UtcNow)), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(6));
     }
 
     public void Start() => Quasar.Start();
-
-    static void Quietly(string what, Action act)
-    {
-        try { act(); }
-        catch (Exception e) { Log.Write($"{what}: {e}"); }
-    }
 
     /// Игры меняются редко, а спрашивают о них каждые полторы секунды.
     public IReadOnlyList<Game> Library()
@@ -88,8 +77,9 @@ public sealed class Agent : IDisposable
     {
         lock (_gate)
         {
-            Settings = edit(Settings);
-            Settings.Save(_settingsPath);
+            var next = edit(Settings);
+            next.Save(_settingsPath);
+            Settings = next;
         }
     }
 
@@ -99,19 +89,40 @@ public sealed class Agent : IDisposable
         CancellationTokenSource mine;
         lock (_gate)
         {
+            if (_closing) throw new InvalidOperationException("Программа закрывается");
             if (_busy is not null) throw new InvalidOperationException($"Сначала закончится другое дело: {_busyWith}");
+            _idle.Reset();
             (_busy, _busyWith) = (mine = new(), what);
         }
         try { return work(mine.Token); }
         finally
         {
-            lock (_gate) (_busy, _busyWith) = (null, null);
+            lock (_gate)
+            {
+                (_busy, _busyWith) = (null, null);
+                _idle.Set();
+            }
             mine.Dispose();
         }
     }
 
     public void StopCurrent() { lock (_gate) _busy?.Cancel(); }
     public bool IsBusy { get { lock (_gate) return _busy is not null; } }
+
+    public void Ignite() => Alone("включение квазара", stop =>
+    {
+        stop.ThrowIfCancellationRequested();
+        Quasar.IgniteByHand();
+        return true;
+    });
+
+    public void Repair(string id, bool undo) => Alone("настройка железа", _ =>
+    {
+        if (Quasar.Mood != QuasarMood.Off || Quasar.Engine.HasLeftovers)
+            throw new InvalidOperationException("Сначала погасите квазар и дождитесь возврата настроек");
+        if (undo) Repairs.Undo(id); else Repairs.Fix(id);
+        return true;
+    });
 
     public ScanResult RunScan(Action<ScanProgress> report) => Alone("скан дисков", stop =>
     {
@@ -168,27 +179,36 @@ public sealed class Agent : IDisposable
     {
         if (Gpu is null) throw new InvalidOperationException("Видеокарта NVIDIA не найдена");
         if (Quasar.Mood != QuasarMood.Off) throw new InvalidOperationException("Сначала погасите квазар: он держит частоты под собой");
-        var blackSpot = Home.At("tuning.txt");
-        var limits = new TuneLimits();
-        if (File.Exists(blackSpot) && File.ReadAllText(blackSpot).Split(' ') is [var c, var m])
-            limits = limits with { FrozeAtCore = int.Parse(c), FrozeAtMemory = int.Parse(m) };
+        if (Watcher.Now is not null) throw new InvalidOperationException("Перед калибровкой закройте игру");
+        var memory = new TuneMemory(Home.At("tuning.txt"));
         using var rig = new GpuRig(Gpu);
-        var result = new Tuner(rig, limits).Run(s =>
+        var result = Quasar.Engine.Temporary("gpu-clocks", () => GpuClocksStage.Capture(Gpu), () =>
         {
-            if (s.Ok is null) File.WriteAllText(blackSpot, $"{s.Core} {s.Memory}");
-            report(s);
-        }, stop);
-        File.Delete(blackSpot);
-        Change(s => s with { Quasar = s.Quasar with { CoreOffset = result.Core, MemoryOffset = result.Memory } });
+            try
+            {
+                return new Tuner(rig, memory.Limits).Run(s =>
+                {
+                    if (s.Ok is null) memory.Trying(s.Core, s.Memory);
+                    report(s);
+                }, stop);
+            }
+            finally { memory.Survived(); }
+        });
+        Change(s =>
+        {
+            stop.ThrowIfCancellationRequested();
+            return s with { Quasar = s.Quasar with { CoreOffset = result.Core, MemoryOffset = result.Memory } };
+        });
         Log.Write($"Калибровка: ядро +{result.Core}, память +{result.Memory}, вычисления {result.ComputeGain:P1}, полоса {result.BandwidthGain:P1}, перезапусков {result.Resets}");
         return result;
     });
 
     public void Dispose()
     {
-        StopCurrent();
-        _evaporation.Dispose();
+        lock (_gate) { _closing = true; _busy?.Cancel(); }
+        _idle.Wait();
         Quasar.Dispose();
+        _idle.Dispose();
         Sensors.Dispose();
         Gpu?.Dispose();
     }
