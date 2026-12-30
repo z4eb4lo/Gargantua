@@ -1,3 +1,4 @@
+import { tick } from 'svelte'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { ask, on } from './bridge'
 import { director } from './director'
@@ -25,6 +26,7 @@ const PAST = 90
 class App {
   ready = $state(false)
   preview = $state(false)
+  private canExtinguish = $state(false)
   settingsError = $state<string | null>(null)
   systemCalm = $state(matchMedia('(prefers-reduced-motion: reduce)').matches)
   section = $state<Section>('horizon')
@@ -44,12 +46,19 @@ class App {
   readonly interrupted = $derived(this.batches.some(b => b.pending || b.partial))
   bench = $state.raw<Measurement[]>([])
   machine = $state.raw<Machine | null>(null)
+  readonly gpuPower = $derived.by(() => {
+    const p = this.machine?.gpuPower
+    if (!this.machine?.gpu || !p || p.minWatts <= 0) return null
+    return [p.defaultWatts, p.currentWatts].every(v => v >= p.minWatts && v <= p.maxWatts) ? p : null
+  })
   programs = $state.raw<Program[] | null>(null)
   pulse = $state.raw<Pulse | null>(null)
   /** Последние полторы минуты датчиков: рисуются на холсте, поэтому без реактивности. */
-  readonly past = { gpu: [] as number[], cpu: [] as number[], ram: [] as number[], watts: [] as number[] }
+  readonly past = { gpu: [] as (number | null)[], cpu: [] as (number | null)[], ram: [] as number[], watts: [] as number[] }
 
   job = $state<Job | null>(null)
+  readonly measuring = $derived(this.job === 'tune' || this.job === 'bench' || this.job === 'xray')
+  saving = $state(0)
   notice = $state.raw<{ text: string; bad: boolean; key: number } | null>(null)
 
   scan = $state.raw<Scan | null>(null)
@@ -79,11 +88,15 @@ class App {
   readonly selection = $derived((this.scan?.findings ?? []).filter(f => this.picked.has(f.id)))
   readonly gain = $derived(this.selection.reduce((sum, f) => sum + f.gain, 0))
   readonly deletions = $derived(this.selection.filter(f => f.method === 'delete'))
-  readonly canClean = $derived(this.section === 'accretion' && this.visible && !this.job && !this.meal && this.gain > 0 && !this.preview && !this.quarantineIncomplete)
+  readonly canScan = $derived(this.visible && !this.job && !this.quasar.game)
+  readonly canClean = $derived(this.section === 'accretion' && this.canScan && !this.meal && this.gain > 0 && !this.preview && !this.quarantineIncomplete)
   private reviewed = $state.raw<Finding[] | null>(null)
   readonly reviewing = $derived(this.canClean && this.reviewed === this.selection)
   readonly needsReview = $derived(this.deletions.length > 0 && !this.reviewing)
   readonly burning = $derived(this.quasar.mood === 'on' || this.quasar.mood === 'igniting')
+  readonly canToggleQuasar = $derived(this.quasar.mood === 'on'
+    ? !this.preview || (!!this.settingsError && this.canExtinguish)
+    : this.quasar.mood === 'off' && !this.preview && !this.job && !this.saving)
 
   async init() {
     on<ScanStep>('scan', s => this.scanned(s))
@@ -92,16 +105,29 @@ class App {
     on<TuneStep>('tune', s => { this.tuneSteps = [...this.tuneSteps, s] })
     on<Latency>('xray', l => { this.latency = l })
     on<Quasar>('quasar', q => this.shine(q))
+    on<{ settings: Settings; settingsError: string }>('settingsLost', data => {
+      if (this.settingsError) return
+      this.preview = true
+      this.acceptSettings(data.settings)
+      this.settingsError = data.settingsError
+      if (this.ready) this.say(data.settingsError, true)
+    })
     on<Session>('session', s => { this.sessions = [s, ...this.sessions.filter(x => x.id !== s.id)] })
     on<Pulse>('pulse', p => this.beat(p))
-    on<boolean>('visible', v => { this.visible = v })
+    on<boolean>('visible', v => {
+      const restored = v && !this.visible
+      this.visible = v
+      if (restored && this.ready) void this.inspect()
+    })
     on<boolean>('maximized', v => { this.maximized = v })
     on<Section>('section', s => this.go(s))
 
     const h = await ask<Hello>('hello')
-    Object.assign(this, { version: h.version, preview: h.preview, settings: h.settings, autostart: h.autostart, games: h.games, sessions: h.sessions, bench: h.bench })
-    sound.on = h.settings.sound
-    this.settingsError = h.settingsError ?? null
+    Object.assign(this, { version: h.version, autostart: h.autostart, games: h.games, sessions: h.sessions, bench: h.bench })
+    this.canExtinguish = h.canExtinguish
+    this.preview = h.preview || !!this.settingsError
+    this.acceptSettings(h.settings)
+    this.settingsError ??= h.settingsError ?? null
     if (this.settingsError && this.section !== 'horizon' && this.section !== 'quasar') this.say(this.settingsError, true)
     this.quasar = h.quasar
     // После выгрузки окна нет сведений о снятых галочках. Рекомендации отмечаем лишь при новом поиске.
@@ -131,7 +157,10 @@ class App {
   private async run<T>(job: Job, work: () => Promise<T>) {
     if (this.job) return
     this.job = job
-    try { return await work() }
+    try {
+      if (this.measuring) await tick() // дать сцене остановиться до первой пробы
+      return await work()
+    }
     catch (e) { if ((e as Error).message !== 'остановлено') this.say((e as Error).message, true) }
     finally { this.job = null }
   }
@@ -141,16 +170,21 @@ class App {
   stop() { void ask('stop') }
 
   private beat(p: Pulse) {
+    const was = this.pulse?.screen ?? this.machine?.screen, screen = p.screen
     this.pulse = p
-    const push = (list: number[], v: number) => { list.push(v); if (list.length > PAST) list.shift() }
+    // Удалённый сеанс может закончиться, пока окно остаётся открытым.
+    if (screen && this.visible && this.ready && (!was || screen.remote !== was.remote || screen.hz !== was.hz ||
+        screen.width !== was.width || screen.height !== was.height)) void this.inspect()
+    const push = <T>(list: T[], v: T) => { list.push(v); if (list.length > PAST) list.shift() }
     push(this.past.cpu, p.cpu.load); push(this.past.ram, 1 - p.memory.available / p.memory.total)
-    if (p.gpu) { push(this.past.gpu, p.gpu.load); push(this.past.watts, p.gpu.watts) }
+    push(this.past.gpu, p.gpu?.load ?? null)
+    if (p.gpu) push(this.past.watts, p.gpu.watts)
   }
 
   // Аккреция
 
   startScan() {
-    if (this.job) return
+    if (!this.canScan) return
     this.cancelReview()
     this.opened = null
     this.section = 'accretion'
@@ -191,7 +225,7 @@ class App {
     const scan = this.scan
     if (!scan || this.job || this.reviewing || this.preview) return
     await this.run('ignore', async () => {
-      this.settings = await ask<Settings>('ignore', { id: f.id })
+      if (!await this.save(() => ask<Settings>('ignore', { id: f.id }))) return
       if (this.opened === f.id) this.opened = null
       this.picked.delete(f.id)
       this.scan = { ...scan, findings: scan.findings.filter(x => x.id !== f.id) }
@@ -202,7 +236,7 @@ class App {
   async forgive() {
     if (this.preview || !this.visible || this.section !== 'accretion' || this.reviewing || !this.settings.ignored.length) return
     await this.run('ignore', async () => {
-      this.settings = await ask<Settings>('forgive')
+      if (!await this.save(() => ask<Settings>('forgive'))) return
       this.say('Исключения сброшены. Эти находки снова проверю при следующем поиске.')
     })
   }
@@ -271,7 +305,8 @@ class App {
     if (r.drives) this.drives = r.drives
   }
   async restore(b: Batch) {
-    const r = await this.run('quarantine', () => ask<Vault & { returned: number; renamed: number; firstRename: string | null; failed: Skip[] }>('restore', { id: b.id }))
+    if (!b.revision || this.preview || !this.visible || this.section !== 'hawking') return
+    const r = await this.run('quarantine', () => ask<Vault & { returned: number; renamed: number; firstRename: string | null; failed: Skip[] }>('restore', { id: b.id, revision: b.revision }))
     if (!r) return
     this.vault(r)
     const renamed = r.firstRename ? ` Новый путь: ${trail(r.firstRename, 80)}${r.renamed > 1 ? ` и ещё ${r.renamed - 1}` : ''}.` : ''
@@ -279,8 +314,8 @@ class App {
     else { sound.back(); this.say(`«${b.title}» снова на месте.${renamed}`) }
   }
   async purge(b: Batch) {
-    if (b.pending || this.quarantineIncomplete) return false
-    const r = await this.run('quarantine', () => ask<Vault & { files: number; skippedCount: number; skipped: Skip[] }>('purge', { id: b.id }))
+    if (!b.revision || b.pending || this.quarantineIncomplete || this.preview || !this.visible || this.quasar.game || this.section !== 'hawking') return false
+    const r = await this.run('quarantine', () => ask<Vault & { files: number; skippedCount: number; skipped: Skip[] }>('purge', { id: b.id, revision: b.revision }))
     if (!r) return false
     this.vault(r)
     if (r.skippedCount) {
@@ -296,21 +331,47 @@ class App {
 
   private shine(q: Quasar) {
     const was = this.quasar.mood
+    if (q.game) this.cancelReview()
     this.quasar = q
+    if (was !== q.mood && (q.mood === 'on' || q.mood === 'off') && this.visible && this.ready) void this.inspect()
     if (was !== q.mood && q.mood === 'on') sound.ignite()
     if (was === 'on' && q.mood !== 'on') sound.quench()
   }
   ignite() { return this.attempt(async () => this.shine(await ask<Quasar>('ignite'))) }
   extinguish() { return this.attempt(async () => this.shine(await ask<Quasar>('extinguish'))) }
 
-  async change(part: Partial<Omit<Settings, 'quasar'>> & { quasar?: Partial<QuasarSettings> }) {
-    const s = await this.attempt(() => ask<Settings>('settings', part))
-    if (s) { this.settings = s; sound.on = s.sound }
+  // Ответ на предыдущую команду может прийти уже после перехода в режим просмотра.
+  private acceptSettings(s: Settings) {
+    if (this.settingsError) return false
+    this.settings = s
+    sound.on = s.sound
+    return true
+  }
+  // Движок принимает команды на разных потоках. Применяем их по очереди, каждый раз к подтверждённым настройкам.
+  private writes = Promise.resolve()
+  private save(edit: () => Promise<Settings | undefined>) {
+    this.saving++
+    const saved = this.writes.then(async () => {
+      if (this.preview) return false
+      const s = await this.attempt(edit)
+      return !!s && this.acceptSettings(s)
+    }).finally(() => { this.saving-- })
+    this.writes = saved.then(() => {})
+    return saved
+  }
+  change(part: Partial<Omit<Settings, 'quasar'>> & { quasar?: Partial<QuasarSettings> }) {
+    return this.save(() => ask<Settings>('settings', part))
   }
   flip(list: 'off' | 'auto', id: string) {
-    const now = this.settings.quasar[list]
-    sound.tap(list === 'off' ? now.includes(id) : !now.includes(id))
-    return this.change({ quasar: { [list]: now.includes(id) ? now.filter(x => x !== id) : [...now, id] } })
+    // Учитываем состояние переключателя, которое человек видел при нажатии.
+    const add = !this.settings.quasar[list].includes(id)
+    return this.save(async () => {
+      const now = this.settings.quasar[list]
+      if (now.includes(id) === add) return
+      if (list === 'off' && !add && (id === 'gpu-power' || id === 'gpu-clocks') && !this.gpuPower)
+        throw Error('Нет данных о лимитах видеокарты. Ступень осталась выключенной.')
+      return ask<Settings>('settings', { quasar: { [list]: add ? [...now, id] : now.filter(x => x !== id) } })
+    }).then(saved => { if (saved) sound.tap(list === 'off' ? !add : add) })
   }
   async setAutostart(onNow: boolean) {
     const r = await this.attempt(() => ask<boolean>('autostart', { on: onNow }))
@@ -323,16 +384,31 @@ class App {
     return this.run('tune', async () => {
       const r = await ask<{ result: TuneResult; settings: Settings }>('tune')
       this.tuned = r.result
-      this.settings = r.settings
+      this.acceptSettings(r.settings)
     })
   }
 
   // Железо
 
-  async inspect() { this.machine = await this.attempt(() => ask<Machine>('machine')) ?? this.machine }
+  private inspecting = false
+  private inspectAgain = false
+  async inspect() {
+    // Объединяем частые смены режима. Запоздалый отчёт не должен заменить итог починки.
+    if (this.inspecting) { this.inspectAgain = true; return }
+    this.inspecting = true
+    try {
+      do {
+        this.inspectAgain = false
+        const before = this.machine
+        const m = await this.attempt(() => ask<Machine>('machine'))
+        if (m && !this.inspectAgain && this.machine === before) this.machine = m
+      } while (this.inspectAgain && this.visible)
+    } finally { this.inspecting = false }
+  }
   async repair(c: Check, undo = false) {
     const m = await this.attempt(() => ask<Machine>(undo ? 'unrepair' : 'repair', { id: c.id }))
-    if (!m) return
+    // Копия могла сохраниться ещё до отказа устройства. Перечитываем доступные действия.
+    if (!m) { await this.inspect(); return }
     this.machine = m
     sound.tap(!undo)
     this.say(undo ? `${c.title}: вернул как было` : c.restart ? `${c.title}: сделано, подействует после перезагрузки` : `${c.title}: сделано`)
@@ -344,8 +420,15 @@ class App {
 
   // Чёрный ящик
 
-  session(id: string) { return this.attempt(() => ask<{ session: Session; verdict: Verdict } | null>('session', { id })) }
-  async forget(id: string) { this.sessions = await this.attempt(() => ask<Session[]>('forget', { id })) ?? this.sessions }
+  session(id: string) { return this.attempt(() => ask<{ session: Session; verdict: Verdict; revision: string } | null>('session', { id })) }
+  async forget(id: string, revision: string) {
+    if (!revision || this.preview || !this.visible || this.section !== 'blackbox') return false
+    const list = await this.attempt(() => ask<Session[]>('forget', { id, revision }))
+    if (!list) return false
+    this.sessions = list
+    this.say('Запись удалена.')
+    return true
+  }
 
   reveal(path: string) { if (!this.preview) void this.attempt(() => ask('reveal', { path })) }
   open(what: 'features' | 'log' | 'home') { void this.attempt(() => ask('open', { what })) }

@@ -11,12 +11,13 @@
   /** Каким цветом отмечена заметка. Остальные нейтральны. */
   const TONE: Record<string, string> = { calm: 'good', heat: 'warn', slowdown: 'warn', vram: 'warn', ram: 'warn', hitch: 'warn' }
   let chosen = $state<string | null>(null)
-  const id = $derived(app.sessions.some(s => s.id === chosen) ? chosen : app.sessions[0]?.id ?? null)
-  let retry = $state(0)
-  let flight = $state.raw<{ session: Session; verdict: Verdict } | null>()
+  const header = $derived(app.sessions.find(s => s.id === chosen) ?? app.sessions[0])
+  const id = $derived(header?.id)
+  let retry = $state(0), erasing = $state(false)
+  let flight = $state.raw<{ session: Session; verdict: Verdict; revision: string } | null>()
   $effect(() => {
     void retry
-    const key = id
+    const key = header?.id
     flight = undefined
     if (!key) return
     let gone = false
@@ -24,6 +25,12 @@
     return () => { gone = true }
   })
   const s = $derived(flight?.session), v = $derived(flight?.verdict)
+  async function erase() {
+    if (erasing || !flight?.revision || id !== flight.session.id) return
+    erasing = true
+    try { if (!await app.forget(flight.session.id, flight.revision)) retry++ }
+    finally { erasing = false }
+  }
   const profile = (x: Session) => x.mixed ? 'Смена режима' : x.quasar ? 'С квазаром' : 'Без квазара'
   const several = $derived(app.sessions.some(x => x.gameId !== app.sessions[0]?.gameId))
 
@@ -90,7 +97,7 @@
           </button></li>
         {/each}
       </ul>
-      {#if s}{#key s.id}<HoldButton text="Стереть запись" danger disabled={app.preview || id !== s.id || !app.visible || app.section !== 'blackbox'} done={() => app.forget(s.id)} />{/key}{/if}
+      {#if s}{#key s.id}<HoldButton text="Стереть запись" target={flight} danger disabled={erasing || !flight?.revision || app.preview || id !== s.id || !app.visible || app.section !== 'blackbox'} done={erase} />{/key}{/if}
     </div>
   {:else}
     <div class="none">

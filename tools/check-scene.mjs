@@ -36,6 +36,40 @@ async function check(scenario) {
   expect(await until(() => el('main') && app.ready), 'Окно не открылось')
   if (!el('main')) return result()
   if (scenario === 'fonts') return result()
+  if (scenario === 'measuring') {
+    let frames = 0
+    const off = director.onframe(() => { frames++ })
+    const requested = () => performance.getEntriesByType('resource').some(e => e.initiatorType === 'fetch' && /\.glb(\?|$)/.test(e.name))
+    expect(await until(() => frames > 1), 'Нет кадров до замера')
+    const { on } = await load('bridge')
+    let activeAtStart
+    const release = on('tune', () => { activeAtStart ??= director.stage?.animating })
+    await app.tune()
+    release()
+    expect(activeAtStart === false, '3D ещё работает к первой пробе карты')
+    expect(await until(() => director.stage?.animating), 'Калибровка не вернула сцену')
+    for (const job of ['tune', 'bench', 'xray']) {
+      app.job = job
+      await delay(120)
+      const start = frames
+      if (job === 'tune') app.go('iron')
+      await delay(800)
+      expect(start === frames, `${job}: интерфейс потратил ${frames - start} кадров на измеряемой видеокарте`)
+      expect(!requested(), `${job}: началась загрузка модели во время замера`)
+      expect(visible(el('.picker button:nth-child(2)')), `${job}: нельзя выбрать деталь на паузе`)
+      expect(/приостанов|на паузе/i.test(el('.model')?.innerText), `${job}: не объяснена пауза модели`)
+    }
+    app.visible = false
+    app.job = null
+    await delay(160)
+    expect(!director.stage?.animating, 'Скрытое окно возобновило работу после замера')
+    expect(!requested(), 'Скрытое окно начало загружать модель после замера')
+    app.visible = true
+    const paused = frames
+    expect(await until(() => frames > paused && requested()), 'Сцена и модель не вернулись после замера')
+    off()
+    return result()
+  }
   if (scenario === 'audio') {
     const { sound } = await load('sound')
     sound.on = true
@@ -143,10 +177,10 @@ const fail = {
     }`,
 }
 const cases = process.argv.slice(3)
-for (const scenario of cases.length ? cases : ['disabled', 'engine', 'hidden', 'lost', 'calm', 'model', 'audio', 'fonts', 'render']) {
+for (const scenario of cases.length ? cases : ['disabled', 'engine', 'hidden', 'lost', 'calm', 'model', 'audio', 'fonts', 'render', 'measuring']) {
   const go = `http://localhost:5199/?speed=40&with=scan&k=${Date.now()}`
   const media = scenario === 'calm' ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : []
-  const input = JSON.stringify([{ size: [1100, 700], media, go, before: fail[scenario], wait: 1050 }, { eval: `(${check})('${scenario}')` }, { media: [] }])
+  const input = JSON.stringify([{ size: [1100, 700], media, go, before: fail[scenario], wait: 1050 }, { eval: `(${check})('${scenario}')` }, { media: [], go: 'about:blank' }])
   const log = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 35000 }).trim()
   console.log(log)
   const line = log.split('\n').find(l => l.startsWith('{"scenario"'))

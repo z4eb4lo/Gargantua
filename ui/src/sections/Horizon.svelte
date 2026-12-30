@@ -38,6 +38,10 @@
     return list
   })
   const gpu = $derived(app.pulse?.gpu), cpu = $derived(app.pulse?.cpu), memory = $derived(app.pulse?.memory)
+  const readings = $derived(gpu && [
+    gpu.temperature > 0 && `${num(gpu.temperature)} °C`,
+    gpu.watts > 0 && `${num(gpu.watts)} Вт`,
+  ].filter(Boolean).join(', '))
 </script>
 
 <section>
@@ -56,16 +60,16 @@
     {#if gpu}
       <button class="gauge" onclick={() => app.go('iron')}>
         <span class="name">Видеокарта</span>
-        <span class="big">{num(gpu.load)}<small>%</small></span>
-        <span class="mono">{num(gpu.temperature)} °C, {num(gpu.watts)} Вт</span>
+        <span class="big">{#if gpu.load == null}<span title="Загрузка недоступна">—</span>{:else}{num(gpu.load)}<small>%</small>{/if}</span>
+        <span class="mono">{readings || 'нет данных'}</span>
         <span class="spark"><Spark values={app.past.gpu} max={100} /></span>
       </button>
     {/if}
     {#if cpu}
       <button class="gauge" onclick={() => app.go('iron')}>
         <span class="name">Процессор</span>
-        <span class="big">{num(cpu.load)}<small>%</small></span>
-        <span class="mono">{num(cpu.mhz / 1000, 2)} ГГц</span>
+        <span class="big">{#if cpu.load == null}<span title="Загрузка недоступна">—</span>{:else}{num(cpu.load)}<small>%</small>{/if}</span>
+        <span class="mono">{cpu.mhz > 0 ? `${num(cpu.mhz / 1000, 2)} ГГц` : 'нет частоты'}</span>
         <span class="spark"><Spark values={app.past.cpu} max={100} /></span>
       </button>
     {/if}

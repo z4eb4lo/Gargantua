@@ -17,8 +17,10 @@
   const q = $derived(app.quasar), genshin = $derived(app.games.find(g => g.id === 'genshin'))
   const done = $derived(q.report.filter(r => r.status === 'applied').length), broken = $derived(q.report.filter(r => r.status === 'failed').length)
   const word = $derived(
-    q.mood === 'igniting' ? { head: 'Разгорается.', text: 'Каждое прежнее значение сначала записываю на диск и только потом меняю.' }
+    app.job === 'tune' ? { head: 'Проверяю видеокарту.', text: '3D на паузе, чтобы не влиять на замер. Калибровку можно прервать во вкладке «Разгон».' }
+    : q.mood === 'igniting' ? { head: 'Разгорается.', text: 'Каждое прежнее значение сначала записываю на диск и только потом меняю.' }
     : q.mood === 'extinguishing' ? { head: 'Гаснет.', text: 'Возвращаю всё на свои места в обратном порядке.' }
+    : q.mood === 'on' && app.settingsError ? { head: 'Квазар горит.', text: app.settingsError }
     : q.mood === 'on' ? { head: q.game ? `Горит для ${q.game.name}.` : 'Квазар горит.', text: `${count(done, 'ступень работает', 'ступени работают', 'ступеней работают')}${broken ? `, ${broken} не вышло` : ''}${q.since ? ` с ${clock(q.since)}` : ''}. ${q.byHand ? 'Зажгли вручную, погаснет тоже вручную.' : 'Закроете игру, и всё вернётся как было.'}` }
     : broken ? { head: 'Проверьте настройки.', text: q.report.find(r => r.status === 'failed')?.detail ?? 'Не все настройки удалось вернуть. Подробности в журнале.' }
     : app.settingsError ? { head: 'Профиль недоступен.', text: app.settingsError }
@@ -29,7 +31,7 @@
 <section class="panel" in:fade={{ duration: 500, delay: 260 }}>
   <div class="top">
     {#key word.head}<h1 in:fade={{ duration: 400 }}>{word.head}</h1>{/key}
-    <p>{word.text}</p>
+    <p role={app.settingsError ? 'alert' : undefined}>{word.text}</p>
     {#if genshin}
       <div class="auto">
         <Switch disabled={app.preview} on={app.settings.quasar.auto.includes('genshin')} label="Зажигать квазар при запуске {genshin.name}" onflip={() => app.flip('auto', 'genshin')} />

@@ -35,17 +35,32 @@ export function parts(): Part[] {
   if (!m) return []
   const list: Omit<Part, 'grade'>[] = []
   const g = m.gpu, live = p?.gpu
-  if (g) list.push({
-    id: 'gpu', tab: 'Карта', label: g.name.replace(/^NVIDIA GeForce /, ''), brief: live ? `${num(live.watts)} Вт, ${live.temperature}°` : size(g.vram), full: g.name.replace(/^NVIDIA /, ''), note: `драйвер ${g.driver}, PCIe ${g.pcieGen}.0 ×${g.pcieWidth}`,
-    specs: live ? [
-      { name: 'Мощность', value: num(live.watts), unit: m.gpuPower?.currentWatts ? `из ${m.gpuPower.currentWatts} Вт` : 'Вт' }, { name: 'Нагрев', value: `${live.temperature}°` }, { name: 'Загрузка', value: num(live.load), unit: '%' },
-      { name: 'Ядро', value: num(live.coreMhz), unit: 'МГц' }, { name: 'Видеопамять', value: num(live.vramUsed / GIB, 1), unit: `из ${num(live.vramTotal / GIB)} ГБ` }, { name: 'Вентиляторы', value: num(live.fan), unit: '%' },
-    ] : [],
-  })
+  if (g) {
+    const note = [g.driver && `драйвер ${g.driver}`, g.pcieGen > 0 && g.pcieWidth > 0 && `PCIe ${g.pcieGen}.0 ×${g.pcieWidth}`]
+    const brief = live && [live.watts > 0 && `${num(live.watts)} Вт`, live.temperature > 0 && `${live.temperature}°`].filter(Boolean).join(', ')
+    const specs: Spec[] = []
+    if (live) {
+      if (live.watts > 0) specs.push({ name: 'Мощность', value: num(live.watts), unit: m.gpuPower?.currentWatts ? `из ${m.gpuPower.currentWatts} Вт` : 'Вт' })
+      if (live.temperature > 0) specs.push({ name: 'Нагрев', value: `${live.temperature}°` })
+      if (live.load != null) specs.push({ name: 'Загрузка', value: num(live.load), unit: '%' })
+      if (live.coreMhz > 0) specs.push({ name: 'Ядро', value: num(live.coreMhz), unit: 'МГц' })
+      if (live.vramTotal > 0) specs.push({ name: 'Видеопамять', value: num(live.vramUsed / GIB, 1), unit: `из ${num(live.vramTotal / GIB)} ГБ` })
+      if (live.fan != null) specs.push({ name: 'Вентиляторы', value: num(live.fan), unit: '%' })
+    }
+    list.push({
+      id: 'gpu', tab: 'Карта', label: g.name.replace(/^NVIDIA GeForce /, '') || 'Видеокарта',
+      brief: brief || (g.vram > 0 ? size(g.vram) : 'нет данных'), full: g.name.replace(/^NVIDIA /, '') || 'Видеокарта',
+      note: note.filter(Boolean).join(', '), specs,
+    })
+  }
   const cpu = /i\d-\w+|Ryzen \d \w+/.exec(m.cpuName)?.[0] ?? m.cpuName
+  const c = p?.cpu, specs: Spec[] = []
+  if (c && c.mhz > 0) specs.push({ name: 'Частота', value: num(c.mhz), unit: 'МГц' })
+  if (c?.load != null) specs.push({ name: 'Загрузка', value: num(c.load), unit: '%' })
+  if (c?.peak != null) specs.push({ name: 'Самый занятый поток', value: num(c.peak), unit: '%' })
+  const brief = c && [c.mhz > 0 && `${num(c.mhz / 1000, 1)} ГГц`, c.load != null && `${num(c.load)} %`].filter(Boolean).join(', ')
   list.push({
-    id: 'cpu', tab: 'Процессор', label: cpu, brief: p ? `${num(p.cpu.mhz / 1000, 1)} ГГц, ${num(p.cpu.load)} %` : `${m.cores} ядер`, full: `Core ${cpu}`, note: `${m.cores} ядер, ${m.threads} потоков, множитель заперт`,
-    specs: p ? [{ name: 'Частота', value: num(p.cpu.mhz), unit: 'МГц' }, { name: 'Загрузка', value: num(p.cpu.load), unit: '%' }, { name: 'Самый занятый поток', value: num(p.cpu.peak), unit: '%' }] : [],
+    id: 'cpu', tab: 'Процессор', label: cpu, brief: brief || `${m.cores} ядер`, full: `Core ${cpu}`, note: `${m.cores} ядер, ${m.threads} потоков, множитель заперт`, specs,
   })
   const total = m.firmware.memory.reduce((s, x) => s + x.bytes, 0) || p?.memory.total, speed = m.firmware.memory[0]?.actualMts, test = app.bench[0]?.memory
   const capacity = total ? `${num(total / GIB)} ГБ` : 'Память'

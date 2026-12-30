@@ -17,7 +17,7 @@
   let { flat }: { flat: boolean } = $props()
   const panel = $props.id()
   let model = $state<'loading' | 'ready' | 'failed'>('loading')
-  const unavailable = $derived(flat || model === 'failed')
+  const unavailable = $derived(flat || app.measuring || model === 'failed')
   const TABS = [{ id: 'checks', name: 'Осмотр' }, { id: 'bench', name: 'Замеры' }, { id: 'xray', name: 'Задержки' }] as const
   let tab = $state<(typeof TABS)[number]['id']>('checks')
 
@@ -38,8 +38,11 @@
     'disk-C': { x: 0.86, y: 0.72, dx: 30, dy: 34 }, 'disk-D': { x: 0.84, y: 0.86, dx: 36, dy: 26 }, 'disk-E': { x: 0.26, y: 0.24, dx: -30, dy: -44 }, screen: { x: 0.1, y: 0.7, dx: -32, dy: 36 },
   }
   const tags: Record<string, HTMLElement> = $state({}), lines: Record<string, SVGPathElement> = $state({}), widths: Record<string, number> = $state({})
-  onMount(() => {
+  $effect(() => {
+    if (unavailable || !app.visible || model !== 'loading') return
     void director.twin?.load().then(() => { model = 'ready' }, () => { model = 'failed' })
+  })
+  onMount(() => {
     // Текст стоит на месте, двигается только начало линии. После поворота или смены размеров ищем свободные места заново.
     let slots: Map<string, Callout> | null = null, timer = 0
     const off = director.onframe(hole => {
@@ -81,7 +84,7 @@
 
 <section in:fade={{ duration: 400, delay: 200 }}>
   {#if unavailable || model === 'loading'}
-    <p class="model mono" role="status">{unavailable ? '3D-модель недоступна. Выберите деталь внизу, чтобы посмотреть её параметры.' : 'Собираю модель компьютера…'}</p>
+    <p class="model mono" role="status">{app.measuring ? '3D на паузе для точности замера. Датчики работают.' : unavailable ? '3D-модель недоступна. Выберите деталь внизу, чтобы посмотреть её параметры.' : 'Собираю модель компьютера…'}</p>
   {/if}
   <svg class={['lines', { unused: unavailable }]} aria-hidden="true">{#each list as p (p.id)}<path bind:this={lines[p.id]} class={{ bad: p.grade === 'bad', aimed: app.aimed === p.id }} />{/each}</svg>
   {#each list as p (p.id)}
@@ -98,7 +101,7 @@
           <p class="mono">{part.note}</p>
           <dl>
             {#each part.specs as s (s.name)}<div><dd><Digits value={s.value} />{#if s.unit}<small>{s.unit}</small>{/if}</dd><dt>{s.name}</dt></div>{/each}
-            {#if part.id === 'cpu' && app.pulse}
+            {#if part.id === 'cpu' && app.pulse?.cpu.threads.length}
               <div class="threads" aria-hidden="true"><dd>{#each app.pulse.cpu.threads as t, i (i)}<i style:--v={t / 100}></i>{/each}</dd><dt>Потоки</dt></div>
             {/if}
           </dl>

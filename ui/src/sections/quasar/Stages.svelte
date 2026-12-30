@@ -10,11 +10,12 @@
   {#each app.quasar.stages as s, i (s.id)}
     {const r = $derived(report.get(s.id))}
     {const off = $derived(app.settings.quasar.off.includes(s.id))}
+    {const missing = $derived((s.id === 'gpu-power' || s.id === 'gpu-clocks') && !app.gpuPower)}
     <li class={['rise', { off, lit: app.burning && r?.status === 'applied', bad: r?.status === 'failed' }]} style:--i={i}>
-      <Switch disabled={app.preview || app.job === 'tune'} on={!off} label={s.title} onflip={() => app.flip('off', s.id)} />
+      <Switch disabled={app.preview || app.job === 'tune' || (off && missing)} on={!off} label={s.title} onflip={() => app.flip('off', s.id)} />
       <div>
         <h3>{s.title}{#if r}<span class="mono" in:fade={{ duration: 300 }}>{r.detail}</span>{/if}</h3>
-        <p>{s.about}</p>
+        <p>{missing ? 'Нет данных о лимитах видеокарты. Включение недоступно.' : s.about}</p>
       </div>
     </li>
   {/each}

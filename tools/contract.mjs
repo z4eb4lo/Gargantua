@@ -19,7 +19,7 @@ const ask = (cmd, args = '{}') => {
 }
 // Строки-перечисления сужаются до литералов, длинные списки до первых сотен элементов.
 const trim = x => Array.isArray(x) ? x.slice(0, 300).map(trim) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, trim(v)])) : x
-const lines = ["import type { Batch, Game, Hello, Latency, Machine, Measurement, Program, Pulse, Session, Verdict } from '../../src/lib/types'", 'type Flight = { session: Session; verdict: Verdict } | null']
+const lines = ["import type { Batch, Game, Hello, Latency, Machine, Measurement, Program, Pulse, Session, Verdict } from '../../src/lib/types'", 'type Flight = { session: Session; verdict: Verdict; revision: string } | null']
 let n = 0, all = {}
 for (const [cmd, type] of ASK) {
   const data = all[cmd] = ask(cmd)

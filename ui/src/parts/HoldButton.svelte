@@ -1,11 +1,13 @@
 <script lang="ts">
   // Кнопка для необратимого: заполняется, пока держат. Отпустил раньше, ничего не случилось.
   import { Hold } from '../lib/hold.svelte'
-  let { text, done, seconds = 1.2, disabled = false, danger = false, wide = false }: { text: string; done: () => void; seconds?: number; disabled?: boolean; danger?: boolean; wide?: boolean } = $props()
-  const hold = new Hold({ seconds: (() => seconds)(), able: () => !disabled, done: () => done() })
+  let { text, label, target, done, seconds = 1.2, disabled = false, danger = false, wide = false }: {
+    text: string; label?: string; target?: unknown; done: () => void; seconds?: number; disabled?: boolean; danger?: boolean; wide?: boolean
+  } = $props()
+  const hold = new Hold({ seconds: (() => seconds)(), able: () => !disabled, target: () => target, done: () => done() })
 </script>
 
-<button class={{ danger, wide }} {disabled} title="Держите" {@attach hold.on}><i style:scale="{hold.share} 1"></i><span>{hold.held ? 'Держите…' : text}</span></button>
+<button class={{ danger, wide }} {disabled} aria-label={label ?? text} title="Держите" {@attach hold.on}><i style:scale="{hold.share} 1"></i><span>{hold.held ? 'Держите…' : text}</span></button>
 
 <style>
   button { position: relative; overflow: hidden; display: inline-grid; place-items: center; min-height: 40px; padding: 0 20px; border-radius: 99px; font-size: 14px; white-space: nowrap; box-shadow: inset 0 0 0 1px rgb(244 239 230 / .24); touch-action: none; transition: box-shadow .25s, opacity .3s; --fill: var(--accent); }

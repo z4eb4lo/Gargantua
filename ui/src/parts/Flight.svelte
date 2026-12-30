@@ -11,8 +11,8 @@
   const all = $derived([
     { name: 'Карта', get: (i: number) => s.samples[i].gpuLoad, max: 100, show: (v: number) => `${num(v)} %` },
     { name: 'Пик ЦП', get: (i: number) => s.samples[i].cpuPeak, max: 100, show: (v: number) => `${num(v)} %` },
-    { name: 'Нагрев карты', get: (i: number) => (s.samples[i].gpuTemp - 35) / 50, max: 1, show: (v: number) => `${num(v * 50 + 35)} °C` },
-    { name: 'Видеопамять', get: (i: number) => s.samples[i].vram, max: s.vramTotal || 8192, show: (v: number) => `${num(v / 1024, 1)} ГБ` },
+    { name: 'Нагрев карты', get: (i: number) => s.samples[i].gpuTemp > 0 ? (s.samples[i].gpuTemp - 35) / 50 : null, max: 1, show: (v: number) => `${num(v * 50 + 35)} °C` },
+    { name: 'Видеопамять', get: (i: number) => s.samples[i].vram, max: s.vramTotal || s.samples.reduce((m, x) => Math.max(m, x.vram ?? 0), 1), show: (v: number) => `${num(v / 1024, 1)} ГБ` },
   ])
   // В низком окне кадры важнее датчиков.
   const strips = $derived(all.slice(0, clamp(Math.floor((height - AXIS - 130) / (STRIP + GAP)), 1, all.length)))
@@ -23,10 +23,11 @@
   const now = $derived(at === null ? null : s.samples[at])
   const details = $derived(now ? [
     `${span(now.t)}, ${num(now.fps)} FPS, худший кадр ${num(now.worst, 1)} мс`,
-    now.front ? '' : 'свёрнута', `Пик ЦП ${num(now.cpuPeak)} %`, now.cpuMhz > 0 ? `${num(now.cpuMhz)} МГц` : '',
-    now.gpuMhz > 0 ? `Видеокарта ${num(now.gpuLoad)} %, ${num(now.gpuMhz)} МГц` : '',
+    now.front ? '' : 'свёрнута', now.cpuPeak == null ? 'Пик ЦП недоступен' : `Пик ЦП ${num(now.cpuPeak)} %`, now.cpuMhz > 0 ? `${num(now.cpuMhz)} МГц` : '',
+    now.gpuLoad == null ? 'Загрузка видеокарты недоступна' : `Видеокарта ${num(now.gpuLoad)} %`,
+    now.gpuMhz > 0 ? `${num(now.gpuMhz)} МГц` : '',
     now.gpuTemp > 0 ? `${num(now.gpuTemp)} °C` : '', now.gpuWatts > 0 ? `${num(now.gpuWatts)} Вт` : '',
-    now.vram > 0 ? `Видеопамять ${num(now.vram / 1024, 1)} ГБ` : '',
+    now.vram != null ? `Видеопамять ${num(now.vram / 1024, 1)} ГБ` : '',
   ].filter(Boolean).join(', ') : `В среднем ${num(s.summary.fps)} FPS. Выберите секунду стрелками.`)
 
   $effect(() => {
@@ -56,14 +57,27 @@
     for (let i = 0; i < n; i++) if (!s.samples[i].front) { let e = i; while (e < n && !s.samples[e].front) e++; g.fillRect(x(i), 0, Math.max(1, x(e) - x(i)), height - AXIS); i = e }
 
     // На пиксель приходится много секунд: рисуем среднее линией, а провалы отдельно, чтобы они не потерялись.
-    const bins = Math.min(n, Math.round(w / 1.5)), mean = (get: (i: number) => number) => Array.from({ length: bins }, (_, b) => {
-      const a = Math.floor(b / bins * n), e = Math.max(a + 1, Math.floor((b + 1) / bins * n))
-      let sum = 0
-      for (let i = a; i < e; i++) sum += get(i)
-      return sum / (e - a)
-    })
+    type Read = (i: number) => number | null
+    const average = (get: Read, start: number, end: number) => {
+      let sum = 0, count = 0
+      for (let i = start; i < end; i++) {
+        const value = get(i)
+        if (value != null) { sum += value; count++ }
+      }
+      return count ? sum / count : null
+    }
+    const bins = Math.min(n, Math.round(w / 1.5)), mean = (get: Read) => Array.from({ length: bins }, (_, b) =>
+      average(get, Math.floor(b / bins * n), Math.floor((b + 1) / bins * n)))
     const bx = (b: number) => LEFT + b / Math.max(1, bins - 1) * w
-    const trace = (values: number[], fy: (v: number) => number) => { const p = new Path2D(); values.forEach((v, b) => b ? p.lineTo(bx(b), fy(v)) : p.moveTo(bx(b), fy(v))); return p }
+    const trace = (values: (number | null)[], fy: (v: number) => number) => {
+      const p = new Path2D()
+      values.forEach((v, b) => {
+        if (v == null) return
+        if (values[b - 1] == null) p.moveTo(bx(b), fy(v))
+        else p.lineTo(bx(b), fy(v))
+      })
+      return p
+    }
 
     const fps = mean(i => s.samples[i].fps), line = trace(fps, y), area = new Path2D(line)
     area.lineTo(LEFT + w, main); area.lineTo(LEFT, main)
@@ -78,8 +92,8 @@
       g.strokeStyle = 'rgb(244 239 230 / .075)'; g.lineWidth = 1; g.beginPath(); g.moveTo(LEFT, base + STRIP - 2); g.lineTo(LEFT + w, base + STRIP - 2); g.stroke()
       g.strokeStyle = 'rgb(244 239 230 / .72)'; g.lineWidth = 1.2; g.stroke(trace(mean(r.get), ry))
       g.textAlign = 'left'; g.fillStyle = 'rgb(244 239 230 / .72)'; g.fillText(r.name, 0, base + STRIP / 2)
-      const values = at === null ? s.samples.reduce((a, _, i) => a + r.get(i), 0) / n : r.get(at)
-      g.textAlign = 'right'; g.fillStyle = '#f4efe6'; g.fillText(r.show(values), width, base + STRIP / 2)
+      const value = at === null ? average(r.get, 0, n) : r.get(at)
+      g.textAlign = 'right'; g.fillStyle = '#f4efe6'; g.fillText(value == null ? '—' : r.show(value), width, base + STRIP / 2)
     })
     g.textAlign = 'left'; g.fillStyle = 'rgb(244 239 230 / .72)'; g.fillText('FPS', 0, 10)
 

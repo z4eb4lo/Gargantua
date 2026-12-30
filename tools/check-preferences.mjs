@@ -3,8 +3,15 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 
-function install(broken) {
+function install(broken, flat) {
   if (location.origin !== 'http://localhost:5199' || window.chrome?.webview) return
+  if (flat) {
+    const original = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+      if (type.startsWith('webgl')) throw Error('Проверка без 3D')
+      return original.call(this, type, ...args)
+    }
+  }
   const warn = console.warn
   console.warn = (...args) => {
     warn(...args)
@@ -16,19 +23,28 @@ function install(broken) {
     addEventListener(name, callback) { if (name === 'message') reply = callback },
     async postMessage({ id, cmd, args }) {
       sent.push({ cmd, args })
+      if (host.failure && (cmd === 'repair' || cmd === 'unrepair')) {
+        reply({ data: { reply: id, error: host.failure } })
+        return
+      }
       const { answer } = await import('/src/lib/rehearsal.ts')
       if (cmd === 'forgive') await new Promise(resolve => setTimeout(resolve, 420))
-      const data = await answer(cmd === 'forgive' ? 'hello' : cmd, args)
+      const data = await answer(cmd, args)
+      if (cmd === 'machine' && host.measure) await host.measure(data)
+      if (cmd === 'settings' && host.pending) await host.pending
+      if (host.delayed?.cmd === cmd) {
+        const delay = host.delayed
+        host.delayed = null
+        delay.ready()
+        await delay.pending
+      }
       if (cmd === 'hello') {
         data.preview = broken
+        data.canExtinguish = !broken
         data.settingsError = broken ? 'Ошибка settings.json. Проверьте файл и перезапустите программу.' : null
+        data.settings = await answer('settings', { ignored: broken ? [] : ['id1', 'id2'], reducedMotion: false })
       }
-      if (cmd === 'hello' || cmd === 'settings') {
-        const settings = cmd === 'hello' ? data.settings : data
-        settings.ignored = broken ? [] : ['id1', 'id2']
-        if (cmd === 'hello') settings.reducedMotion = false
-      }
-      reply({ data: { reply: id, data: cmd === 'forgive' ? { ...data.settings, ignored: [] } : data } })
+      reply({ data: { reply: id, data } })
     },
   }
   window.chrome.webview = host
@@ -69,6 +85,10 @@ async function check(broken) {
     await wait(900)
     expect(/settings\.json/.test(el('.panel .top').innerText) && !/без отладки/.test(el('.panel .top').innerText), 'Профиль путает сбой настроек с отладкой')
     expect(!el('button[role=switch]:enabled, .auto button:enabled, .hole button:enabled'), 'Можно применить профиль с нечитаемыми настройками')
+    app.quasar = { ...app.quasar, mood: 'on', byHand: true }
+    await wait(100)
+    expect(!el('.hole button:enabled'), 'Отладка разрешает гасить профиль при потере настроек')
+    app.quasar = { ...app.quasar, mood: 'off', byHand: false }
     app.go('accretion')
     await wait(900)
     expect(el('.foot .eat')?.disabled && !sent('devour').length, 'Сбой загрузки исключений позволяет начать очистку')
@@ -85,14 +105,116 @@ async function check(broken) {
   app.systemCalm = true
   await wait(200)
   expect(motion()?.disabled && motion()?.getAttribute('aria-pressed') === 'true', 'Системное ограничение не показано')
+  if (!await until(() => app.machine?.gpu && app.pulse?.gpu)) throw Error('Нет тестовых датчиков')
+  const { parts } = await import(performance.getEntriesByType('resource').find(e => e.name.includes('/src/lib/hardware.ts')).name)
+  const { emit } = await import(performance.getEntriesByType('resource').find(e => e.name.includes('/src/lib/bridge.ts')).name)
+  const { host } = window.testHost
+  const delayNext = cmd => {
+    let ready, release
+    const started = new Promise(resolve => { ready = resolve })
+    host.delayed = { cmd, ready, pending: new Promise(resolve => { release = resolve }) }
+    return { started, release }
+  }
+  const original = app.settings.quasar
+  await app.change({ quasar: { off: ['gpu-clocks'], auto: ['genshin'] } })
+  const slow = delayNext('settings')
+  const power = app.flip('off', 'power')
+  await slow.started
+  const screen = app.flip('off', 'screen')
+  await wait(60)
+  expect(!app.canToggleQuasar, 'Можно начать включение профиля до подтверждения его настроек')
+  slow.release()
+  await Promise.all([power, screen])
+  const marked = ['gpu-clocks', 'power', 'screen']
+  expect(marked.every(id => app.settings.quasar.off.includes(id)), 'При двух быстрых переключениях пропала отключённая ступень')
+  expect(marked.every(id => sent('settings').at(-1).args.quasar.off.includes(id)), 'Вторая команда забыла предыдущее отключение ступени')
+  expect(app.canToggleQuasar, 'Включение не разблокировалось после записи настроек')
+  await Promise.all([app.flip('auto', 'genshin'), app.flip('auto', 'steam-570')])
+  expect(!app.settings.quasar.auto.includes('genshin') && app.settings.quasar.auto.includes('steam-570'), 'Два переключателя игр перезаписали друг друга')
+  const value = delayNext('settings')
+  const lower = app.change({ quasar: { gpuWatts: 118 } })
+  await value.started
+  const latest = app.change({ quasar: { gpuWatts: 134 } })
+  await wait(60)
+  value.release()
+  await Promise.all([lower, latest])
+  expect(app.settings.quasar.gpuWatts === 134, 'Запоздалая команда вернула прежнее значение ползунка')
+  const normal = app.machine
+  const changing = delayNext('settings')
+  const first = app.change({ quasar: { record: false } })
+  await changing.started
+  const enable = app.flip('off', 'gpu-clocks')
+  app.machine = { ...normal, gpuPower: null }
+  changing.release()
+  await Promise.all([first, enable])
+  expect(app.settings.quasar.off.includes('gpu-clocks'), 'Отложенная команда включила разгон после потери карты')
+  expect(/видеокарт/i.test(el('.notice[role=alert]')?.innerText), 'Нет причины отмены включения разгона')
+  el('.notice[role=alert] button')?.click()
+  app.machine = normal
+  await app.change({ quasar: original })
+  const saved = app.pulse, machine = app.machine
+  const cpuGauge = () => [...document.querySelectorAll('.gauges .gauge')].find(x => x.innerText.includes('Процессор'))?.innerText
+  const cpu = () => parts().find(p => p.id === 'cpu')
+  emit('pulse', { ...saved, cpu: { load: null, peak: null, mhz: 4100, threads: [] } })
+  await Promise.resolve()
+  expect(!/%|NaN/.test(cpuGauge()) && /4,10\s*ГГц/.test(cpuGauge()) && cpuGauge()?.includes('—'), 'Недоступная загрузка процессора показана как простой или скрывает частоту')
+  expect(!/%|NaN/.test(cpu().brief) && cpu().specs.length === 1 && cpu().specs[0].name === 'Частота', 'На модели есть вымышленные показания загрузки ЦП')
+  expect(app.past.cpu.at(-1) == null, 'Пропуск в истории ЦП показан как простой')
+  emit('pulse', { ...saved, cpu: { load: 0, peak: 0, mhz: 0, threads: [0, 0] } })
+  await Promise.resolve()
+  expect(/0\s*%/.test(cpuGauge()) && !/ГГц|NaN/.test(cpuGauge()), 'Нет настоящего простоя ЦП или нарисована нулевая частота')
+  expect(!/ГГц|NaN/.test(cpu().brief) && cpu().specs.length === 2 && cpu().specs.every(s => s.value === '0' && s.unit === '%'), 'В карточке ЦП перепутаны недоступная частота и измеренный простой')
+  app.machine = { ...machine, gpu: { ...machine.gpu, pcieGen: 0, pcieWidth: 0, driver: '' } }
+  app.pulse = { ...saved, gpu: { ...saved.gpu, temperature: 0, watts: 0, coreMhz: 0, vramTotal: 0, load: 0, fan: 0 } }
+  await Promise.resolve()
+  const gpu = parts().find(p => p.id === 'gpu')
+  expect(!/0 Вт|0°/.test(gpu.brief) && !/×0|PCIe 0|драйвер ,/.test(gpu.note), 'На модели подставлены нули вместо отсутствующих показаний')
+  expect(!gpu.specs.some(x => ['Нагрев', 'Ядро', 'Мощность', 'Видеопамять'].includes(x.name) && /^(0|0°)$/.test(x.value)), 'В сведениях о карте потеря датчика выглядит как измеренный ноль')
+  expect(gpu.specs.some(x => x.name === 'Загрузка' && x.value === '0'), 'Потерян реальный простой карты')
+  expect(gpu.specs.some(x => x.name === 'Вентиляторы' && x.value === '0'), 'Потеряно настоящее нулевое задание вентилятора')
+  const gauge = () => [...document.querySelectorAll('.gauges .gauge')].find(x => x.innerText.includes('Видеокарта'))
+  expect(/нет данных/i.test(gauge()?.innerText), 'На главной не объяснено отсутствие показаний')
+  app.pulse = { ...saved, gpu: { ...saved.gpu, watts: 54, temperature: 0 } }
+  await Promise.resolve()
+  expect(/54\s*Вт/.test(gauge()?.innerText) && !/0\s*°/.test(gauge()?.innerText), 'При недоступной температуре потеряна мощность или видны нулевые градусы')
+  emit('pulse', { ...saved, gpu: { ...saved.gpu, watts: 51, load: null, fan: null, temperature: 48 } })
+  await Promise.resolve()
+  const failed = parts().find(p => p.id === 'gpu')
+  expect(!failed.specs.some(x => ['Загрузка', 'Вентиляторы'].includes(x.name)), 'Показаны фиктивные проценты при потере датчиков')
+  expect(/51\s*Вт/.test(gauge()?.innerText) && /48\s*°/.test(gauge()?.innerText) && !/%|NaN/.test(gauge()?.innerText), 'Потеря загрузки скрыла исправные показания или выглядит как простой')
+  expect(gauge()?.innerText.includes('—') && app.past.gpu.at(-1) == null, 'Пропуск в истории загрузки выглядит как измеренное значение')
+  app.pulse = saved
+  app.machine = machine
   app.go('accretion')
   await wait(900)
   const scan = app.scan
   app.scan = null
   await wait(300)
   expect(visible(reset()) && /2\s+исключения/i.test(el('main').innerText), 'Исключения нельзя вернуть перед поиском')
+  const inGame = { ...app.quasar, game: { id: 'test', name: 'Проверка' } }
+  const afterGame = { ...app.quasar, game: null }
+  emit('quasar', inGame)
+  await wait(300)
+  expect(!el('.hole button:enabled') && /закройте игру/i.test(document.body.innerText), 'При свёрнутой игре можно начать поиск или нет пояснения')
+  emit('quasar', afterGame)
+  await wait(280)
+  expect(el('.hole button:enabled')?.innerText.includes('Найти мусор'), 'Поиск недоступен после выхода из игры')
   app.scan = scan
   await wait(900)
+  const candidate = scan.findings.find(f => f.method === 'delete')
+  app.toggle(candidate, true)
+  app.review()
+  await wait(250)
+  expect(app.reviewing, 'Не удалось начать проверку перед запуском игры')
+  emit('quasar', inGame)
+  await wait(300)
+  expect(!app.reviewing && !app.canClean && el('.foot .eat')?.disabled && el('button.again')?.disabled, 'Игра не остановила подтверждение очистки и повторный поиск')
+  expect(/закройте игру/i.test(el('#actions')?.innerText), 'Нет причины блокировки под списком находок')
+  emit('quasar', afterGame)
+  await wait(300)
+  expect(app.canClean && app.needsReview && !app.reviewing && !el('button.again')?.disabled, 'После игры восстановилось старое согласие на удаление или поиск заблокирован')
+  app.cancelReview()
+  app.toggle(candidate, false)
   reset()?.scrollIntoView({ block: 'center' })
   await wait(150)
   expect(visible(reset()), 'Исключения нельзя вернуть после поиска')
@@ -111,23 +233,132 @@ async function check(broken) {
   expect(!sent('forgive').length, 'Сброс продолжился после перехода')
   app.go('accretion')
   await wait(850)
+  const stale = delayNext('settings')
+  const early = app.change({ sound: false })
+  await stale.started
   const button = reset()
   if (!button) return result()
   button.scrollIntoView({ block: 'center' })
   hold(button)
+  await wait(1350)
+  stale.release()
+  await early
   expect(await until(() => sent('forgive').length), 'Удержание не вернуло находки в поиск')
   expect(el('button.again')?.disabled && app.job === 'ignore', 'Поиск доступен до записи исключений')
   await until(() => !app.job)
   expect(!reset() && !app.settings.ignored.length && sent('forgive').length === 1, 'Сброс не применился или сработал дважды')
   expect(app.scan === scan && !app.picked.size && !sent('devour').length && !sent('scan').length, 'Сброс изменил уже просмотренный выбор или повторил скан')
   expect(/следующ|заново/i.test(el('.notice')?.innerText), 'Не объяснено, когда находки снова появятся')
+  const physical = { width: 2560, height: 1440, hz: 260, remote: false }
+  const remote = { width: 0, height: 0, hz: 0, remote: true }
+  let actual = remote, watts = 130, delay = 0, reading = 0, peak = 0
+  window.testHost.host.measure = async m => {
+    peak = Math.max(peak, ++reading)
+    m.screen = actual
+    m.bestHz = actual.hz
+    m.gpuPower = { ...m.gpuPower, currentWatts: watts }
+    if (delay) await wait(delay)
+    --reading
+  }
+  app.go('iron')
+  const pulse = () => emit('pulse', { ...app.pulse, screen: actual })
+  app.machine = { ...app.machine, screen: remote, bestHz: 0 }
+  pulse()
+  await wait(300)
+  actual = physical
+  pulse()
+  await wait(450)
+  expect(app.machine.screen.hz === 260 && !app.machine.screen.remote && /260\s*Гц/.test(el('main').textContent), 'Сохранился удалённый экран после возврата за монитор')
+  const inspections = sent('machine').length
+  for (let i = 0; i < 10; i++) pulse()
+  await wait(150)
+  expect(sent('machine').length === inspections, 'Каждый отсчёт без изменения режима заново опрашивает все устройства')
+  watts = 140
+  emit('quasar', { ...app.quasar, mood: 'on', byHand: true })
+  await wait(400)
+  expect(app.machine.gpuPower?.currentWatts === 140, 'Показан прежний лимит GPU после применения профиля')
+  delay = 250
+  actual = remote
+  pulse()
+  await wait(80)
+  actual = { ...physical, hz: 144 }
+  watts = 130
+  pulse()
+  emit('quasar', { ...app.quasar, mood: 'off', byHand: false })
+  await wait(850)
+  expect(peak === 1 && app.machine.screen.hz === 144 && app.machine.gpuPower?.currentWatts === 130, 'Опоздавший осмотр заменил новый режим или два осмотра идут одновременно')
+  emit('visible', false)
+  await wait(100)
+  const hidden = sent('machine').length
+  actual = remote
+  pulse()
+  await wait(100)
+  expect(sent('machine').length === hidden, 'Скрытое окно опрашивает железо')
+  emit('visible', true)
+  await wait(550)
+  expect(app.machine.screen.remote && !app.machine.screen.hz, 'При открытии остался недоступный монитор')
+  delay = 0
+  const game = { id: 'fake', name: 'Тестовая игра' }
+  watts = 140
+  emit('quasar', { ...app.quasar, game, mood: 'on', byHand: true })
+  expect(await until(() => app.machine.gpuPower?.currentWatts === 140, 1100), 'При свёрнутой игре не виден новый лимит GPU')
+  watts = 130
+  emit('quasar', { ...app.quasar, game, mood: 'off', byHand: false })
+  expect(await until(() => app.machine.gpuPower?.currentWatts === 130, 1100), 'При свёрнутой игре не виден возврат исходного лимита GPU')
+  emit('quasar', { ...app.quasar, game: null })
+  const card = () => app.machine.checks.find(c => c.id === 'gpu-idle')
+  const row = [...document.querySelectorAll('main li > button')].find(b => b.textContent.includes(card().title))
+  row?.click()
+  await wait(120)
+  expect(!!el('li.open .acts button:enabled') && !card().canUndo, 'Нет доступной починки перед проверкой сбоя')
+  host.failure = 'Драйвер не подтвердил новые параметры питания'
+  host.measure = m => { m.checks.find(c => c.id === 'gpu-idle').canUndo = true }
+  const before = sent('machine').length
+  await app.repair(card())
+  const undo = () => [...document.querySelectorAll('li.open .acts button:enabled')].find(b => /вернуть как было/i.test(b.innerText))
+  expect(await until(() => card().canUndo && undo(), 1100), 'После отказа драйвера недоступна сохранённая копия')
+  expect(sent('repair').length === 1 && sent('machine').length === before + 1, 'Нужен один осмотр после отказа без повтора починки')
+  expect(el('.notice[role=alert]')?.innerText.includes(host.failure), 'Пропала причина ошибки починки')
+  host.failure = 'Ошибка исходных данных в repairs.json'
+  host.measure = m => { Object.assign(m.checks.find(c => c.id === 'gpu-idle'), { fix: null, canUndo: false }) }
+  await app.repair(card(), true)
+  expect(await until(() => !card().fix && !card().canUndo && !el('li.open .acts button:enabled'), 1100), 'После ошибки чтения копии остались прежние кнопки')
+  expect(sent('unrepair').length === 1 && sent('machine').length === before + 2, 'После отказа отмены нужен один осмотр без повтора команды')
+  expect([...document.querySelectorAll('.notice[role=alert]')].some(n => n.innerText.includes(host.failure)), 'Пропала причина ошибки восстановления')
+  app.go('quasar')
+  emit('quasar', { ...app.quasar, mood: 'on', byHand: true })
+  await wait(850)
+  let release
+  host.pending = new Promise(resolve => { release = resolve })
+  const count = sent('settings').length
+  const pending = app.change({ sound: true })
+  await until(() => sent('settings').length > count)
+  const queued = app.flip('auto', 'steam-570')
+  expect(app.canToggleQuasar, 'Ожидание настроек не даёт погасить активный профиль')
+  const settingsError = 'Файл settings.json недоступен. Перезапустите программу.'
+  const settings = { ...app.settings, sound: false, quasar: { ...app.settings.quasar, auto: [], record: false, off: ['power', 'gpu-power', 'gpu-clocks', 'screen'] } }
+  emit('settingsLost', { settingsError, settings })
+  release()
+  await Promise.all([pending, queued])
+  expect(sent('settings').length === count + 1, 'После перехода в режим просмотра ушло отложенное изменение')
+  await wait(250)
+  expect(app.preview && app.settingsError === settingsError && !app.settings.sound && !app.settings.quasar.record && !app.settings.quasar.auto.length, 'Опоздавшая команда вернула настройки или не включился просмотр')
+  expect(!el('button[role=switch]:enabled, .auto button:enabled, button[aria-label="Звук"]:enabled'), 'Правки доступны после потери настроек')
+  expect(/settings\.json/.test(el('.panel .top').innerText), 'Потеря настроек не объяснена при активном профиле')
+  const rollback = el('.hole button[aria-label*="погасить"]')
+  expect(visible(rollback), 'Нельзя вернуть железо при утрате настроек')
+  hold(rollback)
+  expect(await until(() => app.quasar.mood === 'off') && sent('extinguish').length === 1, 'Удержание не погасило квазар после потери настроек')
+  await wait(200)
+  expect(!el('.hole button:enabled') && !sent('ignite').length, 'После гашения можно снова зажечь квазар с потерянными настройками')
   return result()
 }
 
 const port = process.argv[2] ?? '9333'
-for (const size of [[1100, 700], [1704, 1032], [2560, 1440]]) for (const broken of [true, false]) {
+const flat = process.argv.includes('--flat')
+for (const size of flat ? [[1100, 700]] : [[1100, 700], [1704, 1032], [2560, 1440]]) for (const broken of [true, false]) {
   const go = `http://localhost:5199/?with=scan,quarantine&k=${Date.now()}`
-  const input = JSON.stringify([{ size, go, before: `(${install})(${broken})`, wait: 1500 }, { eval: `(${check})(${broken})` }])
+  const input = JSON.stringify([{ size, go, before: `(${install})(${broken}, ${flat})`, wait: 1500 }, { eval: `(${check})(${broken})` }, { go: 'about:blank' }])
   const log = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 29000 }).trim()
   console.log(log)
   assert.doesNotMatch(log, /\[исключение\]|\[error\]|\[ошибка eval\]|derived_inert/)

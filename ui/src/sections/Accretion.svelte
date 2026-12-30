@@ -140,7 +140,7 @@
         {:else}
           <div class="group"><div class="cap"><h2>Чисто</h2></div><p>Ничего стоящего не нашлось.</p></div>
         {/each}
-        {#if !app.reviewing}<button class="link again" disabled={!!app.job} onclick={() => app.startScan()}>Искать заново</button>{/if}
+        {#if !app.reviewing}<button class="link again" disabled={!app.canScan} onclick={() => app.startScan()}>Искать заново</button>{/if}
         {#if !app.reviewing && app.job !== 'devour'}{@render exclusions()}{/if}
       </div>
 
@@ -156,7 +156,7 @@
               <span>{app.preview ? 'Режим просмотра' : app.reviewing ? 'Держите, чтобы удалить навсегда' : app.gain ? `Держите, чтобы поглотить ${gain.n} ${gain.unit}` : 'Отметьте, что поглотить'}</span>
             </button>
           {/if}
-          <p class="mono" id="actions">{app.quarantineIncomplete ? 'Очистка приостановлена: проверьте опись карантина' : parts || '\u00a0'}</p>
+          <p class="mono" id="actions">{app.quasar.game ? 'Перед поиском или очисткой закройте игру' : app.quarantineIncomplete ? 'Очистка приостановлена: проверьте опись карантина' : parts || '\u00a0'}</p>
         {/if}
       </div>
     </div>

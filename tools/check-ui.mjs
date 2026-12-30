@@ -24,7 +24,7 @@ async function check() {
   const screen = () => document.querySelector('main').innerText
   const old = () => /неделю|распад через|через 7 дней/i.test(screen())
   const batch = (id, flags) => ({
-    id, title: id, kind: 'test', at: new Date().toISOString(), expires: '2020-01-01',
+    id, revision: 'v1', title: id, kind: 'test', at: new Date().toISOString(), expires: '2020-01-01',
     bytes: 2 ** 30, files: 1, items: ['D:\\example\\' + id], count: 1, pending: false, partial: false, ...flags,
   })
   app.batches = [batch('Прервано', { pending: true }), batch('Остаток', { partial: true }), batch('Целиком')]

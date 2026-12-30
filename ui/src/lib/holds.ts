@@ -14,7 +14,7 @@ export const eat = new Hold({
 /** Зажечь или погасить квазар: диск белеет вслед за пальцем. */
 export const light = new Hold({
   seconds: 1.6,
-  able: () => app.section === 'quasar' && app.visible && !app.preview && ((!app.job && app.quasar.mood === 'off') || app.quasar.mood === 'on'),
+  able: () => app.section === 'quasar' && app.visible && app.canToggleQuasar,
   target: () => app.quasar.mood,
   move: share => director.charge(share),
   done: () => { void (app.quasar.mood === 'on' ? app.extinguish() : app.ignite()) },

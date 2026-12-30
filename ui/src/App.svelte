@@ -20,6 +20,7 @@
   let canvas: HTMLCanvasElement
   let drawn = $state(false), lettered = $state(false)
   let flat = $state(false), hidden = $state(document.hidden), startupError = $state('')
+  const paused = $derived(flat || app.measuring)
   const system = matchMedia('(prefers-reduced-motion: reduce)')
 
   const scene = $derived<Scene>({
@@ -58,8 +59,8 @@
     }
   })
 
-  // Окно спрятано: сцена не рисует ни одного кадра.
-  $effect(() => { if (drawn) director.playback(app.visible && !hidden, app.calm) })
+  // Не нагружаем измеряемое железо собственной сценой.
+  $effect(() => { if (drawn) director.playback(app.visible && !hidden && !paused, app.calm) })
   $effect(() => { if (!app.visible || hidden || app.preview || app.quarantineIncomplete) app.cancelReview() })
   $effect(() => { const s = scene; if (drawn) director.show(s, app.calm) })
   $effect(() => { document.documentElement.dataset.burning = String(app.burning); document.documentElement.dataset.calm = String(app.calm) })
@@ -123,7 +124,7 @@
 <svelte:window onpointermove={move} onkeydown={keys} onresize={() => director.reframe()} onfocus={() => { if (director.stage) director.stage.focused = true }} onblur={() => { if (director.stage) director.stage.focused = false }} />
 <svelte:document onvisibilitychange={() => { hidden = document.hidden }} />
 
-<canvas bind:this={canvas} aria-hidden="true" class={{ flat, grabbing: !!grab, point: app.section === 'accretion' ? !!app.hovered : app.section === 'iron' && !!app.aimed }} onpointerdown={down} onpointerup={up} onpointercancel={up} onwheel={e => { hand()?.zoom(e.deltaY > 0 ? 1.08 : 0.925); director.stage?.wake(1) }}></canvas>
+<canvas bind:this={canvas} aria-hidden="true" class={{ flat: paused, grabbing: !!grab, point: app.section === 'accretion' ? !!app.hovered : app.section === 'iron' && !!app.aimed }} onpointerdown={down} onpointerup={up} onpointercancel={up} onwheel={e => { hand()?.zoom(e.deltaY > 0 ? 1.08 : 0.925); director.stage?.wake(1) }}></canvas>
 
 {#if app.ready && drawn && lettered}
   <Header />
@@ -139,7 +140,7 @@
       </div>
     {/key}
   </main>
-  {#key flat}<Hole {flat} />{/key}
+  {#key paused}<Hole flat={paused} />{/key}
 {:else if startupError && !app.ready}
   <div class="startup">
     <h1>Гаргантюа</h1>

@@ -42,7 +42,7 @@ const start = (async () => {
   setInterval(pulse, 1000)
 })()
 
-const batch = (f: Finding, days = 0): Batch => ({ id: 'b' + f.id, kind: f.kind, title: f.title, at: new Date(Date.now() - days * 864e5).toISOString(), pending: false, partial: false, bytes: f.gain, files: f.files, items: f.targets.map(t => t.path), count: f.targetCount })
+const batch = (f: Finding, days = 0): Batch => ({ id: 'b' + f.id, revision: 'v' + f.id, kind: f.kind, title: f.title, at: new Date(Date.now() - days * 864e5).toISOString(), pending: false, partial: false, bytes: f.gain, files: f.files, items: f.targets.map(t => t.path), count: f.targetCount })
 
 let beat = 0
 function pulse() {
@@ -131,7 +131,7 @@ const verdict: Verdict = {
 }
 
 const commands: Record<string, (x: any) => unknown> = {
-  hello: () => ({ ...hello, preview: false, settings, settingsError: null, quasar, sessions: sessions.map(s => ({ ...s, samples: [] })), quarantine: batches, quarantineIncomplete: false, scan: seeded.includes('scan') ? scan : null, bench: hello.bench }),
+  hello: () => ({ ...hello, preview: false, canExtinguish: true, settings, settingsError: null, quasar, sessions: sessions.map(s => ({ ...s, samples: [] })), quarantine: batches, quarantineIncomplete: false, scan: seeded.includes('scan') ? scan : null, bench: hello.bench }),
   machine: () => load<Machine>('machine'),
   background: () => load<Program[]>('background'),
   games: () => load<Game[]>('games'),
@@ -152,8 +152,8 @@ const commands: Record<string, (x: any) => unknown> = {
   tune,
   xray: async () => { const l = await load<Latency>('xray'); await sleep(1500 / speed); emit('xray', l); return l },
   sessions: () => sessions,
-  session: x => { const s = sessions.find(s => s.id === x.id); return s ? { session: s, verdict } : null },
-  forget: x => sessions = sessions.filter(s => s.id !== x.id),
+  session: x => { const s = sessions.find(s => s.id === x.id); return s ? { session: s, verdict, revision: s.started } : null },
+  forget: x => sessions = sessions.filter(s => s.id !== x.id || s.started !== x.revision),
   open: () => null, reveal: () => null,
   window: x => { if (x.action === 'fullscreen') document.fullscreenElement ? void document.exitFullscreen() : void document.documentElement.requestFullscreen() },
 }

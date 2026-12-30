@@ -71,6 +71,53 @@ async function check() {
   log()[2]?.click()
   await delay(600)
   expect(el('.flight canvas') && !el('main [role=alert]') && log()[2]?.getAttribute('aria-pressed') === 'true', 'Не восстановился просмотр после ошибки')
+  const previous = app.session
+  const data = await app.session('s1')
+  const sample = { ...data.session.samples[0], cpuPeak: 70, gpuWatts: 51, gpuMhz: 2640 }
+  const session = { ...lit, id: 'sensors', samples: [
+    { ...sample, t: 0, gpuLoad: null, gpuTemp: 0, vram: null, cpuPeak: null },
+    { ...sample, t: 1, gpuLoad: 0, gpuTemp: 60, gpuMhz: 0, vram: 0, cpuPeak: 0 },
+    { ...sample, t: 2, gpuLoad: 80, gpuTemp: 70, vram: 2048 },
+  ] }
+  app.session = async () => ({ ...data, session })
+  app.sessions = [session]
+  await delay(600)
+  const slider = el('.flight [role=slider]'), ctx = el('.flight canvas').getContext('2d')
+  const labels = [], write = ctx.fillText
+  ctx.fillText = function(text, ...pos) { labels.push(text); write.call(this, text, ...pos) }
+  slider.focus()
+  await delay(100)
+  const detail = slider.getAttribute('aria-valuetext')
+  expect(!/Видеокарта 0\s*%|0\s*°C|0,0\s*ГБ|NaN/.test(detail) && /загрузк[аи] (?:карты |видеокарты )?(?:нет|недоступна)/i.test(detail), 'Запись без датчика выглядит как простой видеокарты')
+  expect(/2\s*640\s*МГц/.test(detail) && /51\s*Вт/.test(detail), 'Вместе с загрузкой пропали исправные датчики')
+  expect(!/Пик ЦП 0\s*%/.test(detail) && /ЦП недоступ/i.test(detail), 'Потеря измерения пика ЦП выглядит как простой')
+  expect(labels.includes('—') && !labels.some(text => /^(0 %|0 °C|0,0 ГБ)$/.test(text)), 'У пропусков на графике есть численное значение')
+  slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+  await delay(100)
+  expect(/Видеокарта 0\s*%/.test(slider.getAttribute('aria-valuetext')), 'Загрузка при нулевой частоте потеряна для клавиатуры')
+  expect(/Пик ЦП 0\s*%/.test(slider.getAttribute('aria-valuetext')), 'Настоящий нулевой пик ЦП не показан')
+  labels.length = 0
+  slider.blur()
+  await delay(100)
+  expect(labels.includes('40 %') && (!labels.includes('Нагрев карты') || labels.includes('65 °C')), 'Средние на графике включают недостоверные отсчёты')
+  expect(!labels.includes('Пик ЦП') || labels.includes('35 %'), 'Неверное среднее пиков ЦП')
+  ctx.fillText = write
+  const forget = app.forget, sent = []
+  app.forget = async (id, revision) => { sent.push({ id, revision }); return true }
+  const erase = () => el('.log button.danger')
+  const hold = () => erase()?.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+  const newer = { ...session, gameName: 'Новая проба' }
+  hold()
+  await delay(240)
+  app.session = async () => ({ ...data, session: newer, revision: 'new-version' })
+  app.sessions = [newer]
+  await delay(1400)
+  expect(!sent.length && page().includes('Новая проба'), 'Смена записи под старым именем не остановила удержание или не обновила график')
+  hold()
+  await delay(1650)
+  expect(sent.length === 1 && sent[0].id === newer.id && sent[0].revision === 'new-version', 'Удаление не связано с открытой версией файла')
+  app.forget = forget
+  app.session = previous
   app.sessions = []
   app.preview = true
   app.settings = { ...app.settings, quasar: { ...app.settings.quasar, record: false } }
@@ -81,9 +128,15 @@ async function check() {
 }
 
 const port = process.argv[2] ?? '9333'
-for (const size of [[1100, 700], [1704, 1032], [2560, 1440]]) {
+const flat = process.argv.includes('--flat')
+const before = flat ? `const get = HTMLCanvasElement.prototype.getContext
+  HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+    if (type.startsWith('webgl')) throw Error('Проверка без 3D')
+    return get.call(this, type, ...args)
+  }` : undefined
+for (const size of flat ? [[1704, 1032]] : [[1100, 700], [1704, 1032], [2560, 1440]]) {
   const go = `http://localhost:5199/?with=sessions&k=${Date.now()}#blackbox`
-  const input = JSON.stringify([{ size, go, wait: 1500 }, { eval: `(${check})()` }])
+  const input = JSON.stringify([{ size, go, before, wait: 1500 }, { eval: `(${check})()` }, { go: 'about:blank' }])
   const result = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 27000 }).trim()
   console.log(result)
   assert.doesNotMatch(result, /\[исключение\]|\[error\]|\[ошибка eval\]/)

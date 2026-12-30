@@ -20,7 +20,7 @@ export interface DevourStep { findingId: string; stage: string; path: string | n
 export interface Skip { path: string; reason: string }
 export interface Outcome { findingId: string; title: string; method: Method; bytes: number; files: number; skippedCount: number; skipped: Skip[]; quarantineId: string | null }
 export interface Meal { at: string; seconds: number; freed: number; held: number; eaten: number; outcomes: Outcome[]; drives: { letter: string; before: number; after: number; total: number }[] }
-export interface Batch { id: string; kind: string; title: string; at: string; pending: boolean; partial: boolean; bytes: number; files: number; items: string[]; count: number }
+export interface Batch { id: string; revision: string; kind: string; title: string; at: string; pending: boolean; partial: boolean; bytes: number; files: number; items: string[]; count: number }
 export interface Vault { quarantine: Batch[]; quarantineIncomplete: boolean }
 
 export interface StageInfo { id: string; title: string; about: string }
@@ -33,8 +33,9 @@ export interface Program { name: string; count: number; bytes: number; cpu: numb
 
 /** Загрузка везде в процентах, частоты в мегагерцах. */
 export interface Pulse {
-  cpu: { load: number; peak: number; mhz: number; threads: number[] }
-  gpu: { temperature: number; watts: number; coreMhz: number; memoryMhz: number; load: number; memoryLoad: number; vramUsed: number; vramTotal: number; pState: number; fan: number; brakes: string | number } | null
+  screen: Machine['screen']
+  cpu: { load: number | null; peak: number | null; mhz: number; threads: number[] }
+  gpu: { temperature: number; watts: number; coreMhz: number; memoryMhz: number; load: number | null; memoryLoad: number | null; vramUsed: number; vramTotal: number; pState: number | null; fan: number | null; brakes: string | number } | null
   memory: { total: number; available: number; standby: number }
   live: { fps: number; worst: number; seconds: number } | null
 }
@@ -66,8 +67,8 @@ export interface TuneResult { core: number; memory: number; computeGain: number;
 export interface FrameSummary { frames: number; fps: number; low1: number; low01: number; worst: number; stutters: number }
 /** Видеопамять и ОЗУ в записях полётов хранятся в мегабайтах. */
 export interface Sample {
-  t: number; fps: number; worst: number; gpuLoad: number; gpuWatts: number; gpuTemp: number; gpuMhz: number; vram: number; brakes: string | number
-  cpuLoad: number; cpuPeak: number; cpuMhz: number; freeRam: number; front: boolean; quasar: boolean | null
+  t: number; fps: number; worst: number; gpuLoad: number | null; gpuWatts: number; gpuTemp: number; gpuMhz: number; vram: number | null; brakes: string | number
+  cpuLoad: number | null; cpuPeak: number | null; cpuMhz: number; freeRam: number; front: boolean; quasar: boolean | null
 }
 export interface Session {
   id: string; gameId: string; gameName: string; started: string; seconds: number; quasar: boolean; gpuLimit: number; vramTotal: number; refreshHz: number; fpsCap: number
@@ -76,5 +77,5 @@ export interface Session {
 export interface Verdict { bottleneck: 'unknown' | 'gpu' | 'cpu' | 'cap' | 'mixed'; headline: string; detail: string; notes: { kind: string; text: string }[] }
 
 export interface Hello extends Vault {
-  version: string; preview: boolean; settings: Settings; settingsError: string | null; autostart: boolean; quasar: Quasar; scan: Scan | null; lastMeal: Meal | null; sessions: Session[]; games: Game[]; bench: Measurement[]; drives: Drive[]
+  version: string; preview: boolean; canExtinguish: boolean; settings: Settings; settingsError: string | null; autostart: boolean; quasar: Quasar; scan: Scan | null; lastMeal: Meal | null; sessions: Session[]; games: Game[]; bench: Measurement[]; drives: Drive[]
 }
