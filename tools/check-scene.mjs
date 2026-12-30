@@ -75,6 +75,15 @@ async function check(scenario) {
       return target
     }
     const { eat, light } = await load('holds')
+    const visibleColor = color => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = 'transparent'
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+      return ctx.getImageData(0, 0, 1, 1).data[3] > 0
+    }
     const press = async (button, hold, name) => {
       button.focus()
       const box = button.getBoundingClientRect()
@@ -93,8 +102,9 @@ async function check(scenario) {
       }
       const style = getComputedStyle(button)
       const focus = box.width / 2 + parseFloat(style.outlineOffset)
-      expect(button.matches(':focus-visible') && parseFloat(style.outlineWidth) > 0 && outer > 0 && focus > outer + 2,
-        `${name}: фокус ${focus.toFixed(1)} px, знаки до ${outer.toFixed(1)} px`)
+      expect(button.matches(':focus-visible') && parseFloat(style.outlineWidth) > 0 && visibleColor(style.outlineColor) &&
+        outer > 0 && focus > outer + 2,
+        `${name}: фокус ${style.outlineColor}, ${focus.toFixed(1)} px, знаки до ${outer.toFixed(1)} px`)
       const mood = app.quasar.mood
       const key = type => button.dispatchEvent(new KeyboardEvent(type, { key: ' ', bubbles: true, cancelable: true }))
       key('keydown')
@@ -106,7 +116,7 @@ async function check(scenario) {
         const radius = arc?.width / 2
         const paint = circle && getComputedStyle(circle)
         expect(hold.held && hold.share >= .72 && hold.share < .8 && circle?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
-          paint.stroke !== 'none' && parseFloat(paint.strokeWidth) > 0 && parseFloat(paint.strokeOpacity) > 0 &&
+          paint.stroke !== 'none' && visibleColor(paint.stroke) && parseFloat(paint.strokeWidth) > 0 && parseFloat(paint.strokeOpacity) > 0 &&
           Math.abs(parseFloat(paint.strokeDasharray) - hold.share) < .001,
           `${name}: нет видимого промежуточного прогресса`)
         expect(arc && distance(arc) < 1 && radius >= box.width / 2 && radius > outer + 2 && radius > focus + 3,
