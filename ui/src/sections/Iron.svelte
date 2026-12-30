@@ -15,6 +15,7 @@
   import Xray from './iron/Xray.svelte'
 
   let { flat }: { flat: boolean } = $props()
+  const panel = $props.id()
   let model = $state<'loading' | 'ready' | 'failed'>('loading')
   const unavailable = $derived(flat || model === 'failed')
   const TABS = [{ id: 'checks', name: 'Осмотр' }, { id: 'bench', name: 'Замеры' }, { id: 'xray', name: 'Задержки' }] as const
@@ -114,9 +115,9 @@
     <div class="top">
       {#key head}<h1 in:fade={{ duration: 400 }}>{head}</h1>{/key}
       <p>{app.machine ? `${count(app.machine.checks.length, 'проверка', 'проверки', 'проверок')}, ${num(by('good'))} без замечаний. ` : ''}Выберите деталь своего ПК.{unavailable ? '' : ' Вращайте её мышью, приближайте колёсиком.'}</p>
-      <Tabs tabs={TABS} bind:at={tab} label="Железо" />
+      <Tabs tabs={TABS} bind:at={tab} label="Железо" {panel} />
     </div>
-    <div class="scroll fade" role="tabpanel">
+    <div class="scroll fade" role="tabpanel" id={panel} aria-labelledby="{panel}-{tab}" tabindex="0">
       {#if tab === 'checks'}<Checks />{:else if tab === 'bench'}<Bench />{:else}<Xray />{/if}
     </div>
   </div>

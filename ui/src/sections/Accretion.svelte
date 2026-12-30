@@ -16,11 +16,12 @@
     { method: 'advice', name: 'Далёкие', note: 'Большие и давно забытые. Сам не трогаю, решать вам.' },
   ] as const
   const groups = $derived(GROUPS.map(g => {
-    const list = (app.scan?.findings ?? []).filter(f => f.method === g.method && (app.job !== 'devour' || app.courses.has(f.id)))
+    const list = (app.reviewing ? app.selection : app.scan?.findings ?? []).filter(f => f.method === g.method && (app.job !== 'devour' || app.courses.has(f.id)))
     return { ...g, list, all: list.reduce((s, f) => s + f.gain, 0), mine: list.reduce((s, f) => s + (app.picked.has(f.id) ? f.gain : 0), 0) }
   }).filter(g => g.list.length))
   const total = $derived(groups.reduce((s, g) => s + g.all, 0)), edible = $derived(groups.reduce((s, g) => s + (g.method === 'advice' ? 0 : g.all), 0))
   const gain = $derived(split(app.gain))
+  const removing = $derived(app.deletions.reduce((sum, f) => sum + f.files, 0))
   const parts = $derived.by(() => {
     const by = (m: string) => app.selection.filter(f => f.method === m).reduce((s, f) => s + f.gain, 0)
     return ([[by('delete'), 'удалить навсегда'], [by('quarantine'), 'в карантин'], [by('squeeze'), 'сэкономить сжатием']] as const)
@@ -37,6 +38,19 @@
   // Нить от строки списка к телу на орбите.
   let line: SVGPathElement, halo: SVGCircleElement, tag: HTMLElement
   let list: HTMLElement | undefined = $state()
+  let warning = $state<HTMLElement>(), check = $state<HTMLButtonElement>()
+  let reviewing = false, previousTop = 0
+  $effect(() => {
+    if (app.reviewing === reviewing) return
+    reviewing = app.reviewing
+    if (reviewing) {
+      if (list) { previousTop = list.scrollTop; list.scrollTop = 0 }
+      warning?.focus()
+    } else if (app.section === 'accretion' && !app.job) {
+      if (list) list.scrollTop = previousTop
+      check?.focus()
+    }
+  })
   const tagged = $derived(app.scan?.findings.find(f => f.id === app.hovered))
   onMount(() => director.onframe((_, spots) => {
     if (!line) return
@@ -91,6 +105,12 @@
           {const step = $derived(app.devourStep)}
           <div class="sum"><b class="thin"><Digits value={split(app.eaten).n} /></b><span>{split(app.eaten).unit}<br><small>обработано из {size(app.gain)}</small></span></div>
           <p class="path mono" aria-live="off">{step?.stage ?? 'Начинаю'}{#if step?.path}<br>{trail(step.path, 60)}{/if}</p>
+        {:else if app.reviewing}
+          <div class="review">
+            <button class="link" onclick={() => app.cancelReview()}>Изменить выбор</button>
+            <h1 tabindex="-1" bind:this={warning} aria-describedby="actions">Удалить навсегда?</h1>
+            <p>Безвозвратно: {files(removing)}. Проверьте действия для каждой группы.</p>
+          </div>
         {:else}
           <div class="sum"><b class="thin"><Digits value={gain.n} /></b><span>{gain.unit}<br><small>выбрано из {size(edible)}</small></span></div>
           <div class="bars" aria-hidden="true">
@@ -102,25 +122,29 @@
       <div class="scroll fade" bind:this={list} onscroll={() => { app.hovered = null }}>
         {#each groups as g (g.method)}
           <div class="group" id="g-{g.method}">
-            <div class="cap"><h2>{g.name}</h2><span>{size(g.all)}</span>{#if g.method !== 'advice' && !app.job}<button class="link" onclick={() => toggleGroup(g)}>{g.list.some(f => !app.picked.has(f.id)) ? 'выбрать всё' : 'снять всё'}</button>{/if}</div>
+            <div class="cap"><h2>{app.reviewing && g.method === 'quarantine' ? 'Перенести в карантин' : g.name}</h2><span>{size(g.all)}</span>{#if g.method !== 'advice' && !app.job && !app.reviewing}<button class="link" onclick={() => toggleGroup(g)}>{g.list.some(f => !app.picked.has(f.id)) ? 'выбрать всё' : 'снять всё'}</button>{/if}</div>
             <p>{g.note}</p>
             <ul>{#each g.list as f (f.id)}<Row {f} />{/each}</ul>
           </div>
         {:else}
           <div class="group"><div class="cap"><h2>Чисто</h2></div><p>Ничего стоящего не нашлось.</p></div>
         {/each}
-        <button class="link again" disabled={!!app.job} onclick={() => app.startScan()}>Искать заново</button>
+        {#if !app.reviewing}<button class="link again" disabled={!!app.job} onclick={() => app.startScan()}>Искать заново</button>{/if}
       </div>
 
       <div class="foot">
         {#if app.job === 'devour'}
           <button class="pill wide" onclick={() => app.stop()}>Остановиться на этом</button>
         {:else}
-          <button class="eat" disabled={!app.gain || !!app.job || app.preview || app.quarantineIncomplete} {@attach eat.on}>
-            <i style:scale="{eat.share} 1"></i>
-            <span>{app.preview ? 'Режим просмотра' : app.gain ? `Держите, чтобы поглотить ${gain.n} ${gain.unit}` : 'Отметьте, что поглотить'}</span>
-          </button>
-          <p class="mono">{app.quarantineIncomplete ? 'Очистка приостановлена: проверьте опись карантина' : parts || '\u00a0'}</p>
+          {#if app.needsReview && !app.preview}
+            <button class="eat" disabled={!app.canClean} bind:this={check} aria-describedby="actions" onclick={() => app.review()}>Проверить выбор</button>
+          {:else}
+            <button class={['eat', { danger: app.reviewing }]} disabled={!app.canClean} aria-describedby="actions" {@attach eat.on}>
+              <i style:scale="{eat.share} 1"></i>
+              <span>{app.preview ? 'Режим просмотра' : app.reviewing ? 'Держите, чтобы удалить навсегда' : app.gain ? `Держите, чтобы поглотить ${gain.n} ${gain.unit}` : 'Отметьте, что поглотить'}</span>
+            </button>
+          {/if}
+          <p class="mono" id="actions">{app.quarantineIncomplete ? 'Очистка приостановлена: проверьте опись карантина' : parts || '\u00a0'}</p>
         {/if}
       </div>
     </div>
@@ -188,6 +212,9 @@
   .scan button { pointer-events: auto; }
 
   .top { padding: 20px 0 12px; }
+  .review .link { min-height: 32px; font-size: 14px; }
+  .review h1 { margin: 8px 0; font-size: clamp(30px, 2.45vw, 46px); }
+  .review p { color: var(--soft); }
   .sum { display: flex; align-items: flex-end; gap: 14px; }
   .sum b { font-size: clamp(64px, 5.2vw, 96px); font-weight: 170; margin-left: -.07em; }
   .sum span { font-size: 21px; font-weight: 300; line-height: 1.25; padding-bottom: 4px; }
@@ -210,11 +237,13 @@
   .again { display: inline-block; margin: 26px 0 8px; font-size: 14px; }
 
   .foot { padding: 14px 0 26px; }
-  .foot p { color: var(--faint); font-size: 12px; text-align: center; margin-top: 11px; }
+  .foot p { color: var(--soft); font-size: 12px; text-align: center; margin-top: 11px; }
   .eat { position: relative; width: 100%; height: 60px; border-radius: 30px; overflow: hidden; display: grid; place-items: center; text-align: center; font-size: 16px; font-weight: 500; color: #140a02; background: var(--ember); transition: box-shadow .4s, opacity .3s, scale .3s; touch-action: none; }
   .eat i { position: absolute; inset: 0; background: #fff3df; transform-origin: left; }
   .eat span { position: relative; }
   .eat:hover:not(:disabled) { box-shadow: 0 0 46px rgb(255 154 60 / .45); }
+  .eat.danger { background: var(--danger); }
+  .eat.danger:hover:not(:disabled) { box-shadow: 0 0 46px rgb(255 107 98 / .42); }
   .eat:active:not(:disabled) { scale: .985; }
   .eat:disabled { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--line); font-weight: 400; }
   .wide { width: 100%; height: 60px; border-radius: 30px; font-size: 15px; }

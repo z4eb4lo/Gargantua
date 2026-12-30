@@ -1,3 +1,4 @@
+import { plainKey } from './keys'
 import { sound } from './sound'
 
 interface Options { seconds: number; able?: () => boolean; target?: () => unknown; move?: (share: number) => void; done: () => void }
@@ -51,7 +52,11 @@ export class Hold {
     const up = () => this.up()
     // Кнопка может исчезнуть прямо под пальцем: браузер сообщит об этом посреди перерисовки, когда менять состояние нельзя.
     const lost = () => queueMicrotask(up)
-    const key = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) this.down() } }
+    const key = (e: KeyboardEvent) => {
+      if (!plainKey(e) || e.key !== ' ' && e.key !== 'Enter') return
+      e.preventDefault()
+      if (!e.repeat) this.down()
+    }
     const unkey = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') this.up() }
     const pairs = [['pointerdown', down], ['pointerup', up], ['pointercancel', up], ['lostpointercapture', lost], ['keydown', key], ['keyup', unkey], ['blur', lost]] as [string, EventListener][]
     for (const [name, fn] of pairs) el.addEventListener(name, fn)

@@ -9,7 +9,7 @@ import type {
     Batch, Check, DevourStep, Drive, Finding, Game, Hello, Latency, Machine, Meal, Measurement, Program, Pulse, Quasar, QuasarSettings, Scan, ScanStep, Section, Session, Settings, Skip, TuneResult, TuneStep, Vault, Verdict,
 } from './types'
 
-export type Job = 'scan' | 'devour' | 'bench' | 'tune' | 'xray' | 'quarantine'
+export type Job = 'scan' | 'devour' | 'ignore' | 'bench' | 'tune' | 'xray' | 'quarantine'
 export type Course = 'waiting' | 'eating' | 'done' | 'kept'
 
 export const SECTIONS: { id: Section; name: string }[] = [
@@ -75,8 +75,13 @@ class App {
   part = $state<PartId | null>(null)
   aimed = $state<PartId | null>(null)
 
-  readonly gain = $derived((this.scan?.findings ?? []).reduce((sum, f) => sum + (this.picked.has(f.id) ? f.gain : 0), 0))
   readonly selection = $derived((this.scan?.findings ?? []).filter(f => this.picked.has(f.id)))
+  readonly gain = $derived(this.selection.reduce((sum, f) => sum + f.gain, 0))
+  readonly deletions = $derived(this.selection.filter(f => f.method === 'delete'))
+  readonly canClean = $derived(this.section === 'accretion' && this.visible && !this.job && !this.meal && this.gain > 0 && !this.preview && !this.quarantineIncomplete)
+  private reviewed = $state.raw<Finding[] | null>(null)
+  readonly reviewing = $derived(this.canClean && this.reviewed === this.selection)
+  readonly needsReview = $derived(this.deletions.length > 0 && !this.reviewing)
   readonly burning = $derived(this.quasar.mood === 'on' || this.quasar.mood === 'igniting')
 
   async init() {
@@ -98,6 +103,7 @@ class App {
     this.quasar = h.quasar
     // После выгрузки окна нет сведений о снятых галочках. Рекомендации отмечаем лишь при новом поиске.
     if (h.scan) this.adopt(h.scan, true)
+    this.meal = h.lastMeal ?? null
     this.vault(h)
     this.ready = true
     this.inspect()
@@ -105,6 +111,7 @@ class App {
 
   go(section: Section) {
     if (section === this.section) return
+    this.cancelReview()
     this.section = section
     this.hovered = null
     sound.fly()
@@ -141,6 +148,8 @@ class App {
 
   startScan() {
     if (this.job) return
+    this.cancelReview()
+    this.opened = null
     this.section = 'accretion'
     this.meal = null
     this.found = []
@@ -171,28 +180,44 @@ class App {
 
   toggle(f: Finding, to = !this.picked.has(f.id)) {
     if (f.method === 'advice' || this.job) return
+    this.cancelReview()
     if (to) this.picked.add(f.id); else this.picked.delete(f.id)
   }
 
   async ignore(f: Finding) {
-    if (!this.scan || this.job) return
-    const settings = await this.attempt(() => ask<Settings>('ignore', { id: f.id }))
-    if (!settings) return
-    this.settings = settings
-    this.picked.delete(f.id)
-    this.scan = { ...this.scan, findings: this.scan.findings.filter(x => x.id !== f.id) }
-    this.say(`Запомнил: «${f.title}» больше не предлагаю`)
+    const scan = this.scan
+    if (!scan || this.job || this.reviewing || this.preview) return
+    await this.run('ignore', async () => {
+      this.settings = await ask<Settings>('ignore', { id: f.id })
+      if (this.opened === f.id) this.opened = null
+      this.picked.delete(f.id)
+      this.scan = { ...scan, findings: scan.findings.filter(x => x.id !== f.id) }
+      this.say(`Запомнил: «${f.title}» больше не предлагаю`)
+    })
+  }
+
+  review() {
+    if (!this.canClean || !this.needsReview) return
+    this.hovered = this.opened = null
+    this.reviewed = this.selection
+  }
+  cancelReview() {
+    if (this.reviewed) this.opened = null
+    this.reviewed = null
   }
 
   devour() {
+    if (!this.scan || !this.canClean || this.needsReview || document.hidden) return
+    const scanAt = this.scan.at
     const ids = this.selection.map(f => f.id)
-    if (!ids.length || this.job || this.preview || this.quarantineIncomplete) return
+    const deleteIds = this.deletions.map(f => f.id)
+    this.cancelReview()
     this.courses.clear()
     for (const id of ids) this.courses.set(id, 'waiting')
     this.eaten = 0
     this.settled = 0
     void this.run('devour', async () => {
-      const r = await ask<Vault & { report: Meal; scan: Scan | null }>('devour', { ids })
+      const r = await ask<Vault & { report: Meal; scan: Scan | null }>('devour', { scanAt, ids, deleteIds })
       this.vault(r)
       if (r.report.eaten > 0 && this.visible && this.section === 'accretion' && director.stage?.animating) {
         await director.settled()
@@ -311,7 +336,7 @@ class App {
   session(id: string) { return this.attempt(() => ask<{ session: Session; verdict: Verdict } | null>('session', { id })) }
   async forget(id: string) { this.sessions = await this.attempt(() => ask<Session[]>('forget', { id })) ?? this.sessions }
 
-  reveal(path: string) { void this.attempt(() => ask('reveal', { path })) }
+  reveal(path: string) { if (!this.preview) void this.attempt(() => ask('reveal', { path })) }
   open(what: 'features' | 'log' | 'home') { void this.attempt(() => ask('open', { what })) }
   window(action: 'minimize' | 'maximize' | 'fullscreen' | 'close') { void ask('window', { action }) }
 }

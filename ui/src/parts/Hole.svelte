@@ -59,9 +59,14 @@
       {:else if mode === 'hold'}
         {#if app.quarantineIncomplete}<button onclick={() => app.go('hawking')}><b class="call">К карантину</b></button>
         {:else if app.preview}<div><b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit} выбрано</small></div>
+        {:else if app.needsReview}
+          <button disabled={!app.canClean} onclick={() => app.review()} aria-label="Проверить выбор" aria-describedby="actions">
+            <b class="verb">Проверить<br>выбор</b>
+          </button>
         {:else if app.gain}
-          <button {@attach eat.on} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)} aria-label="Держите, чтобы поглотить {gain.n} {gain.unit}">
-            <b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit}<span class="rest">держите</span></small>
+          <button {@attach eat.on} disabled={!app.canClean} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)} aria-describedby="actions" aria-label={app.reviewing ? 'Держите, чтобы удалить навсегда' : `Держите, чтобы поглотить ${gain.n} ${gain.unit}`}>
+            {#if app.reviewing}<b class="verb danger">Удалить</b><small class="mono">держите</small>
+            {:else}<b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit}<span class="rest">держите</span></small>{/if}
           </button>
         {:else}<div><small class="mono">отметьте,<br>что съесть</small></div>{/if}
       {:else if mode === 'eating'}
@@ -107,6 +112,8 @@
   .big { font-size: calc(var(--r) * .58); }
   .mid { font-size: calc(var(--r) * .42); }
   .call { font-size: clamp(19px, calc(var(--r) * .165), 40px); font-weight: 250; letter-spacing: -.02em; line-height: 1.15; }
+  .verb { font-size: clamp(12px, calc(var(--r) * .23), 26px); font-weight: 400; line-height: 1.22; }
+  .danger { color: var(--danger); }
   small { color: var(--soft); font-size: clamp(11.5px, calc(var(--r) * .066), 15px); line-height: 1.5; }
   .hint { color: var(--faint); }
   .rest { display: block; }

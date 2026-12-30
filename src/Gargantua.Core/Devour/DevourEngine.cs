@@ -8,7 +8,7 @@ public sealed record DevourProgress(string FindingId, string Stage, string? Path
 public sealed record DevourOutcome(string FindingId, string Title, Method Method, long Bytes, int Files, int SkippedCount, IReadOnlyList<Skip> Skipped, string? QuarantineId);
 
 /// Freed: сколько места прибавилось на дисках на самом деле, по данным системы, а не по сумме размеров.
-public sealed record DevourReport(DateTime At, double Seconds, long Freed, long Held, IReadOnlyList<DevourOutcome> Outcomes, IReadOnlyDictionary<char, (long Before, long After)> Drives);
+public sealed record DevourReport(DateTime At, double Seconds, long Freed, long Held, IReadOnlyList<DevourOutcome> Outcomes, IReadOnlyDictionary<char, (long Before, long After, long Total)> Drives);
 
 /// Исполняет выбранное: удаляет, уносит в карантин или сжимает, по одной находке за раз.
 public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)
@@ -16,7 +16,7 @@ public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)
     public DevourReport Run(IReadOnlyList<Finding> findings, Action<DevourProgress>? report = null, CancellationToken stop = default)
     {
         var clock = Stopwatch.StartNew();
-        var before = FreeSpace();
+        var before = ReadSpace();
         var keep = quarantine.Reserved();
         foreach (var path in findings.SelectMany(f => f.Targets).SelectMany(t => t.Keep)) keep.Add(path, 0);
         var outcomes = new List<DevourOutcome>();
@@ -67,9 +67,10 @@ public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)
             outcomes.Add(new(f.Id, f.Title, f.Method, tally.Bytes, tally.Files, tally.SkippedCount, tally.Skipped, held));
             report?.Invoke(new(f.Id, "Готово", null, tally.Bytes, tally.Files, true));
         }
-        var after = FreeSpace();
-        var drives = before.Where(b => after.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => (b.Value, after[b.Key]));
-        return new(DateTime.UtcNow, clock.Elapsed.TotalSeconds, drives.Values.Sum(d => d.Item2 - d.Value),
+        var after = ReadSpace();
+        var drives = before.Where(b => after.TryGetValue(b.Key, out var a) && a.Total == b.Value.Total)
+            .ToDictionary(b => b.Key, b => (Before: b.Value.Free, After: after[b.Key].Free, b.Value.Total));
+        return new(DateTime.UtcNow, clock.Elapsed.TotalSeconds, drives.Values.Sum(d => d.After - d.Before),
             outcomes.Where(o => o.QuarantineId is not null).Sum(o => o.Bytes), outcomes, drives);
     }
 
@@ -116,6 +117,21 @@ public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)
         output.Flush(flushToDisk: true);
     }
 
-    static Dictionary<char, long> FreeSpace() =>
-        DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true }).ToDictionary(d => d.Name[0], d => d.TotalFreeSpace);
+    /// Том может исчезнуть между проверкой готовности и чтением. Его отсутствие не отменяет сделанное на других.
+    public static Dictionary<char, (long Total, long Free)> ReadSpace()
+    {
+        var result = new Dictionary<char, (long, long)>();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (d is { DriveType: DriveType.Fixed, IsReady: true }) result[d.Name[0]] = (d.TotalSize, d.TotalFreeSpace);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Log.Write($"Свободное место на {d.Name}: {e.Message}");
+            }
+        }
+        return result;
+    }
 }

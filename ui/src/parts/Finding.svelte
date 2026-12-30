@@ -31,7 +31,7 @@
     {#if f.method === 'advice'}
       <svg class="ring" viewBox="0 0 24 24" aria-hidden="true"><circle class="track" cx="12" cy="12" r="9" stroke-dasharray="2 3.65" /></svg>
     {:else}
-      <button class="tick" role="checkbox" aria-checked={picked} aria-label="Выбрать: {f.title}" title="Уверенность {num(f.confidence * 100)} %" disabled={!!app.job} onclick={() => { app.toggle(f); sound.tap(app.picked.has(f.id)) }}>
+      <button class="tick" role="checkbox" aria-checked={picked} aria-label="Выбрать: {f.title}" title="Уверенность {num(f.confidence * 100)} %" disabled={!!app.job || app.reviewing} onclick={() => { app.toggle(f); sound.tap(app.picked.has(f.id)) }}>
         <svg class="ring" viewBox="0 0 24 24" aria-hidden="true">
           <circle class="track" cx="12" cy="12" r="9" />
           <circle class="sure" cx="12" cy="12" r="9" pathLength="1" stroke-dasharray="{f.confidence} 1" />
@@ -54,14 +54,14 @@
       {#if f.targets.length > 1 || f.targets[0]?.twin}
         <ul class="paths mono">
           {#each shown as t (t.path)}
-            <li><button onclick={() => app.reveal(t.path)} title={t.path}>{trail(t.path, 62)}</button><span>{size(t.bytes)}</span>{#if t.twin}<small>живая копия: {trail(t.twin, 52)}</small>{/if}</li>
+            <li><button disabled={app.preview} onclick={() => app.reveal(t.path)} title={t.path}>{trail(t.path, 62)}</button><span>{size(t.bytes)}</span>{#if t.twin}<small>живая копия: {trail(t.twin, 52)}</small>{/if}</li>
           {/each}
         </ul>
         {#if shown.length < f.targetCount}<button class="link small" onclick={() => { all = true }} disabled={all}>{all ? `и ещё ${num(f.targetCount - shown.length)}` : `Показать ещё ${num(f.targetCount - shown.length)}`}</button>{/if}
       {/if}
       <div class="acts">
-        <button class="act" onclick={() => app.reveal(f.targets[0]?.path ?? f.anchor)}><Icon name="folder" size={17} />Показать в папке</button>
-        {#if f.method !== 'advice'}<button class="act" disabled={!!app.job} onclick={() => app.ignore(f)}><Icon name="undo" size={17} />Это не мусор</button>{/if}
+        <button class="act" disabled={app.preview} onclick={() => app.reveal(f.targets[0]?.path ?? f.anchor)}><Icon name="folder" size={17} />Показать в папке</button>
+        {#if f.method !== 'advice' && !app.reviewing}<button class="act" disabled={!!app.job || app.preview} onclick={() => app.ignore(f)}><Icon name="undo" size={17} />Это не мусор</button>{/if}
         <span class="mono">{ago(f.touched)}, {num(f.files)} шт.</span>
       </div>
     </div>
@@ -101,12 +101,13 @@
   .paths { margin-top: 12px; font-size: 11.5px; }
   .paths li { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; padding: 3px 0; }
   .paths button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .paths button:hover { color: var(--paper); text-decoration: underline; text-underline-offset: 3px; }
+  .paths button:hover:not(:disabled) { color: var(--paper); text-decoration: underline; text-underline-offset: 3px; }
   .paths small { grid-column: 1 / -1; color: var(--faint); font-size: 11px; padding-left: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .small { font-size: 13px; margin-top: 6px; display: inline-block; }
   .acts { display: flex; align-items: center; gap: 22px; margin-top: 14px; }
   .act { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13.5px; color: var(--soft); }
-  .act:hover { color: var(--paper); }
+  .act:hover:not(:disabled) { color: var(--paper); }
+  .act:disabled { opacity: .58; }
   .act :global(svg) { color: var(--accent); }
   .acts .mono { margin-left: auto; font-size: 11.5px; color: var(--faint); }
 

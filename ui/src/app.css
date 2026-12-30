@@ -54,6 +54,9 @@ p { text-wrap: pretty; }
 
 .scroll { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; scrollbar-width: thin; scrollbar-color: rgb(244 239 230 / .20) transparent; overscroll-behavior: contain; }
 .fade { mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 42px), transparent); }
+.scroll.fade { scroll-padding-block: 20px 44px; }
+.scroll.fade:focus-within { mask-image: none; }
+.scroll:focus-visible { outline-offset: -2px; }
 
 .link { color: var(--soft); text-decoration: underline; text-decoration-color: rgb(244 239 230 / .28); text-underline-offset: 4px; text-decoration-thickness: 1px; transition: color .2s, text-decoration-color .2s; }
 .link:hover { color: var(--paper); text-decoration-color: var(--accent); }

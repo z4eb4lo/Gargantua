@@ -369,6 +369,15 @@ public class DevourEngineTests : OnDisk
     DevourEngine Engine => new(new Quarantine(At("state"), Scanned, At("vault")), Scanned);
 
     [Fact]
+    public void Report_keeps_drive_capacity_so_it_can_be_shown_after_a_disconnect()
+    {
+        var drive = new DriveInfo(Path.GetPathRoot(Root)!);
+        var report = Engine.Run([], null, Stop);
+        var sample = report.Drives[drive.Name[0]];
+        Assert.Equal(drive.TotalSize, sample.Total);
+    }
+
+    [Fact]
     public void Report_tells_what_really_happened_to_each_finding()
     {
         Put(@"junk\a.bin", new string('a', 50_000)); Put("maybe.zip", new string('b', 50_000));

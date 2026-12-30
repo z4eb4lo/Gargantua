@@ -129,6 +129,8 @@ public sealed class Agent : IDisposable
     public ScanResult RunScan(Action<ScanProgress> report) => Alone("скан дисков", stop =>
     {
         var ignored = Settings.Ignored;
+        Scan = null;
+        LastMeal = null;
         // Чтение оглавлений порождает гигабайты короткоживущих буферов: возвращаем память системе сразу, а не когда-нибудь.
         try { return Scan = new ScanEngine(Home.At("scratch", ""), f => ignored.Contains(f.Id)).Run(report, stop); }
         finally { Compact(); }
@@ -140,23 +142,31 @@ public sealed class Agent : IDisposable
         GC.Collect(2, GCCollectionMode.Aggressive, true, true);
     }
 
-    public DevourReport Devour(IReadOnlySet<string> ids, Action<DevourProgress> report) => Alone("поглощение", stop =>
+    public DevourReport Devour(CleanupRequest request, Action<DevourProgress> report) => Alone("поглощение", stop =>
     {
         var scan = Scan ?? throw new InvalidOperationException("Сначала нужен скан");
-        var chosen = scan.Findings.Where(f => ids.Contains(f.Id)).ToArray();
+        var chosen = request.Resolve(scan);
+        Log.Write($"Подтверждён выбор для скана {scan.At:O}: {string.Join(", ", chosen.Select(f => $"{f.Method}:{f.Id}"))}");
         var meal = new DevourEngine(new Quarantine(Home.Folder, scan.At), scan.At).Run(chosen, report, stop);
         // Съеденное из списка уходит, частично съеденное тоже: точный остаток покажет новый скан.
         var gone = meal.Outcomes.Where(o => o.Files > 0 || o.SkippedCount == 0).Select(o => o.FindingId).ToHashSet();
-        Scan = scan with { Findings = [.. scan.Findings.Where(f => !gone.Contains(f.Id))], Drives = [.. scan.Drives.Select(d => d with { Free = new DriveInfo($"{d.Letter}:").TotalFreeSpace })] };
+        Scan = scan with
+        {
+            Findings = [.. scan.Findings.Where(f => !gone.Contains(f.Id))],
+            Drives = [.. scan.Drives.Where(d => meal.Drives.ContainsKey(d.Letter)).Select(d => d with { Free = meal.Drives[d.Letter].After })],
+        };
         Log.Write($"Поглощение: освобождено {Say.Size(meal.Freed)}, в карантине {Say.Size(meal.Held)}, находок {meal.Outcomes.Count}, пропущено {meal.Outcomes.Sum(o => o.SkippedCount)} файлов");
         return LastMeal = meal;
     });
 
-    public void Ignore(string id)
+    public void Ignore(string id) => Alone("сохранение исключения", _ =>
     {
+        if (Scan is not { } scan || !scan.Findings.Any(f => f.Id == id))
+            throw new InvalidOperationException("Этой находки уже нет в списке");
         Change(s => s with { Ignored = [.. s.Ignored, id] });
-        if (Scan is { } scan) Scan = scan with { Findings = [.. scan.Findings.Where(f => f.Id != id)] };
-    }
+        Scan = scan with { Findings = [.. scan.Findings.Where(f => f.Id != id)] };
+        return true;
+    });
 
     /// Замер потребления, пока окно не заняло карту: на фоне собственной сцены покоя уже не увидеть.
     public void NoteRest()

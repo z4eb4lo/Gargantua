@@ -41,7 +41,8 @@ public sealed class Bridge : IDisposable
             ["scan"] = _ => { var r = agent.RunScan(p => Event("scan", new { p.Fraction, p.Stage, p.Files, Drives = p.Drives.ToDictionary(d => d.Key.ToString(), d => d.Value), Found = p.Found is { } f ? Show(f) : null })); return Show(r); },
             ["devour"] = x =>
             {
-                var r = agent.Devour(x.GetProperty("ids").EnumerateArray().Select(i => i.GetString()!).ToHashSet(), p => Event("devour", p));
+                var request = x.Deserialize<CleanupRequest>(Json) ?? throw new InvalidOperationException("Сначала выберите находки");
+                var r = agent.Devour(request, p => Event("devour", p));
                 return new { Report = Show(r), Scan = agent.Scan is { } s ? Show(s) : null, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete };
             },
             ["stop"] = _ => { agent.StopCurrent(); return null; },
@@ -130,11 +131,10 @@ public sealed class Bridge : IDisposable
     {
         Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), Preview = _preview, _agent.Settings, Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
         Sessions = _agent.Sessions.List(), Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Games = Games(), Bench = _agent.Measurements.List(),
-        Drives = Drives(),
+        Drives = Drives(), LastMeal = _agent.LastMeal is { } meal ? Show(meal) : null,
     };
 
-    static object Drives() => DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true })
-        .Select(d => new { Letter = d.Name[..1], Total = d.TotalSize, Free = d.TotalFreeSpace });
+    static object Drives() => DevourEngine.ReadSpace().Select(d => new { Letter = d.Key.ToString(), d.Value.Total, d.Value.Free });
 
     object Batches(out bool incomplete)
     {
@@ -197,7 +197,7 @@ public sealed class Bridge : IDisposable
     static object Show(DevourReport r) => new
     {
         r.At, r.Seconds, r.Freed, r.Held, r.Outcomes, Eaten = r.Outcomes.Sum(o => o.Bytes),
-        Drives = r.Drives.Select(d => new { Letter = d.Key.ToString(), d.Value.Before, d.Value.After, Total = new DriveInfo($"{d.Key}:").TotalSize }),
+        Drives = r.Drives.Select(d => new { Letter = d.Key.ToString(), d.Value.Before, d.Value.After, d.Value.Total }),
     };
 
     static object Show(Batch b) => new { b.Id, b.Kind, b.Title, b.At, b.Pending, b.Partial, b.Bytes, b.Files, Items = b.Items.Take(TargetsShown).Select(i => i.From), Count = b.Items.Count };

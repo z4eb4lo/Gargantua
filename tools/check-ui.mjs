@@ -77,10 +77,13 @@ async function check() {
   expect(!document.querySelector('.hole .arc') && !app.job, 'Удержание продолжается после добавления нового файла')
   eat.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }))
   app.toggle(app.scan.findings.find(f => f.method === 'delete'), false)
-  eat.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
+  // Переход к проверке необратимых действий заменяет кнопку. Удерживаем ту, что сейчас на экране.
+  await until(() => /Держите/.test(document.querySelector('.foot .eat')?.innerText))
+  const confirm = document.querySelector('.foot .eat')
+  confirm.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
   await delay(2400)
   expect(app.job === 'devour' || app.meal, 'Неизменившийся выбор не удаётся подтвердить')
-  eat.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }))
+  confirm.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }))
   await until(() => !app.job)
   expect(app.meal?.outcomes.length === 1 && app.meal.outcomes[0]?.findingId === held.id, 'Операция затронула другую находку')
   app.meal = { freed: 0, eaten: 2 ** 30, held: 2 ** 30, outcomes: [], drives: [], seconds: 2 }

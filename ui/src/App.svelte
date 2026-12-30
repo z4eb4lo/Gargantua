@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { fade, fly } from 'svelte/transition'
   import { director, type Scene } from './lib/director'
   import { typefaces } from './lib/fonts'
+  import { plainKey } from './lib/keys'
   import { app, SECTIONS } from './lib/state.svelte'
   import { sound } from './lib/sound'
   import type { Section } from './lib/types'
@@ -59,10 +60,11 @@
 
   // Окно спрятано: сцена не рисует ни одного кадра.
   $effect(() => { if (drawn) director.playback(app.visible && !hidden, app.calm) })
+  $effect(() => { if (!app.visible || hidden || app.preview || app.quarantineIncomplete) app.cancelReview() })
   $effect(() => { const s = scene; if (drawn) director.show(s, app.calm) })
   $effect(() => { document.documentElement.dataset.burning = String(app.burning); document.documentElement.dataset.calm = String(app.calm) })
   $effect(() => {
-    const list = app.job === 'scan' ? app.found : app.scan?.findings ?? []
+    const list = app.job === 'scan' ? app.found : app.reviewing ? app.selection : app.scan?.findings ?? []
     const picked = new Set(app.job === 'scan' ? app.found.filter(f => f.selected).map(f => f.id) : app.picked)
     if (drawn) director.sync(list, picked, untrack(() => app.section !== 'accretion'))
   })
@@ -97,10 +99,24 @@
     grab = null
     hand()?.release()
   }
+  async function jump(section: Section) {
+    app.go(section)
+    await tick()
+    document.querySelector<HTMLButtonElement>('nav [aria-current="page"]')?.focus()
+  }
   function keys(e: KeyboardEvent) {
+    if (e.repeat || !plainKey(e)) return
     if (e.key === 'F11') { e.preventDefault(); app.window('fullscreen') }
-    else if (e.key === 'Escape') { if (app.opened) app.opened = null; else if (app.part) app.part = null; else app.go('horizon') }
-    else if (e.key >= '1' && e.key <= '6' && !e.ctrlKey && !e.altKey && !(e.target instanceof HTMLInputElement)) app.go(SECTIONS[+e.key - 1].id)
+    else if (e.key === 'Escape') {
+      if (app.reviewing) app.cancelReview()
+      else if (app.section === 'accretion' && app.opened) app.opened = null
+      else if (app.section === 'iron' && app.part) app.part = null
+      else void jump('horizon')
+    }
+    else if (/^[1-6]$/.test(e.key)) {
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches('input, textarea, select'))) return
+      void jump(SECTIONS[+e.key - 1].id)
+    }
   }
 </script>
 

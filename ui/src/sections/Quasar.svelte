@@ -12,6 +12,7 @@
 
   const TABS = [{ id: 'stages', name: 'Ступени' }, { id: 'background', name: 'Фон' }, { id: 'games', name: 'Игры' }, { id: 'tuning', name: 'Разгон' }, { id: 'placebo', name: 'Плацебо' }] as const
   let tab = $state<(typeof TABS)[number]['id']>('stages')
+  const panel = $props.id()
 
   const q = $derived(app.quasar), genshin = $derived(app.games.find(g => g.id === 'genshin'))
   const done = $derived(q.report.filter(r => r.status === 'applied').length), broken = $derived(q.report.filter(r => r.status === 'failed').length)
@@ -33,9 +34,9 @@
         <span>Зажигать квазар при запуске {genshin.name}{#if app.settings.quasar.auto.includes('genshin') && !app.autostart && !app.preview}. <button class="link" onclick={() => app.setAutostart(true)}>Запускаться с Windows</button>, чтобы не пропустить игру{/if}</span>
       </div>
     {/if}
-    <Tabs tabs={TABS} bind:at={tab} label="Настройки квазара" />
+    <Tabs tabs={TABS} bind:at={tab} label="Настройки квазара" {panel} />
   </div>
-  <div class="scroll fade" role="tabpanel">
+  <div class="scroll fade" role="tabpanel" id={panel} aria-labelledby="{panel}-{tab}" tabindex="0">
     {#if tab === 'stages'}<Stages />
     {:else if tab === 'background'}<Background />
     {:else if tab === 'games'}<Games />

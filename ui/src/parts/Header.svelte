@@ -21,7 +21,7 @@
   <button class="brand" onclick={() => app.go('horizon')} aria-label="Гаргантюа, на главную"><Wordmark height={17} /></button>
   <nav aria-label="Разделы">
     {#each SECTIONS as s, i (s.id)}
-      <button bind:this={tabs[s.id]} class={{ here: app.section === s.id }} aria-current={app.section === s.id ? 'page' : undefined} onclick={() => app.go(s.id)} onpointerenter={() => sound.tick()} title="Клавиша {i + 1}">
+      <button bind:this={tabs[s.id]} class={{ here: app.section === s.id }} aria-current={app.section === s.id ? 'page' : undefined} aria-keyshortcuts={String(i + 1)} onclick={() => app.go(s.id)} onpointerenter={() => sound.tick()} title="Клавиша {i + 1}">
         {s.name}{#if s.id === 'hawking' && app.batches.length}<i class="mono">{app.batches.length}</i>{/if}
       </button>
     {/each}

@@ -1,16 +1,18 @@
 <script lang="ts" generics="T extends string">
   // Вкладки внутри раздела. Стрелки переключают, как и положено вкладкам.
+  import { plainKey } from '../lib/keys'
   import { sound } from '../lib/sound'
-  let { tabs, at = $bindable(), label }: { tabs: readonly { id: T; name: string; note?: string }[]; at: T; label: string } = $props()
+  let { tabs, at = $bindable(), label, panel }: { tabs: readonly { id: T; name: string; note?: string }[]; at: T; label: string; panel: string } = $props()
   const els: Record<string, HTMLElement> = $state({})
   const mark = $derived.by(() => { const t = els[at]; return t ? { x: t.offsetLeft, w: t.offsetWidth } : null })
 
   function pick(id: T) { if (id !== at) { at = id; sound.tick() } }
   function keys(e: KeyboardEvent) {
+    if (!plainKey(e)) return
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
-    if (!step) return
+    if (!step && e.key !== 'Home' && e.key !== 'End') return
     e.preventDefault()
-    const next = tabs[(tabs.findIndex(t => t.id === at) + step + tabs.length) % tabs.length]
+    const next = tabs[e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (tabs.findIndex(t => t.id === at) + step + tabs.length) % tabs.length]
     pick(next.id)
     els[next.id]?.focus()
   }
@@ -18,7 +20,7 @@
 
 <div class="tabs" role="tablist" tabindex="-1" aria-label={label} onkeydown={keys}>
   {#each tabs as t (t.id)}
-    <button bind:this={els[t.id]} role="tab" aria-selected={at === t.id} tabindex={at === t.id ? 0 : -1} onclick={() => pick(t.id)}>{t.name}{#if t.note}<small>{t.note}</small>{/if}</button>
+    <button bind:this={els[t.id]} role="tab" id="{panel}-{t.id}" aria-controls={panel} aria-selected={at === t.id} tabindex={at === t.id ? 0 : -1} onclick={() => pick(t.id)}>{t.name}{#if t.note}<small>{t.note}</small>{/if}</button>
   {/each}
   {#if mark}<i style:translate="{mark.x}px 0" style:width="{mark.w}px"></i>{/if}
 </div>

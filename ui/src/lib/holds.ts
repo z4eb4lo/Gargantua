@@ -5,7 +5,7 @@ import { app } from './state.svelte'
 /** Поглотить выбранное. Одно и то же удержание работает и на дыре, и на кнопке под списком. */
 export const eat = new Hold({
   seconds: 1.5,
-  able: () => app.section === 'accretion' && app.visible && app.gain > 0 && !app.job && !app.preview && !app.quarantineIncomplete,
+  able: () => app.canClean && !app.needsReview,
   target: () => app.selection,
   move: share => director.tempt(app.selection.map(f => f.id), share),
   done: () => app.devour(),

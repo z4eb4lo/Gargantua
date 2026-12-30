@@ -76,5 +76,5 @@ export interface Session {
 export interface Verdict { bottleneck: 'unknown' | 'gpu' | 'cpu' | 'cap' | 'mixed'; headline: string; detail: string; notes: { kind: string; text: string }[] }
 
 export interface Hello extends Vault {
-  version: string; preview: boolean; settings: Settings; autostart: boolean; quasar: Quasar; scan: Scan | null; sessions: Session[]; games: Game[]; bench: Measurement[]; drives: Drive[]
+  version: string; preview: boolean; settings: Settings; autostart: boolean; quasar: Quasar; scan: Scan | null; lastMeal: Meal | null; sessions: Session[]; games: Game[]; bench: Measurement[]; drives: Drive[]
 }
