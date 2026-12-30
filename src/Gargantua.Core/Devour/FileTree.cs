@@ -91,7 +91,7 @@ internal static partial class FileTree
     }
 
     /// Сравнение двойников охватывает только основной поток. Именованные данные считаем отдельной ценностью.
-    static unsafe void VerifyStreams(SafeFileHandle h, bool directory)
+    internal static unsafe void VerifyStreams(SafeFileHandle h, bool directory)
     {
         const int fileStreamInfo = 7, noStreams = 38;
         if (GetStreams(h, fileStreamInfo, out var info, sizeof(StreamInfo)) == 0)

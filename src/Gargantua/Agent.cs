@@ -149,7 +149,7 @@ public sealed class Agent : IDisposable
         Scan = null;
         LastMeal = null;
         // Чтение оглавлений порождает гигабайты короткоживущих буферов: возвращаем память системе сразу, а не когда-нибудь.
-        try { return Scan = new ScanEngine(Home.At("scratch", ""), f => ignored.Contains(f.Id)).Run(report, stop); }
+        try { return Scan = new ScanEngine(Path.Combine(Home.Folder, "scratch"), f => ignored.Contains(f.Id)).Run(report, stop); }
         finally { Compact(); }
     });
 

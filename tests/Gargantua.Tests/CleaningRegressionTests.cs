@@ -486,6 +486,83 @@ public class ReviewDisk : OnDisk
         Assert.Single(Q.List());
     }
 
+    // Подставляем прежнее имя прямо на потоке, который запросил образец.
+    sealed class Sample(Func<string> get) : IReadOnlyList<string>
+    {
+        public int Count => 1;
+        public string this[int index] => get();
+        public IEnumerator<string> GetEnumerator() { yield return get(); }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Forecast_preserves_an_existing_probe(bool readable)
+    {
+        var source = readable ? Put("data", new string('x', 240_000)) : At("missing");
+        string? existing = null;
+        var samples = new Sample(() =>
+        {
+            existing = Put($@"scratch\probe-{Environment.CurrentManagedThreadId}-0.bin", "keep");
+            return source;
+        });
+        var forecast = Squeezer.Predict(samples, At("scratch"));
+        Assert.Equal(existing, Assert.Single(Directory.GetFiles(At("scratch"))));
+        Assert.Equal("keep", File.ReadAllText(existing!));
+        if (readable) Assert.True(forecast < 0.5);
+        else Assert.Null(forecast);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Forecast_refuses_junctions(bool inScratch)
+    {
+        var source = Put(@"real\data", new string('x', 240_000));
+        Link("/J", At("alias"), At("real"));
+        var forecast = Squeezer.Predict([inScratch ? source : At(@"alias\data")],
+            inScratch ? At(@"alias\scratch") : At("scratch"));
+        Assert.False(Directory.Exists(At(@"real\scratch")));
+        Assert.Null(forecast);
+    }
+
+    [Fact]
+    public void Forecast_skips_named_streams()
+    {
+        var path = Put("frame.bgra", new string('x', 240_000));
+        File.WriteAllText(path + ":notes", "keep");
+        Assert.Null(Squeezer.Predict([path], At("scratch")));
+    }
+
+    [Fact]
+    public void Squeeze_preserves_named_streams_and_accepts_a_plain_neighbor()
+    {
+        var text = new string('x', 240_000);
+        var path = Put(@"pack\frame.bgra", text);
+        var plain = Put(@"pack\plain.bgra", text);
+        File.WriteAllText(path + ":notes", "keep");
+        File.SetLastWriteTimeUtc(path, Scanned.AddDays(-1));
+        var before = Squeezer.SizeOnDisk(path);
+        var target = Aim("pack");
+        DevourOutcome Run(string name)
+        {
+            var one = target with { Compressible = new HashSet<ulong> { target.Snapshot![name].Id } };
+            return Assert.Single(new DevourEngine(Q, Scanned).Run([Of(Method.Squeeze, one)], null, Stop).Outcomes);
+        }
+
+        var outcome = Run("frame.bgra");
+        Assert.Equal(0, outcome.Files);
+        Assert.Equal(0, outcome.Bytes);
+        Assert.Equal(new Skip(path, "есть дополнительные потоки данных NTFS"), Assert.Single(outcome.Skipped));
+        Assert.Equal(SqueezeOutcome.Skipped, Squeezer.Squeeze(path));
+        Assert.Equal(before, Squeezer.SizeOnDisk(path));
+        Assert.Equal(text, File.ReadAllText(path));
+        Assert.Equal("keep", File.ReadAllText(path + ":notes"));
+        Assert.Equal(1, Run("plain.bgra").Files);
+        Assert.True(Squeezer.SizeOnDisk(plain) < text.Length);
+    }
+
     [Fact]
     public void R35_squeeze_uses_only_the_unchanged_files_from_the_forecast()
     {

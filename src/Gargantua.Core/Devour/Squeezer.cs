@@ -45,6 +45,7 @@ public static unsafe partial class Squeezer
 
     internal static SqueezeOutcome Squeeze(SafeFileHandle file)
     {
+        FileTree.VerifyStreams(file, directory: false);
         var info = new CompressionInfo { Algorithm = 1 }; // LZX
         var hr = WofSetFileDataLocation(file, ProviderFile, &info, (uint)sizeof(CompressionInfo));
         if (hr == NotBeneficial) return SqueezeOutcome.NotWorth;
@@ -66,30 +67,35 @@ public static unsafe partial class Squeezer
     public static double? Predict(IReadOnlyList<string> samples, string scratch)
     {
         const int piece = 1 << 20;
-        Directory.CreateDirectory(scratch);
         long raw = 0, packed = 0;
         Parallel.For(0, samples.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
         {
-            var probe = Path.Combine(scratch, $"probe-{Environment.CurrentManagedThreadId}-{i}.bin");
             try
             {
+                var path = samples[i];
                 var buffer = GC.AllocateUninitializedArray<byte>(piece);
                 int read;
-                using (var source = File.OpenHandle(samples[i], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (FileTree.PinParents(path))
+                using (var source = FileTree.Open(path, readOnly: true))
                 {
-                    var length = RandomAccess.GetLength(source);
+                    var stamp = FileTree.Read(source, out var links);
+                    if (stamp.Link || links != 1 || stamp.Size < 0) return;
+                    FileTree.VerifyStreams(source, directory: false);
+                    var length = stamp.Size;
                     // Место куска своё у каждого образца: из большого файла берутся разные участки.
                     var at = length <= piece ? 0 : (long)((length - piece) * ((i * 0.618034) % 1.0)) & ~4095L;
                     read = RandomAccess.Read(source, buffer, at);
                 }
                 if (read < 32 << 10) return;
-                File.WriteAllBytes(probe, buffer.AsSpan(0, read));
-                var size = Squeeze(probe) == SqueezeOutcome.Squeezed ? SizeOnDisk(probe) : read;
+                var probe = Path.Combine(scratch, $"probe-{Guid.NewGuid():N}.bin");
+                using var parents = FileTree.PinParents(probe, create: true);
+                using var file = File.OpenHandle(probe, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read, FileOptions.DeleteOnClose);
+                RandomAccess.Write(file, buffer.AsSpan(0, read), 0);
+                var size = Squeeze(file) == SqueezeOutcome.Squeezed ? SizeOnDisk(probe) : read;
                 Interlocked.Add(ref raw, read);
                 Interlocked.Add(ref packed, Math.Min(size, read));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception) { }
-            finally { try { File.Delete(probe); } catch (IOException) { } }
         });
         return raw == 0 ? null : (double)packed / raw;
     }

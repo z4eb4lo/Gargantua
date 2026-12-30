@@ -444,6 +444,9 @@ public class SqueezerTests : OnDisk
         string[] files = [Put("a.txt", text), Put("b.txt", text), Put("c.txt", text)];
 
         var forecast = Squeezer.Predict(files, At("scratch"))!.Value;
+        Assert.Empty(Directory.GetFileSystemEntries(At("scratch")));
+        Assert.All(files, f => Assert.Equal(text, File.ReadAllText(f)));
+        Assert.True(forecast < 0.5);
         var real = files.Sum(f => { Squeezer.Squeeze(f); return Squeezer.SizeOnDisk(f); }) / (double)files.Sum(f => new FileInfo(f).Length);
 
         Assert.Equal(real, forecast, 0.03);
