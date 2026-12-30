@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { fade } from 'svelte/transition'
-  import { director } from '../lib/director'
+  import { arrange, callout, GAP, TAIL, type Lead, type Turn } from '../lib/callouts'
+  import { director, panelWidth } from '../lib/director'
   import { num, plural } from '../lib/format'
   import { parts } from '../lib/hardware'
   import { sound } from '../lib/sound'
@@ -21,29 +22,37 @@
   const HEADS = ['', 'Одна беда', 'Две беды', 'Три беды', 'Четыре беды']
   const head = $derived(!app.machine ? 'Осматриваю.' : by('bad') ? `${HEADS[by('bad')] ?? 'Много бед'}, остальное в строю.` : by('warn') ? 'Беды нет, но есть к чему присмотреться.' : 'Железо в порядке.')
 
-  // Откуда у детали растёт выноска (доли её рамки) и куда уходит подпись, в точках.
-  const LEADS: Record<PartId, { x: number; y: number; dx: number; dy: number }> = {
+  const LEADS: Record<PartId, Lead> = {
     gpu: { x: 0.2, y: 0.86, dx: -34, dy: 44 }, cpu: { x: 0.3, y: 0.16, dx: -44, dy: -34 }, ram: { x: 0.72, y: 0.1, dx: 24, dy: -34 }, board: { x: 0.2, y: 0.12, dx: -40, dy: -30 },
     'disk-C': { x: 0.72, y: 0.92, dx: 22, dy: 30 }, 'disk-D': { x: 0.75, y: 0.9, dx: 26, dy: 26 }, 'disk-E': { x: 0.2, y: 0.4, dx: -20, dy: -46 }, screen: { x: 0.2, y: 0.9, dx: -20, dy: 30 },
   }
-  const tags: Record<string, HTMLElement> = $state({}), lines: Record<string, SVGPathElement> = $state({})
+  const tags: Record<string, HTMLElement> = $state({}), lines: Record<string, SVGPathElement> = $state({}), widths: Record<string, number> = $state({})
   onMount(() => {
-    const off = director.onframe(() => {
-      const places = director.twin?.places ?? []
+    // Раскладку выбираем, когда все детали на местах, и держим, пока не изменится окно: иначе подписи прыгали бы от покачивания.
+    let turns: Map<string, Turn> | null = null, timer = 0
+    const off = director.onframe(hole => {
+      const places = director.twin?.places ?? [], ready = places.length ? Math.min(...places.map(p => p.alpha)) : 0
+      const area = { left: 14, right: innerWidth - panelWidth() - 8, top: 92, bottom: innerHeight - dock - 62 }
+      if (!turns && !app.part && ready > 0.95) {
+        const glow = { left: hole.x - hole.r * 3, right: hole.x + hole.r * 3, top: hole.y - hole.r * 1.35, bottom: hole.y + hole.r * 1.35 }
+        turns = arrange(places.filter(p => tags[p.id]).map(p => ({ id: p.id, box: p, lead: LEADS[p.id], width: widths[p.id] ?? 120 })), [glow], area)
+      }
       for (const id in tags) {
-        const tag = tags[id], line = lines[id], p = places.find(x => x.id === id)
+        const tag = tags[id], line = lines[id], p = places.find(x => x.id === id), turn = turns?.get(id)
         if (!tag || !line) continue
-        const show = p && !app.part ? p.alpha : 0
+        const show = p && turn !== undefined && !app.part ? p.alpha * ready : 0
         tag.style.opacity = line.style.opacity = show.toFixed(3)
         tag.style.pointerEvents = show > 0.5 ? 'auto' : 'none'
-        if (!p || !show) continue
-        const l = LEADS[id as PartId], x = p.left + (p.right - p.left) * l.x, y = p.top + (p.bottom - p.top) * l.y, ex = x + l.dx, ey = y + l.dy, out = l.dx < 0 ? -1 : 1
-        line.setAttribute('d', `M${x.toFixed(1)} ${y.toFixed(1)}L${ex.toFixed(1)} ${ey.toFixed(1)}h${out * 16}`)
-        tag.style.translate = `${(ex + out * 24).toFixed(1)}px ${ey.toFixed(1)}px`
-        tag.dataset.left = String(out < 0)
+        if (!p || turn === undefined || !show) continue
+        const c = callout(p, LEADS[p.id], widths[id] ?? 0, turn, area)
+        line.setAttribute('d', `M${c.x.toFixed(1)} ${c.y.toFixed(1)}L${c.ex.toFixed(1)} ${c.ey.toFixed(1)}h${c.out * TAIL}`)
+        tag.style.translate = `${(c.ex + c.out * (TAIL + GAP)).toFixed(1)}px ${c.ey.toFixed(1)}px`
+        tag.dataset.left = String(c.out < 0)
       }
     })
-    return () => { off(); app.part = app.aimed = null }
+    const resized = () => { clearTimeout(timer); timer = window.setTimeout(() => { turns = null }, 700) }
+    addEventListener('resize', resized)
+    return () => { off(); clearTimeout(timer); removeEventListener('resize', resized); app.part = app.aimed = null }
   })
   let dock = $state(60)
   $effect(() => director.clear(dock))
@@ -58,7 +67,7 @@
   <svg class="lines" aria-hidden="true">{#each list as p (p.id)}<path bind:this={lines[p.id]} class={{ bad: p.grade === 'bad', aimed: app.aimed === p.id }} />{/each}</svg>
   {#each list as p (p.id)}
     <button class={['tag', p.grade, { aimed: app.aimed === p.id }]} bind:this={tags[p.id]} tabindex="-1" onclick={() => choose(p.id)} onpointerenter={() => { app.aimed = p.id }} onpointerleave={() => { app.aimed = null }}>
-      <span><b>{p.label}</b><small class="mono">{p.brief}</small></span>
+      <span bind:offsetWidth={widths[p.id]}><b>{p.label}</b><small class="mono">{p.brief}</small></span>
     </button>
   {/each}
 

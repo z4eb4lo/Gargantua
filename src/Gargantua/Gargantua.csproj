@@ -18,7 +18,6 @@
     <!-- Один exe рядом с WebView2Loader.dll. Распаковывать библиотеку во временную папку нельзя: туда может писать кто угодно. -->
     <PublishSingleFile>true</PublishSingleFile>
     <PublishReadyToRun>true</PublishReadyToRun>
-    <DebugType>embedded</DebugType>
     <NoWarn>$(NoWarn);WFO0003;WFO5001</NoWarn>
   </PropertyGroup>
   <ItemGroup>

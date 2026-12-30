@@ -114,8 +114,8 @@ export class Twin implements Layer {
     fill.position.copy(FILL).multiplyScalar(r * 3)
     key.position.copy(KEY).multiplyScalar(r * 3)
     key.castShadow = true
-    key.shadow.mapSize.set(4096, 4096)
-    key.shadow.radius = 3
+    key.shadow.mapSize.set(2048, 2048)
+    key.shadow.radius = 1.8
     key.shadow.bias = -0.0004
     key.shadow.normalBias = 0.012
     Object.assign(key.shadow.camera, { left: -r * 1.2, right: r * 1.2, top: r * 1.2, bottom: -r * 1.2, near: r, far: r * 5 })

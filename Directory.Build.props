@@ -1,4 +1,4 @@
-﻿<Project>
+<Project>
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <LangVersion>latest</LangVersion>
@@ -9,6 +9,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NeutralLanguage>ru</NeutralLanguage>
     <SatelliteResourceLanguages>ru</SatelliteResourceLanguages>
+    <!-- Номера строк для журнала ошибок лежат в самих сборках, отдельных файлов рядом нет. -->
+    <DebugType>embedded</DebugType>
     <Version>1.0.0</Version>
     <Product>Гаргантюа</Product>
     <Company>Гаргантюа</Company>

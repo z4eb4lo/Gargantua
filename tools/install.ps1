@@ -61,7 +61,8 @@ $ErrorActionPreference = 'Stop'
 
 Stop-Gargantua
 New-Item -ItemType Directory -Force $target | Out-Null
-Copy-Item (Join-Path $out '*') $target -Recurse -Force
+# Программа это ровно два файла. Рядом с ними publish кладёт документацию и второй экземпляр загрузчика.
+'Gargantua.exe', 'WebView2Loader.dll' | ForEach-Object { Copy-Item (Join-Path $out $_) $target -Force }
 Remove-Item -LiteralPath $out -Recurse
 
 $shell = New-Object -ComObject WScript.Shell
