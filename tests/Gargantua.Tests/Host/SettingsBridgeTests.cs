@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Gargantua.Core;
 using Gargantua.Core.Audit;
@@ -169,6 +170,44 @@ public class SettingsBridgeTests : OnDisk
             Assert.Equal(2, result.GetProperty("data").GetProperty(command == "purge" ? "files" : "returned").GetInt32());
             Assert.Empty(q.List());
             if (command == "restore") Assert.Equal("second", File.ReadAllText(At(stale ? "different" : "two")));
+        });
+    }
+
+    [Fact]
+    public async Task Hello_uses_the_same_recordings_for_the_archive_and_game_time()
+    {
+        await Isolated(async agent =>
+        {
+            const string id = "20261230-113012-genshin";
+            var saved = agent.Sessions.Save(new()
+            {
+                Id = id, GameId = "genshin", GameName = "Тестовая игра", Started = DateTime.UtcNow, Seconds = 1,
+                Summary = new(200, 200, 200, 200, 5, 0), Samples = [new() { T = 1, Fps = 200, Front = true }],
+            });
+            Assert.Equal(1, saved.ActiveSeconds);
+            using var file = File.OpenHandle(At($@"state\test-sessions\{id}.json.gz"), FileMode.Open, FileAccess.Read, FileShare.None);
+            // Снимаем блокировку до того, как хранилище пропустит недоступную запись.
+            void Unlock(object? sender, FirstChanceExceptionEventArgs e)
+            {
+                if (e.Exception is IOException { HResult: unchecked((int)0x80070020) } io
+                    && io.TargetSite?.DeclaringType == typeof(FileTree))
+                    file.Dispose();
+            }
+
+            JsonElement first;
+            AppDomain.CurrentDomain.FirstChanceException += Unlock;
+            try { first = (await Ask(agent, "hello")).GetProperty("data"); }
+            finally { AppDomain.CurrentDomain.FirstChanceException -= Unlock; }
+            Assert.True(file.IsClosed);
+
+            static long Seconds(JsonElement games) => games.EnumerateArray()
+                .Single(g => g.GetProperty("id").GetString() == "genshin").GetProperty("seconds").GetInt64();
+            Assert.Empty(first.GetProperty("sessions").EnumerateArray());
+            Assert.Equal(0, Seconds(first.GetProperty("games")));
+            var next = (await Ask(agent, "hello")).GetProperty("data");
+            Assert.Equal(id, Assert.Single(next.GetProperty("sessions").EnumerateArray()).GetProperty("id").GetString());
+            Assert.Equal(1, Seconds(next.GetProperty("games")));
+            Assert.Equal(1, Seconds((await Ask(agent, "games")).GetProperty("data")));
         });
     }
 

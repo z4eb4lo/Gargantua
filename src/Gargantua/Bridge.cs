@@ -167,12 +167,14 @@ public sealed class Bridge : IDisposable
     object Hello()
     {
         var settings = _agent.Settings;
+        var sessions = _agent.Sessions.List();
         return new
         {
             Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), Preview = _preview || settings.Error is not null,
             CanExtinguish = !_preview, Settings = settings, SettingsError = settings.Error,
             Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
-            Sessions = _agent.Sessions.List(), Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Games = Games(), Bench = _agent.Measurements.List(),
+            Sessions = sessions, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete,
+            Games = Games(_agent.Library(), sessions), Bench = _agent.Measurements.List(),
             Drives = Drives(), LastMeal = _agent.LastMeal is { } meal ? Show(meal) : null,
         };
     }
