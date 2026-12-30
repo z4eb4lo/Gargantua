@@ -604,7 +604,25 @@ public class SessionStoreTests : IDisposable
         var store = new SessionStore(_folder);
         Archive("old", """{"Id":"old","GameId":"test","GameName":"Проба","Seconds":1,"Summary":{"Frames":60,"Fps":60}}""",
             """[{"T":0,"Front":true,"Fps":60},{"T":1,"Front":true,"Fps":60},{"T":2,"Front":true,"Fps":60}]""");
+        var path = Path.Combine(_folder, "old.json.gz");
+        var before = File.ReadAllBytes(path);
         Assert.Equal(0, Assert.Single(store.List()).ActiveSeconds);
+        Assert.Null(store.Load("old", out var revision));
+        Assert.Equal("", revision);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Legacy_activity_can_include_one_initial_sample_before_the_first_second()
+    {
+        var store = new SessionStore(_folder);
+        Archive("old", """{"Id":"old","GameId":"test","GameName":"Проба","Seconds":1,"Summary":{"Frames":60,"Fps":60}}""",
+            """[{"T":0,"Front":true,"Fps":60},{"T":1,"Front":true,"Fps":60}]""");
+        Assert.Equal(2, Assert.Single(store.List()).ActiveSeconds);
+        var session = store.Load("old", out var revision);
+        Assert.NotNull(session);
+        Assert.Equal(2, session.ActiveSeconds);
+        Assert.NotEmpty(revision);
     }
 
     [Fact]

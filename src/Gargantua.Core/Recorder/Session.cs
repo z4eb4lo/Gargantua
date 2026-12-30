@@ -278,8 +278,8 @@ public sealed class SessionStore(string folder)
                 || x.CpuLoad is < 0 or > 100 || x.CpuPeak is < 0 or > 100 || x.GpuLoad is < 0 or > 100
                 || x.GpuMhz < 0 || x.CpuMhz < 0 || x.FreeRam < 0 || x.Vram < 0)) return fallback;
             var session = (head with { Samples = data }).WithActivity();
-            if (samples) return session;
-            return session.ActiveSeconds > (long)head.Seconds + 1 ? head : session with { Samples = [] };
+            if (session.ActiveSeconds > (long)head.Seconds + 1) return fallback;
+            return samples ? session : session with { Samples = [] };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return fallback; }
     }
