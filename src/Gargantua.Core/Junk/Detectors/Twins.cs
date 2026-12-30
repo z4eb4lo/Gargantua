@@ -33,7 +33,11 @@ public sealed class DuplicateFiles : IDetector
                       : "Одни и те же файлы лежат здесь по нескольку раз. Может, так задумано, поэтому решать вам.",
                 "По одному экземпляру каждого файла остаётся. Перед поглощением сверю содержимое целиком.",
                 [place, $"Повторов: {swarm.Count()}", .. swarm.OrderByDescending(r => r.Extra.Alloc).Take(3).Select(r => $"{r.Extra.Name}, {Say.Size(r.Extra.Alloc)}, остаётся в {r.Keep.Parent.Path}")],
-                Tier.Orbit, clear ? 0.93 : 0.6, [.. swarm.Select(r => r.Extra)], selected: clear, anchor: clear ? place : place + "|review") with { Targets = [.. swarm.Select(r => Target(x, r))] };
+                Tier.Orbit, clear ? 0.93 : 0.6, [.. swarm.Select(r => r.Extra)], selected: clear, anchor: place) with
+                {
+                    IdSuffix = clear ? null : "|REVIEW", // Прежний ключ исключения после ToUpperInvariant.
+                    Targets = [.. swarm.Select(r => Target(x, r))],
+                };
         }
     }
 

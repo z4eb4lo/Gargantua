@@ -57,8 +57,11 @@ public sealed record Finding
     /// О чём находка: папка проекта, корень копии, имя программы. От состава целей не зависит.
     public required string Anchor { get; init; }
 
+    /// Различает группы с одной привязкой независимо от текущего выбора.
+    internal string? IdSuffix { get; init; }
+
     /// Устойчивый номер: переживает повторный скан, по нему работает «это не мусор».
-    public string Id => Convert.ToHexStringLower(XxHash64.Hash(Encoding.UTF8.GetBytes($"{Kind}|{Anchor.ToUpperInvariant()}")));
+    public string Id => Convert.ToHexStringLower(XxHash64.Hash(Encoding.UTF8.GetBytes($"{Kind}|{Anchor.ToUpperInvariant()}{IdSuffix}")));
 }
 
 public sealed record Recipe(string Path, string Text);

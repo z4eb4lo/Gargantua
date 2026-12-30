@@ -948,9 +948,40 @@ public class ReviewDetectors
             .File($@"{d}\cam1\clip.mov", 300 * MB, days: 20).File($@"{d}\cam2\clip.mov", 300 * MB, days: 20)      // unclear: "decide yourself"
             .Run(new DuplicateFiles());
         var clean = ScanEngine.Untangle(found);
+        const string clearId = "b62961e0e65dae73", reviewId = "640864479a319d73";
+        var clear = Assert.Single(clean, f => f.Selected);
+        var review = Assert.Single(clean, f => !f.Selected);
+        Assert.Equal(clearId, clear.Id);
+        Assert.Equal(reviewId, review.Id);
+        Assert.Equal(clearId, (clear with { Selected = false }).Id);
+        Assert.Equal(reviewId, (review with { Selected = true }).Id);
+        var lab = Assert.Single(clear.Targets);
+        Assert.Equal($@"{d}\lab.zip", lab.Path);
+        Assert.Equal(@"D:\uni\lab.zip", lab.Twin);
+        var clip = Assert.Single(review.Targets);
+        Assert.Equal($@"{d}\cam2\clip.mov", clip.Path);
+        Assert.Equal($@"{d}\cam1\clip.mov", clip.Twin);
+        Assert.Equal(clear, Assert.Single(ScanEngine.Untangle(found, f => f.Id == reviewId)));
+        Assert.Equal(review, Assert.Single(ScanEngine.Untangle(found, f => f.Id == clearId)));
         var picked = clean.Where(f => f.Selected).Select(f => f.Id).ToHashSet();       // what the UI sends by default
         var devoured = clean.Where(f => picked.Contains(f.Id)).ToArray();              // Agent.Devour: Findings.Where(f => ids.Contains(f.Id))
         Assert.True(devoured.All(f => f.Selected), "\n" + string.Join("\n", devoured.Select(f => $"id {f.Id} ")) + "\n" + Card(devoured));
+        Assert.All(clean, f => Assert.Equal(d, f.Facts[0]));
+        Assert.All(clean, f => Assert.Equal(d, f.Anchor));
+    }
+
+    [Fact]
+    public void D24_duplicates_outside_downloads_keep_the_folder_path()
+    {
+        const string folder = @"D:\Media\Clips";
+        var found = new Scene().With(x => x with { Fingerprint = _ => 1UL })
+            .File(@"D:\Media\clip.mov", 100 * MB).File($@"{folder}\clip.mov", 100 * MB)
+            .Run(new DuplicateFiles());
+        var card = Assert.Single(ScanEngine.Untangle(found));
+        Assert.False(card.Selected);
+        Assert.Equal("777a990b621c5d14", card.Id);
+        Assert.Equal(folder, card.Facts[0]);
+        Assert.Equal(folder, card.Anchor);
     }
 
     [Fact]
