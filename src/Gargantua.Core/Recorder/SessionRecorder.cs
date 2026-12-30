@@ -21,6 +21,7 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
         public IDisposable? Pulse;
         public bool Quasar;
         public int GpuLimit;
+        public int RefreshHz;
     }
 
     readonly Lock _gate = new();
@@ -50,6 +51,8 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
         {
             if (_tape is null) return;
             _tape.Quasar |= on;
+            // Ко времени Stop игровой режим уже вернёт исходную частоту.
+            _tape.RefreshHz = Display.Current().Hz;
             try { _tape.GpuLimit = gpu?.Power().CurrentWatts ?? 0; }
             catch (NvmlException) { }
         }
@@ -92,7 +95,7 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
         var session = new Session
         {
             Id = $"{tape.Started.ToLocalTime():yyyyMMdd-HHmmss}-{g.Id}", GameId = g.Id, GameName = g.Name, Started = tape.Started, Seconds = (int)(DateTime.UtcNow - tape.Started).TotalSeconds,
-            Quasar = tape.Quasar, GpuLimit = tape.GpuLimit, VramTotal = (int)((gpu?.Card().Vram ?? 0) >> 20), RefreshHz = Display.Current().Hz,
+            Quasar = tape.Quasar, GpuLimit = tape.GpuLimit, VramTotal = (int)((gpu?.Card().Vram ?? 0) >> 20), RefreshHz = tape.RefreshHz,
             Summary = FrameStats.Of(tape.Frames.ToArray()), Samples = tape.Samples,
         };
         store.Save(session);

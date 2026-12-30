@@ -161,8 +161,10 @@ public sealed class ScreenStage : IStage
     public Plan Prepare(Ignition x)
     {
         var now = Display.Current();
+        if (now.Remote) return Plan.Skip("удалённый сеанс: монитор не переключаю");
         if (now.Hz <= 1) return Plan.Skip("нет данных об экране");
         var best = Display.BestHz(now);
+        if (best <= 1) return Plan.Skip("нет данных о режимах экрана");
         return best <= now.Hz ? Plan.Skip($"уже {now.Hz} Гц") : Plan.With(JsonSerializer.Serialize(new Change(now, best)));
     }
 

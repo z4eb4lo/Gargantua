@@ -61,9 +61,13 @@ export function parts(): Part[] {
     specs: [{ name: 'BIOS', value: f.biosVersion, unit: `от ${day(f.biosDate)}` }, { name: 'Видеокарте отдано', value: `×${g?.pcieWidth ?? 16}`, unit: `PCIe ${g?.pcieGen ?? 4}.0` }],
   })
   list.push(...m.disks.filter(d => d.letters.length === 1).map(disk))
+  const { remote, hz, width, height } = m.screen, measured = !remote && hz > 1
   list.push({
-    id: 'screen', tab: 'Экран', label: 'Экран', brief: `${m.screen.hz} Гц`, full: `${m.screen.width}×${m.screen.height}`, note: 'частота, на которой Windows рисует прямо сейчас',
-    specs: [{ name: 'Частота', value: num(m.screen.hz), unit: 'Гц' }, { name: 'Кадр живёт', value: num(1000 / m.screen.hz, 2), unit: 'мс' }, { name: 'Предел', value: num(m.bestHz), unit: 'Гц' }],
+    id: 'screen', tab: 'Экран', label: 'Экран', brief: remote ? 'удалённый сеанс' : measured ? `${hz} Гц` : 'нет данных',
+    full: remote || !width || !height ? 'Монитор' : `${width}×${height}`,
+    note: remote ? 'Проверьте частоту за этим компьютером' : measured ? 'режим экрана в Windows' : 'Windows не сообщила частоту обновления',
+    specs: measured ? [{ name: 'Частота', value: num(hz), unit: 'Гц' }, { name: 'Интервал', value: num(1000 / hz, 2), unit: 'мс' },
+      ...(m.bestHz > 1 ? [{ name: 'Предел', value: num(m.bestHz), unit: 'Гц' }] : [])] : [],
   })
   const grade = (id: PartId) => m.checks.filter(c => c.part === id).reduce<Grade>((a, c) => worst.indexOf(c.grade) > worst.indexOf(a) ? c.grade : a, 'good')
   return list.map(x => ({ ...x, grade: grade(x.id) }))

@@ -135,6 +135,10 @@ public static class Auditor
     static Check Screen(MachineFacts m)
     {
         var (now, best) = (m.Screen.Hz, m.BestHz);
+        if (m.Screen.Remote)
+            return new("screen", "screen", "Частота экрана", Grade.Note, "удалённый сеанс", "Windows показывает виртуальный экран. Чтобы проверить частоту монитора, откройте программу за этим компьютером.");
+        if (now <= 1 || best <= 1)
+            return new("screen", "screen", "Частота экрана", Grade.Note, "нет данных", "Windows не сообщила частоту монитора. Проверьте её в дополнительных параметрах дисплея.");
         return now >= best
             ? new("screen", "screen", "Частота экрана", Grade.Good, $"{now} Гц", $"Лучшая частота для {m.Screen.Width}×{m.Screen.Height}.")
             : new("screen", "screen", "Частота экрана", Grade.Bad, $"{now} из {best} Гц", "Экран работает медленнее, чем умеет: лишние кадры просто не видны.") { Fix = $"Включить {best} Гц" };

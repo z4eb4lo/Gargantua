@@ -103,7 +103,8 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
         int Mean(Func<Sample, double> of) => (int)Math.Round(play.Average(of));
 
         var cap = s.FpsCap > 0 ? s.FpsCap : s.RefreshHz;
-        var capped = cap > 0 ? Share(x => x.Fps >= cap * 0.97) : 0;
+        var capped = cap > 1 ? Share(x => Math.Abs(x.Fps - cap) <= cap * 0.03) : 0;
+        var hasGpu = Share(x => x.GpuMhz > 0 || x.GpuLoad > 0 || x.GpuTemp > 0 || x.GpuWatts > 0) > 0.5;
         var gpu = Share(x => x.GpuLoad >= 95);
         var cpu = Share(x => x.GpuLoad < 93 && x.CpuPeak >= 85);
 
@@ -118,11 +119,13 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
             notes.Add(new("ram", $"Свободной ОЗУ оставалось меньше 2 ГБ {Percent(tight)} времени."));
 
         if (Hitches(s, play) is { } hitches) notes.Add(hitches);
-        if (notes.All(n => n.Kind != "heat")) notes.Add(new("calm", $"Видеокарта не перегревалась: максимум {play.Max(x => x.GpuTemp)} °C."));
+        if (notes.All(n => n.Kind != "heat") && play.Max(x => x.GpuTemp) is > 0 and var max)
+            notes.Add(new("calm", $"Максимальная температура видеокарты за время записи: {max} °C."));
 
-        if (capped > 0.6) return new(Bottleneck.Cap, $"Держит потолок {cap} FPS", $"У железа есть запас: видеокарта загружена в среднем на {Mean(x => x.GpuLoad)} %.", notes);
-        if (gpu > 0.5) return new(Bottleneck.Gpu, "Упёрлись в видеокарту", $"Она загружена полностью {Percent(gpu)} времени. Больше кадров дадут разгон, лимит ватт или графика полегче.", notes);
-        if (cpu > 0.5) return new(Bottleneck.Cpu, "Упёрлись в процессор", $"Самое занятое ядро загружено на {Mean(x => x.CpuPeak)} %, видеокарта ждёт кадры ({Mean(x => x.GpuLoad)} %). Помогут изоляция фона и память побыстрее.", notes);
+        if (!hasGpu) return new(Bottleneck.Unknown, "Мало данных о видеокарте", "Кадры записаны, но без показаний видеокарты трудно понять, что ограничивало скорость.", notes);
+        if (gpu > 0.5) return new(Bottleneck.Gpu, "Упёрлись в видеокарту", $"Загрузка карты была не ниже 95 % в течение {Percent(gpu)} времени. Попробуйте снизить качество теней или масштаб рендеринга.", notes);
+        if (capped > 0.6) return new(Bottleneck.Cap, $"Около {cap} FPS", $"{Percent(capped)} времени частота кадров близка к {(s.FpsCap > 0 ? "лимиту игры" : "частоте монитора")}. Возможно, работает ограничитель. Средняя загрузка видеокарты — {Mean(x => x.GpuLoad)} %.", notes);
+        if (cpu > 0.5) return new(Bottleneck.Cpu, "Упёрлись в процессор", $"Самый занятый поток загружен в среднем на {Mean(x => x.CpuPeak)} %, видеокарта — на {Mean(x => x.GpuLoad)} %. Сравните с записью при меньшей дальности прорисовки.", notes);
         return new(Bottleneck.Mixed, "Нагрузка распределена ровно", $"Видеокарта в среднем {Mean(x => x.GpuLoad)} %, самое занятое ядро {Mean(x => x.CpuPeak)} %.", notes);
     }
 

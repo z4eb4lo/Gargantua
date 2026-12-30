@@ -122,12 +122,19 @@ public sealed class GpuIdleRepair(Func<IReadOnlyList<(string Exe, string Name)>>
 public sealed class ScreenRepair : IRepair
 {
     public string Id => "screen";
-    public string Capture() => Display.Current().Hz.ToString();
-    public void Apply() => Switch(Display.BestHz(Display.Current()));
+    public string Capture() => Monitor().Hz.ToString();
+    public void Apply() => Switch(Display.BestHz(Monitor()));
     public void Undo(string was) => Switch(int.Parse(was));
+
+    static ScreenMode Monitor()
+    {
+        var mode = Display.Current();
+        if (mode.Remote || mode.Hz <= 1) throw new InvalidOperationException("Для переключения частоты нужен доступ к монитору за этим компьютером");
+        return mode;
+    }
 
     static void Switch(int hz)
     {
-        if (!Display.SetHz(hz, forever: true)) throw new InvalidOperationException($"Экран не принял {hz} Гц");
+        if (!Display.SetHz(hz, forever: true) || Monitor().Hz != hz) throw new InvalidOperationException($"Экран не принял {hz} Гц");
     }
 }

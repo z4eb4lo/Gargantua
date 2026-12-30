@@ -72,6 +72,33 @@ public class VerdictTests
     [Fact]
     public void Screen_rate_counts_as_a_cap_when_the_game_has_none() => Assert.Equal(Bottleneck.Cap, Verdict.Of(Play(fps: 259, gpu: 60)).Bottleneck);
 
+    [Theory]
+    [InlineData(237, 32, 0)]
+    [InlineData(120, 60, 0)]
+    [InlineData(140, 260, 60)]
+    public void Rendering_well_above_a_limit_is_not_evidence_of_a_cap(int fps, int hz, int limit)
+    {
+        var s = Play(fps: fps, gpu: 98, cap: limit) with { RefreshHz = hz };
+        Assert.Equal(Bottleneck.Gpu, Verdict.Of(s).Bottleneck);
+    }
+
+    [Fact]
+    public void A_saturated_card_at_the_refresh_rate_does_not_imply_a_reserve() =>
+        Assert.Equal(Bottleneck.Gpu, Verdict.Of(Play(fps: 260, gpu: 99)).Bottleneck);
+
+    [Fact]
+    public void Fast_frames_without_load_do_not_prove_a_low_cap() =>
+        Assert.Equal(Bottleneck.Mixed, Verdict.Of(Play(fps: 237, gpu: 35) with { RefreshHz = 32 }).Bottleneck);
+
+    [Fact]
+    public void Missing_gpu_samples_do_not_look_like_a_cool_card_waiting_for_the_cpu()
+    {
+        var s = Play(core: 97);
+        var v = Verdict.Of(s with { Samples = [.. s.Samples.Select(x => x with { GpuMhz = 0, GpuTemp = 0, GpuLoad = 0, GpuWatts = 0, Vram = 0 })] });
+        Assert.Equal(Bottleneck.Unknown, v.Bottleneck);
+        Assert.DoesNotContain(v.Notes, n => n.Kind == "calm");
+    }
+
     [Fact]
     public void Power_wall_is_named_with_its_share_of_time()
     {

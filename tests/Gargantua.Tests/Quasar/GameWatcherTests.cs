@@ -10,7 +10,7 @@ public class GameWatcherTests
 
     static ProcessInfo P(int id, string path, long mb = 2000) => new(id, 1, Path.GetFileName(path), mb << 20, mb << 20, 0, id, 40, 1, path);
 
-    static Running? Find(params ProcessInfo[] all) => GameWatcher.Match(all, [Genshin, Dota], p => p.Path);
+    static Running? Find(params ProcessInfo[] all) => GameWatcher.Match(all, [Genshin, Dota], p => p.Path, 1);
 
     [Fact]
     public void Game_with_a_known_process_is_recognised_at_once_even_while_it_is_small() =>
@@ -22,6 +22,18 @@ public class GameWatcherTests
         var p = P(10, @"E:\Genshin Impact game\GenshinImpact.exe");
         Assert.Null(Find(p with { Path = null }));
         Assert.Null(Find(p with { Session = 0 }));
+    }
+
+    [Theory]
+    [InlineData(@"E:\Genshin Impact game\GenshinImpact.exe")]
+    [InlineData(@"E:\steam\steamapps\common\dota 2 beta\dota2.exe")]
+    public void Games_from_another_desktop_session_are_ignored(string path)
+    {
+        var other = P(9, path, 8000) with { Session = 2 };
+        Assert.Null(Find(other));
+        Assert.Equal(10, Find(other, P(10, path))?.Pid);
+        Assert.Equal(9, GameWatcher.Match([other], [Genshin, Dota], p => p.Path, 2)?.Pid);
+        Assert.Null(GameWatcher.Match([other], [Genshin, Dota], p => p.Path, 0));
     }
 
     [Fact]

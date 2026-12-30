@@ -47,7 +47,7 @@ export interface Machine {
   firmware: { biosVersion: string; biosDate: string; boardMaker: string; board: string; memory: MemoryModule[] }
   gpu: { name: string; driver: string; bios: string; pcieGen: number; pcieWidth: number; pcieMaxGen: number; pcieMaxWidth: number; bar1: number; vram: number; maxCoreMhz: number; maxMemoryMhz: number } | null
   gpuPower: { minWatts: number; maxWatts: number; defaultWatts: number; currentWatts: number } | null
-  screen: { width: number; height: number; hz: number }; bestHz: number; disks: Disk[]; checks: Check[]
+  screen: { width: number; height: number; hz: number; remote: boolean }; bestHz: number; disks: Disk[]; checks: Check[]
 }
 
 export interface Measurement {

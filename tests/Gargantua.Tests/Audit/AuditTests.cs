@@ -166,6 +166,30 @@ public class AuditorTests
     }
 
     [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 260)]
+    [InlineData(60, 0)]
+    public void Missing_refresh_does_not_pass_or_offer_a_switch(int now, int best)
+    {
+        var c = Get(Healthy with { Screen = new(2560, 1440, now), BestHz = best }, "screen")!;
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.Null(c.Fix);
+        Assert.DoesNotContain("Гц", c.Value);
+    }
+
+    [Fact]
+    public void Unknown_screen_has_no_best_rate() => Assert.Equal(0, Display.BestHz(new(2560, 1440, 0)));
+
+    [Fact]
+    public void A_virtual_display_never_offers_to_change_the_monitor()
+    {
+        var c = Get(Healthy with { Screen = new(2560, 1440, 32) { Remote = true } }, "screen")!;
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.Contains("удалён", c.Value);
+        Assert.Null(c.Fix);
+    }
+
+    [Theory]
     [InlineData(99, 0, 5000, Grade.Good)]
     [InlineData(89, 2, 91593, Grade.Warn)]
     [InlineData(5, 0, 20000, Grade.Bad)]

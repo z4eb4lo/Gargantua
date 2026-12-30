@@ -105,6 +105,28 @@ async function check() {
   }
   for (const action of ['disabled', 'blur', 'released', 'full'])
     expect(await press(action) === (action === 'full' ? 1 : 0), `Удержание: ${action}`)
+  app.go('iron')
+  await until(() => app.machine && document.querySelector('.picker'))
+  const { parts } = await load('hardware')
+  const display = () => parts().find(p => p.id === 'screen')
+  const mode = (hz, remote) => {
+    app.machine = { ...app.machine, screen: { width: 2560, height: 1440, hz, remote }, bestHz: hz }
+  }
+  mode(0, true)
+  expect(/удалён/i.test(display().brief) && display().specs.length === 0, 'У удалённого монитора есть выдуманная частота')
+  app.latency = { seconds: 10, calls: 5, worst: 251, drivers: [] }
+  ;[...document.querySelectorAll('button')].find(el => el.innerText === 'Задержки').click()
+  await until(() => screen().includes('251'))
+  const latency = () => document.querySelector('[role=tabpanel]').innerText
+  expect(!/∞|NaN|Infinity|Кадр на вашем экране|31\s?250/.test(latency()), 'Сравнение с кадром недоступного монитора')
+  mode(0, false)
+  expect(!/0 Гц|∞|NaN|Infinity/.test(JSON.stringify(display())) && display().specs.length === 0, 'Фиктивная нулевая частота')
+  mode(250, false)
+  await delay(80)
+  expect(/4\s?000/.test(latency()) && display().brief === '250 Гц', 'Нет сравнения с интервалом обновления локального экрана')
+  app.latency = { seconds: 0, calls: 0, worst: 0, drivers: [] }
+  await delay(80)
+  expect(!/тихо|NaN|∞|Infinity/.test(latency()), 'Пустое измерение выдано за отсутствие задержек')
   return { total, problems }
 }
 

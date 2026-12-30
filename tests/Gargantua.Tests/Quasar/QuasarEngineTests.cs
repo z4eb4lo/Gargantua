@@ -63,7 +63,7 @@ public sealed class QuasarEngineTests : IDisposable
         engine.Ignite(On());
         engine.Extinguish();
         using var controller = new QuasarController(engine, watcher, new(sensors, new(_folder), null), () => new() { Record = false });
-        ProcessInfo[] game = [new(123, 1, "GenshinImpact.exe", 0, 0, 0, 1, 1, 1, @"E:\Genshin\GenshinImpact.exe")];
+        ProcessInfo[] game = [new(123, 1, "GenshinImpact.exe", 0, 0, 0, 1, 1, WindowsSession.Id, @"E:\Genshin\GenshinImpact.exe")];
         watcher.Observe(game);
         Assert.Equal(QuasarMood.Off, controller.Mood);
         knob.Stuck = false;

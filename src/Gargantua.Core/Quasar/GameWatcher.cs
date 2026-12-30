@@ -38,13 +38,14 @@ public sealed unsafe partial class GameWatcher : IDisposable
     public void Start() { _poll.Start(); _hook.Start(); }
 
     /// Чистый поиск игры в списке процессов.
-    public static Running? Match(IReadOnlyList<ProcessInfo> all, IReadOnlyList<Game> games, Func<ProcessInfo, string?> pathOf)
+    public static Running? Match(IReadOnlyList<ProcessInfo> all, IReadOnlyList<Game> games, Func<ProcessInfo, string?> pathOf, int session)
     {
+        if (session <= 0) return null;
         foreach (var g in games.Where(g => g.Processes.Length > 0))
-            foreach (var p in all.Where(p => p.Session != 0 && g.Processes.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))
+            foreach (var p in all.Where(p => p.Session == session && g.Processes.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))
                 if (pathOf(p) is { } path && ScanContext.IsUnder(path, g.Folder)) return new(g, p.Id, p.StartTicks);
 
-        foreach (var p in all.Where(p => p.PrivateBytes >= Grown && p.Session != 0).OrderByDescending(p => p.PrivateBytes))
+        foreach (var p in all.Where(p => p.PrivateBytes >= Grown && p.Session == session).OrderByDescending(p => p.PrivateBytes))
             if (!Helpers.Any(h => p.Name.Contains(h, StringComparison.OrdinalIgnoreCase)) && pathOf(p) is { } path &&
                 games.FirstOrDefault(g => g.Processes.Length == 0 && ScanContext.IsUnder(path, g.Folder)) is { } game) return new(game, p.Id, p.StartTicks);
         return null;
@@ -79,7 +80,7 @@ public sealed unsafe partial class GameWatcher : IDisposable
             _front = false;
             Stopped?.Invoke(running);
         }
-        if (Match(all, _library(), p => p.Path ?? PathOf(p)) is { } found)
+        if (Match(all, _library(), p => p.Path ?? PathOf(p), WindowsSession.Id) is { } found)
         {
             _now = found;
             Started?.Invoke(found);
