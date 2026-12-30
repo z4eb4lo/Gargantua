@@ -79,6 +79,23 @@ public class QuietCardTests
     public void Without_a_quiet_moment_the_truth_is_that_the_card_is_busy() => Assert.Equal((91.0, 52), MachineReader.Quiet([At(90, 50), At(92, 54)], At(88, 40)));
 
     [Fact]
+    public void One_busy_sample_contaminates_the_short_power_window_even_if_average_load_is_low()
+    {
+        GpuReading[] now = [At(20, 0), At(20, 0), At(115, 20), At(20, 0), At(20, 0)];
+        Assert.Equal((19.0, 1), MachineReader.Quiet(now, At(19, 1)));
+        var current = MachineReader.Quiet(now, null);
+        Assert.True(current.Load >= MachineReader.Resting, $"Потребление под нагрузкой приписано покою: {current}");
+    }
+
+    [Fact]
+    public void A_busy_sample_without_watts_still_rules_out_a_quiet_window()
+    {
+        GpuReading[] now = [At(48, 0), At(0, 60), At(60, 2)];
+        Assert.Equal((17.0, 0), MachineReader.Quiet(now, At(17, 0)));
+        Assert.Equal(0, MachineReader.Quiet(now, null).Watts);
+    }
+
+    [Fact]
     public void No_card_no_numbers() => Assert.Equal((0.0, 0), MachineReader.Quiet([], null));
 
     [Fact]
@@ -155,6 +172,23 @@ public class AuditorTests
         Assert.Equal(Grade.Bad, c.Grade);
         Assert.Contains("51 Вт", c.Value);
         Assert.NotNull(c.Fix);
+    }
+
+    [Theory]
+    [InlineData(true, 51, 2)]
+    [InlineData(false, 39, 3)]
+    [InlineData(false, 19, 4)]
+    public void Power_observation_identifies_its_load_instead_of_claiming_the_card_is_idle(bool pinned, int watts, int load)
+    {
+        var c = Get(Healthy with
+        {
+            GlobalPowerMode = pinned ? new(NvProfiles.PowerMax, true, false) : Healthy.GlobalPowerMode,
+            GpuWatts = watts, GpuLoad = load,
+        }, "gpu-idle")!;
+        Assert.Contains($"{watts} Вт", c.Value);
+        Assert.Contains($"{load} %", c.Value);
+        Assert.DoesNotContain("в простое", c.Value);
+        Assert.Contains("замер", c.Why, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

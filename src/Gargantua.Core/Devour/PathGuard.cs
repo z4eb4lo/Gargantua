@@ -21,7 +21,7 @@ public static class PathGuard
     /// Закрыто целиком, вместе со всем содержимым.
     static readonly string[] Sealed =
     [
-        Home.Folder, AppContext.BaseDirectory.TrimEnd('\\'), Path.Combine(Disk + @"\Program Files", "Gargantua"),
+        Home.DefaultFolder, AppContext.BaseDirectory.TrimEnd('\\'), Path.Combine(Disk + @"\Program Files", "Gargantua"),
         .. new[] { ".ssh", ".gnupg", ".aws", ".azure", ".kube", @"AppData\Roaming\Microsoft\Protect", @"AppData\Roaming\Microsoft\Credentials", @"AppData\Local\Microsoft\Credentials" }.Select(p => Path.Combine(Profile, p)),
         .. new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable).OfType<string>().Where(p => p.Length > 3),
     ];
@@ -61,6 +61,9 @@ public static class PathGuard
     {
         if (!Local(path) || PrivateArea(path, Profile)) return false;
 
+        // У отдельного окна диагностики своя папка. Защищаем и её, и штатное хранилище.
+        var home = Home.Folder.TrimEnd('\\');
+        if (Inside(path, home) || Inside(home, path)) return false;
         if (Vital.Any(v => Inside(v, path)) || Sealed.Any(s => Inside(path, s) || Inside(s, path))) return false;
         if (Inside(path, Windows))
         {

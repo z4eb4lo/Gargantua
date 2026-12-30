@@ -3,8 +3,9 @@ namespace Gargantua.Core;
 /// Где живёт утилита и куда пишет.
 public static class Home
 {
-    public static string Folder { get; set; } =
+    internal static readonly string DefaultFolder =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gargantua");
+    public static string Folder { get; set; } = DefaultFolder;
 
     public static string At(params string[] parts)
     {

@@ -60,14 +60,20 @@ public static unsafe partial class MachineReader
 
     static int Number(string key, string name, int otherwise) => Registry.GetValue(key, name, null) as int? ?? otherwise;
 
-    /// Потребление в покое. Если карту прямо сейчас что-то грузит, верим последнему тихому замеру.
+    /// При всплеске нагрузки берём отдельный замер перед открытием окна, если он есть.
     public static (double Watts, int Load) Quiet(IReadOnlyList<GpuReading> now, GpuReading? before)
     {
         var readings = now.Where(r => r.Watts > 0 && double.IsFinite(r.Watts) && r.Load is >= 0 and <= 100).ToArray();
         if (readings.Length == 0) return default;
-        var (watts, load) = (readings.Average(r => r.Watts), (int)readings.Average(r => r.Load!.Value));
-        return load >= Resting && before is { Load: >= 0 and < Resting, Watts: > 0 } && double.IsFinite(before.Watts)
-            ? (before.Watts, before.Load.Value) : (watts, load);
+        // На RTX 5050 мощность усреднена за секунду. Всплеск влияет и на соседние отсчёты.
+        if (now.Any(r => r.Load is >= Resting and <= 100))
+        {
+            if (before is { Load: >= 0 and < Resting, Watts: > 0 } && double.IsFinite(before.Watts))
+                return (before.Watts, before.Load.Value);
+            readings = readings.Where(r => r.Load >= Resting).ToArray();
+            if (readings.Length == 0) return default;
+        }
+        return (readings.Average(r => r.Watts), (int)Math.Round(readings.Average(r => r.Load!.Value)));
     }
 
     /// Загрузка, ниже которой карта считается отдыхающей, в процентах.

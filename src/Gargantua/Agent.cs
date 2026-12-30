@@ -188,11 +188,13 @@ public sealed class Agent : IDisposable
     /// Замер потребления, пока окно не заняло карту: на фоне собственной сцены покоя уже не увидеть.
     public void NoteRest()
     {
+        _quiet = null;
         try { if (Gpu?.Read() is { Load: < MachineReader.Resting } calm) _quiet = calm; }
         catch (NvmlException e) { Log.Write($"Замер покоя: {e.Message}"); }
     }
 
-    public MachineFacts Facts() => MachineReader.Read(Gpu, Library(), _quiet);
+    // Предварительный замер относится только к первому осмотру. Дальше режим питания и экран могут измениться.
+    public MachineFacts Facts() => MachineReader.Read(Gpu, Library(), Interlocked.Exchange(ref _quiet, null));
 
     public Measurement Measure(Action<string, double> report) => Alone("замеры", stop =>
     {

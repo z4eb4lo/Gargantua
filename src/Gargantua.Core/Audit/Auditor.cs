@@ -55,11 +55,13 @@ public static class Auditor
             return new("gpu-idle", "gpu", "Питание видеокарты", Grade.Note, "нет данных",
                 "Не удалось прочитать общий профиль NVIDIA. Проверьте режим питания в панели управления драйвера.");
         var resting = m.GpuLoad is >= 0 and < MachineReader.Resting && m.GpuWatts > 0 && double.IsFinite(m.GpuWatts);
+        var sample = $"{m.GpuWatts:0} Вт при {m.GpuLoad} %";
+        var context = resting ? "Это замер при малой загрузке. Текущие показания видны на «Горизонте». " : "";
         var pinned = m.GlobalPowerMode is { Value: NvProfiles.PowerMax, Own: true, Factory: false };
         const int restWatts = 30;
         if (pinned)
-            return new("gpu-idle", "gpu", "Питание видеокарты", Grade.Bad, resting ? $"{m.GpuWatts:0} Вт в простое" : "максимум для всех программ",
-                "В общем профиле NVIDIA выбрана «Максимальная производительность». Это может повышать расход энергии в простое. " +
+            return new("gpu-idle", "gpu", "Питание видеокарты", Grade.Bad, resting ? sample : "максимум для всех программ",
+                context + "В общем профиле NVIDIA выбрана «Максимальная производительность». Это может повышать расход энергии в простое. " +
                 (m.GameDrive is null ? "Genshin не найдена. Проверьте режим в панели управления NVIDIA." :
                     "Можно вернуть общий режим по умолчанию и оставить максимум в профиле Genshin Impact."))
             {
@@ -67,9 +69,9 @@ public static class Auditor
                 Warning = m.GameDrive is null ? null : "Изменение останется после выхода. Другие игры и программы без своего режима питания перейдут на общий режим по умолчанию.",
             };
         return resting && m.GpuWatts > restWatts
-            ? new("gpu-idle", "gpu", "Отдых видеокарты", Grade.Note, $"{m.GpuWatts:0} Вт в простое",
-                "При небольшой загрузке карта потребляет больше 30 Вт. Проверьте открытые программы и частоту монитора. Если недавно меняли режим питания, повторите замер после перезагрузки.")
-            : new("gpu-idle", "gpu", "Отдых видеокарты", Grade.Good, resting ? $"{m.GpuWatts:0} Вт в простое" : "разрешён", "В общем профиле не обнаружен принудительный максимум. Потребление зависит от нагрузки и режима монитора.");
+            ? new("gpu-idle", "gpu", "Отдых видеокарты", Grade.Note, sample,
+                context + "Потребление выше 30 Вт. Проверьте открытые программы и частоту монитора. Если недавно меняли режим питания, повторите замер после перезагрузки.")
+            : new("gpu-idle", "gpu", "Отдых видеокарты", Grade.Good, resting ? sample : "разрешён", context + "В общем профиле не обнаружен принудительный максимум. Потребление зависит от нагрузки и режима монитора.");
     }
 
     static Check? GpuLink(MachineFacts m)

@@ -21,7 +21,7 @@ public class SettingsBridgeTests : OnDisk
         var saved = Home.Folder;
         try
         {
-            Home.Folder = Root;
+            Home.Folder = At("state");
             using var agent = new Agent(At("Game.exe")) { Quarantine = new(At("state"), Scanned, At("vault")) };
             await test(agent);
         }
@@ -146,7 +146,7 @@ public class SettingsBridgeTests : OnDisk
         await Isolated(async agent =>
         {
             const string id = "20261230-113012-test";
-            var file = At($@"test-sessions\{id}.json.gz");
+            var file = At($@"state\test-sessions\{id}.json.gz");
             var first = new Session
             {
                 Id = id, GameId = "test", GameName = "Проба", Started = DateTime.UtcNow, Seconds = 1,
@@ -185,7 +185,7 @@ public class SettingsBridgeTests : OnDisk
         await Isolated(async agent =>
         {
             const string id = "stream";
-            var file = At($@"test-sessions\{id}.json.gz");
+            var file = At($@"state\test-sessions\{id}.json.gz");
             agent.Sessions.Save(new()
             {
                 Id = id, GameId = "test", GameName = "Проба", Started = DateTime.UtcNow, Seconds = 1,
@@ -207,7 +207,7 @@ public class SettingsBridgeTests : OnDisk
     {
         await Isolated(async agent =>
         {
-            var file = Put(@"test-sessions\unrelated.json.gz", "не запись");
+            var file = Put(@"state\test-sessions\unrelated.json.gz", "не запись");
             await Ask(agent, "forget", args: new { id = "unrelated", revision = "?" });
             Assert.True(File.Exists(file));
             Assert.Equal("не запись", File.ReadAllText(file));
@@ -217,12 +217,13 @@ public class SettingsBridgeTests : OnDisk
     [Fact]
     public async Task Game_blocks_disk_cleanup_but_allows_returning_quarantined_files()
     {
-        new AppSettings { Quasar = new() { Auto = [], Record = false } }.Save(At("settings.json"));
+        new AppSettings { Quasar = new() { Auto = [], Record = false } }.Save(At(@"state\settings.json"));
         Put("save", "только для проверки");
         await Isolated(async agent =>
         {
             var q = agent.Quarantine;
-            var batch = q.Swallow(Of(Method.Quarantine, Aim("save")), out _, stop: Stop);
+            var batch = q.Swallow(Of(Method.Quarantine, Aim("save")), out var tally, stop: Stop);
+            Assert.Empty(tally.Skipped);
             var args = new { id = batch.Id, revision = Assert.Single(q.List()).Revision };
             // События только в памяти. Запись кадров и все автоматические переключения отключены.
             agent.Watcher.Observe([new(123, 1, "Game.exe", 0, 0, 0, 1, 1, WindowsSession.Id, At("Game.exe"))]);
@@ -238,9 +239,24 @@ public class SettingsBridgeTests : OnDisk
     }
 
     [Fact]
+    public async Task Guard_protects_the_current_and_default_data_folders_regardless_of_first_use()
+    {
+        Assert.False(PathGuard.Allows(Home.At("settings.json")));
+        await Isolated(_ =>
+        {
+            var normal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gargantua");
+            Assert.False(PathGuard.Allows(Home.At("settings.json")));
+            Assert.False(PathGuard.Allows(Home.Folder));
+            Assert.False(PathGuard.Allows(Path.Combine(normal, "quarantine", "record.json")));
+            Assert.True(PathGuard.Allows(At("save")));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task Game_is_checked_before_the_selected_list_and_a_closed_game_allows_review_again()
     {
-        new AppSettings { Quasar = new() { Auto = [], Record = false } }.Save(At("settings.json"));
+        new AppSettings { Quasar = new() { Auto = [], Record = false } }.Save(At(@"state\settings.json"));
         await Isolated(agent =>
         {
             var p = new ProcessInfo(123, 1, "Game.exe", 0, 0, 0, 1, 1, WindowsSession.Id, At("Game.exe"));
@@ -277,9 +293,23 @@ public class SettingsBridgeTests : OnDisk
     }
 
     [Fact]
+    public async Task Reopening_the_audit_cannot_reuse_the_power_sample_from_before_the_first_window()
+    {
+        await Isolated(async agent =>
+        {
+            // Датчик может отсутствовать или быть занят. Подставляем только исходный замер перед открытием окна.
+            var saved = typeof(Agent).GetField("_quiet", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            saved.SetValue(agent, new GpuReading(40, 51, 1600, 9000, 0, 0, 0, 8L << 30, 0, 30, GpuBrake.None));
+            var response = await Ask(agent, "machine", true);
+            Assert.Null(response.GetProperty("error").GetString());
+            Assert.Null(saved.GetValue(agent));
+        });
+    }
+
+    [Fact]
     public async Task Broken_journal_is_visible_at_startup_and_blocks_permanent_changes()
     {
-        var path = Put("quasar.json", "{");
+        var path = Put(@"state\quasar.json", "{");
         await Isolated(async agent =>
         {
             var q = (await Ask(agent, "hello")).GetProperty("data").GetProperty("quasar");
@@ -296,11 +326,11 @@ public class SettingsBridgeTests : OnDisk
     {
         await Isolated(agent =>
         {
-            var path = Put("quasar.json", "обрыв");
+            var path = Put(@"state\quasar.json", "обрыв");
             var refusal = Assert.Throws<InvalidOperationException>(() => agent.Repair("absent", false));
             Assert.Contains("quasar.json", refusal.Message);
             Assert.Equal("обрыв", File.ReadAllText(path));
-            Assert.False(File.Exists(At("repairs.json")));
+            Assert.False(File.Exists(At(@"state\repairs.json")));
             return Task.CompletedTask;
         });
     }
@@ -313,10 +343,10 @@ public class SettingsBridgeTests : OnDisk
     public async Task Agent_rechecks_preferences_before_an_operation_even_without_a_window(string command)
     {
         // Ни одного объекта очистки или устройства для починки. Оборванная заметка исключает саму калибровку.
-        Put("tuning.txt", "обрыв");
+        Put(@"state\tuning.txt", "обрыв");
         await Isolated(agent =>
         {
-            var path = Put("settings.json", "обрыв");
+            var path = Put(@"state\settings.json", "обрыв");
             var refusal = Assert.Throws<InvalidOperationException>(() =>
             {
                 if (command == "tune") agent.Tune(_ => throw new InvalidOperationException("Не должно быть проб"));
@@ -325,7 +355,7 @@ public class SettingsBridgeTests : OnDisk
             });
             Assert.Contains("settings.json", refusal.Message);
             Assert.Equal("обрыв", File.ReadAllText(path));
-            Assert.False(File.Exists(At("quasar.json")));
+            Assert.False(File.Exists(At(@"state\quasar.json")));
             Assert.False(agent.IsBusy);
             return Task.CompletedTask;
         });
@@ -334,7 +364,7 @@ public class SettingsBridgeTests : OnDisk
     [Fact]
     public async Task Broken_repair_history_is_explained_before_offering_irreversible_edits()
     {
-        var path = Put("repairs.json", """{"screen":null}""");
+        var path = Put(@"state\repairs.json", """{"screen":null}""");
         await Isolated(async agent =>
         {
             var checks = (await Ask(agent, "machine")).GetProperty("data").GetProperty("checks").EnumerateArray().ToArray();
@@ -351,7 +381,7 @@ public class SettingsBridgeTests : OnDisk
     [Fact]
     public async Task Broken_preferences_put_the_normal_window_into_preview_and_explain_recovery()
     {
-        Put("settings.json", "{");
+        Put(@"state\settings.json", "{");
         await Isolated(async agent =>
         {
             var hello = (await Ask(agent, "hello")).GetProperty("data");
@@ -364,7 +394,7 @@ public class SettingsBridgeTests : OnDisk
     [Fact]
     public async Task Broken_preferences_block_even_direct_requests_before_cleanup_or_editing()
     {
-        var path = Put("settings.json", "null");
+        var path = Put(@"state\settings.json", "null");
         await Isolated(async agent =>
         {
             foreach (var cmd in new[] { "devour", "ignore", "forgive", "settings" })
@@ -379,7 +409,7 @@ public class SettingsBridgeTests : OnDisk
     [Fact]
     public async Task Ignition_from_the_tray_is_blocked_when_preferences_are_unavailable()
     {
-        Put("settings.json", "{}");
+        Put(@"state\settings.json", "{}");
         await Isolated(agent =>
         {
             Assert.All(agent.Quasar.Engine.Stages, s => Assert.Contains(s.Id, agent.Settings.Quasar.Off));
@@ -392,7 +422,7 @@ public class SettingsBridgeTests : OnDisk
     [Fact]
     public async Task Preferences_lost_after_launch_block_new_edits_without_overwriting_the_evidence()
     {
-        var path = At("settings.json");
+        var path = At(@"state\settings.json");
         new AppSettings { Ignored = ["0123456789abcdef"] }.Save(path);
         await Isolated(async agent =>
         {
@@ -410,7 +440,7 @@ public class SettingsBridgeTests : OnDisk
     [Fact]
     public async Task An_open_window_is_notified_when_its_settings_become_unavailable()
     {
-        var path = At("settings.json");
+        var path = At(@"state\settings.json");
         new AppSettings { ReducedMotion = true }.Save(path);
         await Isolated(async agent =>
         {
@@ -437,7 +467,7 @@ public class SettingsBridgeTests : OnDisk
     [InlineData(false)]
     public async Task Only_a_trusted_window_can_still_request_rollback_after_settings_loss(bool debug)
     {
-        Put("settings.json", "{");
+        Put(@"state\settings.json", "{");
         await Isolated(async agent =>
         {
             var hello = (await Ask(agent, "hello", debug)).GetProperty("data");
@@ -452,7 +482,7 @@ public class SettingsBridgeTests : OnDisk
     [Fact]
     public async Task Resetting_exclusions_waits_for_an_idle_agent_and_preserves_every_other_setting()
     {
-        var path = At("settings.json");
+        var path = At(@"state\settings.json");
         new AppSettings { Ignored = ["6543210987654321"], Sound = false }.Save(path);
         await Isolated(async agent =>
         {
