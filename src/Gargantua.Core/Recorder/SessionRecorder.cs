@@ -9,7 +9,7 @@ namespace Gargantua.Core.Recorder;
 public readonly record struct LiveFrames(double Fps, double Worst, int Seconds);
 
 /// Чёрный ящик: пишет кадры и датчики, пока идёт игра.
-public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml? gpu, int worthSaving = 60)
+public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml? gpu, int worthSaving = 60, Func<int>? foregroundPid = null)
 {
     sealed class Tape(Running game, FrameTrace trace)
     {
@@ -64,7 +64,7 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
         {
             if (_tape != tape) return;
             var frames = tape.Trace.Drain();
-            var front = BackgroundScout.FrontPid() == tape.Game.Pid;
+            var front = (foregroundPid?.Invoke() ?? BackgroundScout.FrontPid()) == tape.Game.Pid;
             var ms = frames.Sum();
             var fps = ms > 0 ? frames.Length * 1000.0 / ms : 0;
             var worst = frames.Length > 0 ? frames.Max() : 0;
@@ -89,7 +89,12 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
         if (tape is null) return null;
         tape.Pulse?.Dispose();
         tape.Trace.Dispose();
-        if (tape.Samples.Count(s => s is { Front: true, Fps: > 1 }) < worthSaving) return null;
+        var active = tape.Samples.Count(s => s is { Front: true, Fps: > 1 });
+        if (active < worthSaving)
+        {
+            Log.Write($"Запись не сохранена: активных секунд с кадрами {active} из {tape.Samples.Count}, на переднем плане {tape.Samples.Count(s => s.Front)}, требуется {worthSaving}.");
+            return null;
+        }
 
         var g = tape.Game.Game;
         var session = new Session

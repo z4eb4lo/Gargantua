@@ -29,6 +29,7 @@ public sealed class Shell : ApplicationContext
 
         agent.Quasar.Changed += () => Post(OnQuasar);
         agent.Quasar.Recorded += s => Post(() => OnRecorded(s));
+        agent.Watcher.Started += _ => Post(() => _window?.StepAside());
         agent.Watcher.Focus += inGame => { if (inGame) Post(() => _window?.StepAside()); };
         Microsoft.Win32.SystemEvents.SessionEnding += OnSessionEnding;
     }
@@ -77,8 +78,6 @@ public sealed class Shell : ApplicationContext
         }
         if (_mood == QuasarMood.Off && q.Report.Any(r => r.Status == StageStatus.Failed))
             Toast.Show("Проверьте настройки", "Квазар не смог применить или вернуть настройки. Подробности в разделе «Квазар».", Glyph.Ember, () => ShowWindow("quasar"));
-        // Игра запущена: интерфейс выгружается, чтобы не занимать ни память, ни видеокарту.
-        if (q.Game is not null) _window?.StepAside();
     }
 
     void OnRecorded(Session s)

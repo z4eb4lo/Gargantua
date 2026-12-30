@@ -22,6 +22,7 @@ public static unsafe class Bench
 {
     public static Measurement Run(bool quasar, Action<string, double>? progress = null, CancellationToken stop = default)
     {
+        stop.ThrowIfCancellationRequested();
         var letters = DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true, DriveFormat: "NTFS" }).Select(d => d.Name[0]).ToArray();
         progress?.Invoke("Память", 0);
         var memory = Memory(stop);
@@ -33,6 +34,7 @@ public static unsafe class Bench
             progress?.Invoke($"Диск {letter}:", 0.6 + 0.4 * disks.Count / letters.Length);
             disks.Add(Disk(letter, stop));
         }
+        stop.ThrowIfCancellationRequested();
         progress?.Invoke("Готово", 1);
         return new(DateTime.UtcNow, memory, cpu, disks, quasar);
     }
@@ -62,6 +64,7 @@ public static unsafe class Bench
             nint* last = null, first = null;
             foreach (var p in pages)
             {
+                stop.ThrowIfCancellationRequested();
                 random.Shuffle(slots);
                 foreach (var s in slots)
                 {
@@ -147,8 +150,9 @@ public static unsafe class Bench
 
     static CpuScore Cpu(CancellationToken stop)
     {
+        stop.ThrowIfCancellationRequested();
         var single = 0.0;
-        var solo = new Thread(() => single = Work(TimeSpan.FromSeconds(2))) { Priority = ThreadPriority.Highest };
+        var solo = new Thread(() => single = Work(TimeSpan.FromSeconds(2), stop)) { Priority = ThreadPriority.Highest };
         solo.Start();
         solo.Join();
         stop.ThrowIfCancellationRequested();
@@ -157,20 +161,28 @@ public static unsafe class Bench
         var total = 0.0;
         var gate = new Lock();
         var span = TimeSpan.FromSeconds(10);
-        var crew = Enumerable.Range(0, Environment.ProcessorCount).Select(_ => new Thread(() => { var w = Work(span); lock (gate) total += w; }) { IsBackground = true }).ToArray();
-        foreach (var t in crew) t.Start();
-        Thread.Sleep(1000); // разгон до рабочей частоты
-        meter.Read();
+        var crew = Enumerable.Range(0, Environment.ProcessorCount).Select(_ => new Thread(() => { var w = Work(span, stop); lock (gate) total += w; }) { IsBackground = true }).ToArray();
         var clocks = new List<int>();
-        while (crew[0].IsAlive && clocks.Count < 8) { Thread.Sleep(1000); clocks.Add(meter.Read().Mhz); }
-        foreach (var t in crew) t.Join();
+        var started = 0;
+        try
+        {
+            foreach (var t in crew) { t.Start(); started++; }
+            if (!stop.WaitHandle.WaitOne(1000)) // разгон до рабочей частоты
+            {
+                meter.Read();
+                while (crew[0].IsAlive && clocks.Count < 8 && !stop.WaitHandle.WaitOne(1000))
+                    clocks.Add(meter.Read().Mhz);
+            }
+        }
+        finally { for (var i = 0; i < started; i++) crew[i].Join(); }
         stop.ThrowIfCancellationRequested();
+        if (clocks.Count == 0) throw new InvalidOperationException("Не удалось измерить частоту процессора");
         return new(single, total, (int)clocks.Average(), clocks.Min());
     }
 
     /// Смесь целых и дробных вычислений с непредсказуемыми ветвлениями, как в игровой логике. Умещается в кэш, память не участвует.
     [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
-    static double Work(TimeSpan time)
+    static double Work(TimeSpan time, CancellationToken stop)
     {
         var table = stackalloc double[512];
         for (var i = 0; i < 512; i++) table[i] = Math.Sin(i);
@@ -178,7 +190,8 @@ public static unsafe class Bench
         double y = 1;
         long steps = 0;
         var from = Stopwatch.GetTimestamp();
-        while (Stopwatch.GetElapsedTime(from) < time)
+        // Исключение отмены бросит вызывающий поток, когда все исполнители уже остановлены.
+        while (!stop.IsCancellationRequested && Stopwatch.GetElapsedTime(from) < time)
         {
             for (var i = 0; i < 100_000; i++)
             {
@@ -205,7 +218,7 @@ public static unsafe class Bench
             var fastest = 0.0;
             foreach (var place in (double[])[0.05, 0.4, 0.7])
             {
-                fastest = Math.Max(fastest, Stream(letter, (long)(size * place)));
+                fastest = Math.Max(fastest, Stream(letter, (long)(size * place), stop));
                 stop.ThrowIfCancellationRequested();
             }
 
@@ -214,8 +227,10 @@ public static unsafe class Bench
             var until = Stopwatch.GetTimestamp() + (long)(1.5 * Stopwatch.Frequency);
             while (Stopwatch.GetTimestamp() < until)
             {
+                stop.ThrowIfCancellationRequested();
                 var from = Stopwatch.GetTimestamp();
-                Kernel32.ReadAt(volume, buffer, small, random.NextInt64(size / small) * small);
+                if (Kernel32.ReadAt(volume, buffer, small, random.NextInt64(size / small) * small) != small)
+                    throw new IOException($"Диск {letter}: получен неполный блок");
                 times.Add(Stopwatch.GetElapsedTime(from).TotalMicroseconds);
             }
             times.Sort();
@@ -225,22 +240,30 @@ public static unsafe class Bench
     }
 
     /// Чтение подряд в четыре руки: одной очередью быстрый NVMe не нагрузить.
-    static double Stream(char letter, long start)
+    static double Stream(char letter, long start, CancellationToken stop)
     {
         const int block = 1 << 20, hands = 4;
         start = start / block * block;
         long next = 0, bytes = 0;
         var from = Stopwatch.GetTimestamp();
-        var crew = Enumerable.Range(0, hands).Select(_ => new Thread(() =>
+        // Ошибка одного чтения должна дойти до окна, иначе исключение в потоке завершит весь агент.
+        Parallel.For(0, hands, new ParallelOptions { CancellationToken = stop, MaxDegreeOfParallelism = hands }, _ =>
         {
             using var volume = Kernel32.Open($@"\\.\{letter}:", Kernel32.GenericRead, Kernel32.NoBuffering);
             var buffer = (byte*)NativeMemory.AlignedAlloc(block, 4096);
-            while (Stopwatch.GetElapsedTime(from).TotalSeconds < 0.8)
-                Interlocked.Add(ref bytes, Kernel32.ReadAt(volume, buffer, block, start + (Interlocked.Increment(ref next) - 1) * block));
-            NativeMemory.AlignedFree(buffer);
-        }) { IsBackground = true }).ToArray();
-        foreach (var t in crew) t.Start();
-        foreach (var t in crew) t.Join();
+            try
+            {
+                while (!stop.IsCancellationRequested && Stopwatch.GetElapsedTime(from).TotalSeconds < 0.8)
+                {
+                    var read = Kernel32.ReadAt(volume, buffer, block, start + (Interlocked.Increment(ref next) - 1) * block);
+                    if (read == 0) break;
+                    Interlocked.Add(ref bytes, read);
+                }
+            }
+            finally { NativeMemory.AlignedFree(buffer); }
+        });
+        stop.ThrowIfCancellationRequested();
+        if (bytes == 0) throw new IOException($"Диск {letter}: нет данных для замера");
         return bytes / Stopwatch.GetElapsedTime(from).TotalSeconds / 1e6;
     }
 }
@@ -250,15 +273,24 @@ public sealed class BenchStore(string path)
 {
     const int Keep = 20;
 
-    public IReadOnlyList<Measurement> List()
+    public IReadOnlyList<Measurement> List() => Read() ?? [];
+
+    List<Measurement>? Read()
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<List<Measurement>>(File.ReadAllBytes(path)) ?? [] : []; }
-        catch (Exception e) when (e is JsonException or IOException) { Log.Write($"История замеров не читается: {e.Message}"); return []; }
+        try
+        {
+            var history = JsonSerializer.Deserialize<List<Measurement>>(File.ReadAllBytes(path));
+            if (history is null || history.Any(m => m is not { Cpu: not null, Memory: not null, Disks: not null } || m.Disks.Any(d => d is null)))
+                throw new JsonException("В истории есть неполный замер");
+            return history;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return []; }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { Log.Write($"История замеров не читается: {e.Message}"); return null; }
     }
 
     public void Add(Measurement m)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(List().Prepend(m).Take(Keep)));
+        var history = Read() ?? throw new InvalidOperationException("Не удалось прочитать историю замеров. Файл bench.json оставлен без изменений.");
+        StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(history.Prepend(m).Take(Keep)));
     }
 }

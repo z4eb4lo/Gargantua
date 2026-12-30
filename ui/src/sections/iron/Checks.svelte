@@ -8,6 +8,7 @@
   import type { PartId } from '../../scene/twin'
 
   let open = $state<string | null>(null), busy = $state(false)
+  const blocked = $derived(busy || app.preview || !!app.job || !!app.quasar.game || app.quasar.mood !== 'off' || !app.visible || app.section !== 'iron')
   const all = $derived(app.machine?.checks ?? [])
   // Починенное остаётся сверху: его ещё могут захотеть вернуть.
   const loud = $derived(all.filter(c => c.grade !== 'good' || c.canUndo)), quiet = $derived(all.filter(c => c.grade === 'good' && !c.canUndo))
@@ -34,11 +35,11 @@
         {#if c.warning}<p class="warning">{c.warning}</p>{/if}
         {#if c.fix || c.canUndo || c.goto}
           <div class="acts">
-            {#if c.fix && c.warning}<HoldButton text={c.fix} danger disabled={busy} done={() => fix(c)} />
-            {:else if c.fix}<button class="pill" disabled={busy} onclick={() => fix(c)}>{c.fix}</button>{/if}
-            {#if c.goto === 'features'}<button class="pill" onclick={() => app.open('features')}>Открыть компоненты Windows</button>
+            {#if c.fix}<HoldButton text={c.fix} danger={!!c.warning} disabled={blocked || open !== c.id} done={() => fix(c)} />{/if}
+            {#if c.goto === 'features'}<button class="pill" disabled={app.preview} onclick={() => app.open('features')}>Открыть компоненты Windows</button>
             {:else if c.goto}<button class="pill" onclick={() => app.go(c.goto as Section)}>К чистке диска</button>{/if}
-            {#if c.canUndo}<button class="link" disabled={busy} onclick={() => fix(c, true)}>Вернуть как было</button>{/if}
+            {#if c.canUndo}<HoldButton text="Вернуть как было" disabled={blocked || open !== c.id} done={() => fix(c, true)} />{/if}
+            {#if c.fix || c.canUndo}<span class="mono">{app.preview ? 'Режим просмотра' : app.quasar.game ? 'Сначала закройте игру' : app.quasar.mood !== 'off' ? 'Погасите квазар' : 'Удерживайте кнопку'}</span>{/if}
             {#if c.restart && c.fix}<span class="mono">нужна перезагрузка</span>{/if}
           </div>
         {/if}

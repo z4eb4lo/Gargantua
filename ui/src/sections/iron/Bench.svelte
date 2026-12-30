@@ -24,8 +24,8 @@
     <div class="run"><p>{app.benchStep?.stage}</p><i><u style:scale="{app.benchStep?.fraction ?? 0} 1"></u></i></div>
     <button class="link" onclick={() => app.stop()}>Остановить</button>
   {:else}
-    <button class="pill" disabled={!!app.job} onclick={() => app.measure()}>{now ? 'Измерить снова' : 'Измерить'}</button>
-    <p class="mono">{now ? `${ago(now.at)} в ${clock(now.at)}${now.quasar ? ', с квазаром' : ''}` : 'Минута полной нагрузки. На диски ничего не пишу.'}</p>
+    <button class="pill" disabled={!!app.job || !!app.quasar.game} onclick={() => app.measure()}>{now ? 'Измерить снова' : 'Измерить'}</button>
+    <p class="mono">{app.quasar.game ? 'Перед замером закройте игру' : now ? `${ago(now.at)} в ${clock(now.at)}${now.quasar ? ', с квазаром' : ''}` : 'Около 30 секунд. Полная нагрузка на процессор, диски только читаются.'}</p>
   {/if}
 </div>
 

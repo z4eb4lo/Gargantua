@@ -31,7 +31,7 @@ public sealed class Agent : IDisposable
     public SessionRecorder Recorder { get; }
     public QuasarController Quasar { get; }
     public Quarantine Quarantine { get; } = new(Home.Folder);
-    public SessionStore Sessions { get; } = new(Home.At("sessions", ""));
+    public SessionStore Sessions { get; }
     public BenchStore Measurements { get; } = new(Home.At("bench.json"));
     public Repairs Repairs { get; }
     public AppSettings Settings { get; private set; }
@@ -41,7 +41,8 @@ public sealed class Agent : IDisposable
     /// standIn: программа, которую на проверке выдают за Genshin.
     public Agent(string? standIn = null)
     {
-        _standIn = standIn is null ? null : new("genshin", "Genshin Impact", Path.GetDirectoryName(standIn)!, [Path.GetFileName(standIn)], "проверка");
+        _standIn = standIn is null ? null : new("genshin", "Тестовая игра", Path.GetDirectoryName(standIn)!, [Path.GetFileName(standIn)], "проверка");
+        Sessions = new(Home.At(_standIn is null ? "sessions" : "test-sessions", ""));
         Settings = AppSettings.Load(_settingsPath);
         Gpu = Nvml.Open();
         Sensors = new(Gpu);
@@ -68,7 +69,7 @@ public sealed class Agent : IDisposable
     {
         lock (_gate)
         {
-            if (DateTime.UtcNow - _library.At > LibraryFresh) _library = (DateTime.UtcNow, _standIn is null ? GameLibrary.Find() : [_standIn, .. GameLibrary.Find().Where(g => g.Id != _standIn.Id)]);
+            if (DateTime.UtcNow - _library.At > LibraryFresh) _library = (DateTime.UtcNow, _standIn is null ? GameLibrary.Find() : [_standIn]);
             return _library.Games;
         }
     }
@@ -118,6 +119,7 @@ public sealed class Agent : IDisposable
 
     public void Repair(string id, bool undo) => Alone("настройка железа", _ =>
     {
+        if (Watcher.Now is not null) throw new InvalidOperationException("Перед настройкой железа закройте игру");
         if (Quasar.Mood != QuasarMood.Off || Quasar.Engine.HasLeftovers)
             throw new InvalidOperationException("Сначала погасите квазар и дождитесь возврата настроек");
         if (undo) Repairs.Undo(id); else Repairs.Fix(id);
@@ -167,7 +169,9 @@ public sealed class Agent : IDisposable
 
     public Measurement Measure(Action<string, double> report) => Alone("замеры", stop =>
     {
+        if (Watcher.Now is not null) throw new InvalidOperationException("Перед замером закройте игру");
         var m = Bench.Run(Quasar.Mood == QuasarMood.On, report, stop);
+        stop.ThrowIfCancellationRequested();
         Measurements.Add(m);
         return m;
     });

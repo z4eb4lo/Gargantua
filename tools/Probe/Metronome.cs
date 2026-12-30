@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Gargantua.Core.Platform;
+using Gargantua.Core.Quasar.Stages;
 using Gargantua.Core.Recorder;
 
 /// Окно Direct3D с заранее известным ритмом кадров: эталон для счётчика.
@@ -12,6 +13,13 @@ static partial class Metronome
     [LibraryImport("user32")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool DestroyWindow(nint window);
+
+    [StructLayout(LayoutKind.Sequential)] struct Message { public nint Window; public uint Id; public nuint W; public nint L; public uint Time; public int X, Y; public uint Private; }
+    [LibraryImport("user32", EntryPoint = "PeekMessageW")]
+    private static partial int PeekMessage(out Message message, nint window, uint first, uint last, uint remove);
+    [LibraryImport("user32", EntryPoint = "DispatchMessageW")]
+    private static partial nint DispatchMessage(in Message message);
+    [LibraryImport("user32")] private static partial int IsWindowVisible(nint window);
 
     /// Рисует с заданным шагом, раз в секунду вставляя рывок, и печатает собственный итог последней строкой.
     public static void Run(double stepMs, double hitchMs, int seconds, bool front = false)
@@ -25,8 +33,15 @@ static partial class Metronome
         long last = 0, end = Stopwatch.GetTimestamp() + seconds * Stopwatch.Frequency;
         var next = Stopwatch.GetTimestamp();
         var n = 0;
+        var active = 0;
         while (Stopwatch.GetTimestamp() < end)
         {
+            if (front)
+            {
+                while (PeekMessage(out var message, 0, 0, 0, 1) != 0) DispatchMessage(in message);
+                if (IsWindowVisible(window) == 0) break;
+                if (BackgroundScout.FrontPid() == Environment.ProcessId) active++;
+            }
             n++;
             next += (long)((n % (int)(1000 / stepMs) == 0 ? hitchMs : stepMs) * tick);
             while (Stopwatch.GetTimestamp() < next) Thread.SpinWait(20);
@@ -36,6 +51,7 @@ static partial class Metronome
             if (last != 0) frames.Add((float)((now - last) / tick));
             last = now;
         }
+        if (front) Console.WriteLine($"Метроном на переднем плане: {active}/{n} кадров");
         Console.WriteLine(FrameStats.Of(frames.ToArray()));
         DestroyWindow(window);
     }

@@ -3,7 +3,7 @@
   import { fade } from 'svelte/transition'
   import { arrange, GAP, TAIL, type Callout, type Lead } from '../lib/callouts'
   import { director, panelWidth } from '../lib/director'
-  import { num, plural } from '../lib/format'
+  import { count, num } from '../lib/format'
   import { parts } from '../lib/hardware'
   import { sound } from '../lib/sound'
   import { app } from '../lib/state.svelte'
@@ -19,8 +19,15 @@
 
   const list = $derived(parts()), part = $derived(list.find(p => p.id === app.part))
   const by = $derived((g: string) => app.machine?.checks.filter(c => c.grade === g).length ?? 0)
-  const HEADS = ['', 'Одна беда', 'Две беды', 'Три беды', 'Четыре беды']
-  const head = $derived(!app.machine ? 'Осматриваю.' : by('bad') ? `${HEADS[by('bad')] ?? 'Много бед'}, остальное в строю.` : by('warn') ? 'Беды нет, но есть к чему присмотреться.' : 'Железо в порядке.')
+  const head = $derived.by(() => {
+    if (!app.machine) return 'Осматриваю.'
+    const bad = by('bad'), warn = by('warn')
+    if (!bad && !warn) return 'Железо в порядке.'
+    return [
+      bad ? count(bad, 'проблема', 'проблемы', 'проблем') : '',
+      warn ? count(warn, 'предупреждение', 'предупреждения', 'предупреждений') : '',
+    ].filter(Boolean).join(' и ') + '.'
+  })
 
   const LEADS: Record<PartId, Lead> = {
     gpu: { x: 0.08, y: 0.58, dx: -42, dy: 20 }, cpu: { x: 0.48, y: 0.14, dx: 16, dy: -46 }, ram: { x: 0.88, y: 0.32, dx: 38, dy: -42 }, board: { x: 0.56, y: 0.09, dx: 60, dy: -76 },
@@ -99,7 +106,7 @@
   <div class="panel">
     <div class="top">
       {#key head}<h1 in:fade={{ duration: 400 }}>{head}</h1>{/key}
-      <p>{#if app.machine}{num(app.machine.checks.length)} {plural(app.machine.checks.length, 'проверка', 'проверки', 'проверок')}, {num(by('good'))} без замечаний. {/if}Выберите деталь своего ПК. Вращайте её мышью, приближайте колёсиком.</p>
+      <p>{app.machine ? `${count(app.machine.checks.length, 'проверка', 'проверки', 'проверок')}, ${num(by('good'))} без замечаний. ` : ''}Выберите деталь своего ПК. Вращайте её мышью, приближайте колёсиком.</p>
       <Tabs tabs={TABS} bind:at={tab} label="Железо" />
     </div>
     <div class="scroll fade" role="tabpanel">

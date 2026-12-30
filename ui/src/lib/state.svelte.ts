@@ -112,7 +112,7 @@ class App {
     const key = Date.now()
     this.notice = { text, bad, key }
     if (bad) sound.fail()
-    setTimeout(() => { if (this.notice?.key === key) this.notice = null }, bad ? 9000 : 5000)
+    else setTimeout(() => { if (this.notice?.key === key) this.notice = null }, 5000)
   }
 
   /** Одна тяжёлая работа за раз. Ошибка показывается человеку, а не теряется. */

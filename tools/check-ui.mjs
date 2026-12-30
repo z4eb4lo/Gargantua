@@ -107,6 +107,33 @@ async function check() {
     expect(await press(action) === (action === 'full' ? 1 : 0), `Удержание: ${action}`)
   app.go('iron')
   await until(() => app.machine && document.querySelector('.picker'))
+  const machine = app.machine
+  app.machine = { ...machine, checks: ['bad', 'bad', 'warn', 'note', 'good'].map((grade, i) => ({ ...machine.checks[0], id: `grade${i}`, grade })) }
+  await delay(550)
+  const top = document.querySelector('.panel .top')
+  expect(!/\.[А-ЯЁ]/.test(top.querySelector('p').innerText), 'Склеены предложения в сводке осмотра')
+  expect(!/остальное в строю/i.test(top.innerText) && /предупрежден/i.test(top.innerText), 'Сводка осмотра скрывает предупреждение')
+  app.machine = { ...app.machine, checks: [{ ...app.machine.checks[0], grade: 'good' }] }
+  await delay(500)
+  expect(/в порядке|без проблем/i.test(top.querySelector('h1').innerText), 'Сводка без ошибок не показывает результат проверки')
+  app.machine = { ...app.machine, checks: [{ ...app.machine.checks[0], grade: 'bad', fix: 'Применить', warning: null, canUndo: true, goto: null }] }
+  await delay(120)
+  document.querySelector('.panel li.bad > button').click()
+  await until(() => document.querySelector('.panel li.bad .acts'))
+  expect(!document.querySelector('.panel li.bad .acts .pill:enabled') && document.querySelector('.panel li.bad .acts [title="Держите"]:enabled'), 'Изменение железа доступно обычным щелчком')
+  app.preview = true
+  await delay(80)
+  expect(!document.querySelector('.panel li.bad .acts button:enabled'), 'Кнопка починки активна при просмотре')
+  app.preview = false
+  app.quasar = { ...app.quasar, game: { id: 'test', name: 'Проба' } }
+  await delay(80)
+  expect(!document.querySelector('.panel li.bad .acts button:enabled'), 'Во время игры можно менять постоянные параметры железа')
+  ;[...document.querySelectorAll('button')].find(el => el.innerText === 'Замеры').click()
+  await until(() => document.querySelector('.panel .go button'))
+  expect(!document.querySelector('.panel .go button:enabled') && /игр/i.test(document.querySelector('.panel .go').innerText), 'Во время игры можно запустить нагрузку на все ядра')
+  app.quasar = { ...app.quasar, game: null }
+  app.part = null
+  app.machine = machine
   const { parts } = await load('hardware')
   const display = () => parts().find(p => p.id === 'screen')
   const mode = (hz, remote) => {
@@ -127,6 +154,9 @@ async function check() {
   app.latency = { seconds: 0, calls: 0, worst: 0, drivers: [] }
   await delay(80)
   expect(!/тихо|NaN|∞|Infinity/.test(latency()), 'Пустое измерение выдано за отсутствие задержек')
+  app.say('Ошибка записи', true)
+  await delay(120)
+  expect(document.querySelector('[role=alert]')?.innerText.includes('Ошибка записи'), 'Не объявлена ошибка сохранения')
   return { total, problems }
 }
 

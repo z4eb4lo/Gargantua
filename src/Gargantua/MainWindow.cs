@@ -167,8 +167,11 @@ public sealed partial class MainWindow : Form
     public void StepAside()
     {
         if (Visible) Hide();
+        _cooling.Stop();
         if (!_agent.IsBusy) { Unload(); return; }
+        // Игра прервала замеры или скан: выгрузить окно, как только исполнители отработают отмену.
         Notify("visible", false);
+        _cooling.Interval = 250;
         _cooling.Start();
     }
 
@@ -188,9 +191,14 @@ public sealed partial class MainWindow : Form
         if (e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
-            Hide();
-            Notify("visible", false);
-            _cooling.Start();
+            if (_agent.Watcher.Now is not null) StepAside();
+            else
+            {
+                Hide();
+                Notify("visible", false);
+                _cooling.Interval = (int)KeepWarm.TotalMilliseconds;
+                _cooling.Start();
+            }
         }
         base.OnFormClosing(e);
     }

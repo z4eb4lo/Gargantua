@@ -109,7 +109,7 @@
 
 {#if app.notice}
   {#key app.notice.key}
-    <div class={['notice', { bad: app.notice.bad }]} in:fly={{ y: 16, duration: 400 }} out:fade={{ duration: 160 }} role="status">{app.notice.text}<button aria-label="Закрыть" onclick={() => { app.notice = null; sound.tap(false) }}><Icon name="close" size={16} /></button></div>
+    <div class={['notice', { bad: app.notice.bad }]} in:fly={{ y: 16, duration: 400 }} out:fade={{ duration: 160 }} role={app.notice.bad ? 'alert' : 'status'}>{app.notice.text}<button aria-label="Закрыть" onclick={() => { app.notice = null; sound.tap(false) }}><Icon name="close" size={16} /></button></div>
   {/key}
 {/if}
 
@@ -120,7 +120,8 @@
   main { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
   .section { position: absolute; inset: 0; }
   .notice { display: flex; align-items: center; gap: 14px; position: absolute; z-index: 9; left: 50%; bottom: 34px; translate: -50% 0; max-width: min(720px, 80vw); padding: 13px 24px; border-radius: 26px; background: rgb(20 17 14 / .96); box-shadow: inset 0 0 0 1px rgb(244 239 230 / .18), 0 20px 60px rgb(0 0 0 / .6); font-size: 14.5px; user-select: text; }
-  .notice button { width: 28px; height: 28px; margin: -4px -10px -4px 0; display: grid; place-items: center; border-radius: 50%; color: var(--soft); }
+  .notice { overflow-wrap: anywhere; max-height: 45vh; overflow-y: auto; }
+  .notice button { flex: none; width: 36px; height: 36px; margin: -4px -10px -4px 0; display: grid; place-items: center; border-radius: 50%; color: var(--soft); }
   .notice button:hover { color: var(--paper); background: rgb(244 239 230 / .1); }
   .bad { box-shadow: inset 0 0 0 1px var(--danger), 0 20px 60px rgb(0 0 0 / .6); }
 </style>
