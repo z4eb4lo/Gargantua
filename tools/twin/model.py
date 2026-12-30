@@ -40,6 +40,7 @@ class Look:
     both: bool = False
     more: dict = field(default_factory=dict)  # расширения glTF
     glow: str | None = None
+    uv: bool = False            # выгрузить развёртку без картинок: их подставит приложение
 
 
 class Model:
@@ -139,7 +140,7 @@ def finish(model: Model, work: pathlib.Path, quick=False):
             look = model.looks[NAMES[m]]
             k = np.repeat(piece.m == m, 3)
             p, n, uv = piece.p[k], piece.n[k], piece.uv[k]
-            has = look.sheet is not None or look.tile > 0
+            has = look.sheet is not None or look.tile > 0 or look.uv
             if has and np.isnan(uv).any(): raise ValueError(f'{key}/{look.name}: развёртка не задана')
             col = second = None
             if look.ao == 'vertex':

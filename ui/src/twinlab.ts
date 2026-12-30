@@ -177,9 +177,11 @@ function pose(v: View, w: number, h: number, now: Light) {
     l.target.position.copy(mid)
     l.intensity = power * far * far
     l.shadow.camera.near = far - r * 1.2; l.shadow.camera.far = far + r * 1.2
+    l.shadow.normalBias = Math.max(0.008, r * 0.016)   // тексель тени растёт вместе с деталью
     l.shadow.camera.updateProjectionMatrix()
     l.updateMatrixWorld(); l.target.updateMatrixWorld()
   }
+  key.shadow.normalBias = Math.max(0.006, r * 0.008)
   const s = key.shadow.camera
   s.left = s.bottom = -r; s.right = s.top = r; s.near = r; s.far = r * 5
   s.updateProjectionMatrix()

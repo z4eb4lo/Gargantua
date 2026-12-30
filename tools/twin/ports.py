@@ -1,10 +1,8 @@
 """Разъёмы материнской платы: слоты памяти и PCIe, питание, колодки, SATA, задняя панель. Всё стоит на плоскости z = 0."""
-import math
-
 import numpy as np
 
 from bits import Bits
-from kit import BOTTOM, Piece, bar, block, cap, disc, join, lathe, loop, plate, rect, region, rounded, tube
+from kit import BOTTOM, TOP, Piece, arc, bar, block, cap, disc, join, lathe, plate, rect, region, rounded, tube
 
 
 def rails(b: Bits, length, width, slot, h, pins, pitch, key=None, tone='nylon', metal='gold') -> Piece:
@@ -12,26 +10,32 @@ def rails(b: Bits, length, width, slot, h, pins, pitch, key=None, tone='nylon', 
     side = (width - slot) / 2
     wall = bar(length, side, 0, h, top=.4, seg=1).without(BOTTOM)
     parts = [b.c(wall.many([(0, e * (slot + side) / 2) for e in (-1, 1)]), tone), b.c(cap([block(0, 0, length, slot + .1)], h * .28), 'deep')]
-    # полка с гнёздами контактов: узкие тёмные окна и язычки в них
-    up, inner = cap([block(0, 0, pitch * .56, side * .34)], 0), bar(pitch * .34, .24, h * .3, h - .35).without(BOTTOM)
-    parts.append(b.c(up.many([(x, e * (slot / 2 + side * .24), h + .006) for x in pins for e in (-1, 1)]), 'deep'))
-    parts.append(b.c(inner.many([(x, e * (slot / 2 - .06)) for x in pins for e in (-1, 1)]), metal))
+    # полка с гнёздами контактов: узкие тёмные окна, а в щели под ними кончики пружин
+    up, tip = cap([block(0, 0, pitch * .56, side * .34)], 0), cap([block(0, 0, pitch * .46, .4)], h * .74)
+    parts.append(b.c(up.many([(x, e * (slot / 2 + side * .24), h + .03) for x in pins for e in (-1, 1)]), 'deep'))
+    parts.append(b.c(tip.many([(x, e * (slot / 2 - .2)) for x in pins for e in (-1, 1)]), metal))
     if key is not None: parts.append(b.c(bar(1.5, slot + .1, 0, h - .25, x=key), tone))
     return join(parts)
 
 
 def dimm(b: Bits) -> Piece:
-    """Слот DDR4 вдоль x с башнями и защёлками по концам."""
+    """Слот DDR4 вдоль x; защёлка только в +x, другой конец глухой, как на этой плате."""
     L, w, h = 142.4, 7.3, 8.4
     pins = np.concatenate([-63.325 + .85 * np.arange(77), 7.225 + .85 * np.arange(67)])
     parts = [rails(b, L - 17, w, 2.2, h, pins[np.abs(pins) < L / 2 - 9], .85, 4.25)]
-    tower = plate(region(rect(-5, -w / 2, 4, w / 2, .5, 2), rect(-6, -1.15, 1.6, 1.15)), 0, 11.6, .5, seg=2, hole=.2, caps=(False, True)) if False else join(
-        *[bar(9, 2.45, 0, 11.6, r=.3, top=.45, seg=2, n=1, y=e * 2.43).without(BOTTOM) for e in (-1, 1)], bar(2.6, 2.6, 0, 6.5, top=.3, seg=1, x=3.1).without(BOTTOM))
+    tower = join(*[bar(9, 2.45, 0, 11.6, r=.3, top=.45, seg=2, n=1, y=e * 2.43).without(BOTTOM) for e in (-1, 1)], bar(2.6, 2.6, 0, 6.5, top=.3, seg=1, x=3.1).without(BOTTOM))
     lever = plate([rounded([(-1.6, 1.0), (3.3, 1.0), (3.9, 8.5), (6.3, 15.4), (5.8, 17.2), (2.4, 17.6), (.6, 15.8), (1.2, 12.4), (-1.6, 9.6)], [.4, .6, 2, 1, .8, .9, 1, 1.4, .8], 3)], -1.9, 1.9, .3, .3, seg=2).face('-y')
     grip = bar(.5, 3.2, 0, .5, top=.15, seg=1).without(BOTTOM)
     end = b.c(join(tower, lever), 'nylon') + b.c(grip.many([(3.1 + i * .95, 0, 17.35 - i * .06) for i in range(3)]), 'black')
-    parts += [end.at(L / 2 - 8.2), end.turn('z', 180).at(-L / 2 + 8.2)]
+    parts += [end.at(L / 2 - 8.2), b.c(bar(9, w, 0, 10.2, r=.5, top=.5, seg=2, n=2, x=-L / 2 + 4.6).without(BOTTOM), 'nylon')]
     return join(parts)
+
+
+def m2(b: Bits) -> Piece:
+    """Гнездо M.2 вдоль y, щель смотрит в -x."""
+    body = join(bar(7.3, 21.9, 0, 1.3, r=.3, top=.15, seg=1, n=1), bar(5.4, 21.9, 2.4, 4.2, r=.3, top=.25, seg=1, n=1, x=.95), bar(2.6, 21.9, 0, 4.2, r=.2, seg=1, n=1, x=2.35)).without(BOTTOM)
+    rows = [(i - 33) * .3 for i in range(67) if not 57 <= i <= 62]
+    return join(b.c(body, 'nylon'), b.c(cap([block(0, 0, 1.6, .17)], 1.34).many([(-2.2, y) for y in rows]), 'gold'), b.c(bar(.9, .3, 0, .35).without(BOTTOM).many([(3.9, (i - 16) * .6) for i in range(33)]), 'tin'))
 
 
 def pcie(b: Bits, lanes=16, armour=False, latch=True) -> Piece:
@@ -92,6 +96,7 @@ def sata_pair(b: Bits) -> Piece:
     hole = lambda z: rounded([(-5.6, z - 1.5), (5.6, z - 1.5), (5.6, z + 1.9), (4.0, z + 1.9), (4.0, z + .9), (-5.6, z + .9)], .15, 1)
     face = plate(region(rect(-8.3, 0, 8.3, 14.6, .5, 2), hole(3.9), hole(10.7)), -4, 0, .3, seg=2, hole=.2, caps=(False, True)).face('+x')
     parts = [b.c(face, 'nylon'), b.c(bar(10.8, 16.4, 0, 14.4, r=.4, top=.4, seg=2, n=2, x=-9.2).without(BOTTOM), 'nylon'), b.c(plate([rect(-8, .4, 8, 14)], -6, -3.6, caps=(False, True)).face('+x'), 'deep')]
+    parts.append(b.c(cap([block(0, 0, 7.4, .8)], 14.44).many([(-9.4, e * 4.6) for e in (-1, 1)]), 'deep'))   # облегчающие пазы сверху
     for z in (3.9, 10.7):
         parts.append(b.c(plate([rect(-5.2, z - .3, 4.6, z + .75)], -4, -.7, .1, seg=1).face('+x'), 'black'))
         parts.append(b.c(bar(.75, 2.9, 0, .08).without(BOTTOM).turn('z', 90).many([(-2.2, (i - 3) * 1.27 - .3, z + .76) for i in range(7)]), 'gold'))
@@ -158,21 +163,35 @@ def back_panel(b: Bits) -> Piece:
         parts.append(b.c(lathe([(2.6, -.6), (2.0, -.8), (1.75, -1.2), (1.75, -6)], 20).turn('y', -90).at(-122.9, y, z), 'steel'))
     face(plate([block(7.7, 6.4, 9.4, 9., .4, 2)], 116, 123.2, .2, seg=1, caps=(False, True)), 'nylon')
     face(plate([rounded([(4.5, 3.4), (5.4, 2.6), (10., 2.6), (10.9, 3.4), (10.9, 9.6), (4.5, 9.6)], .3, 1)], 123, 123.6, .15, seg=1, caps=(False, True)), 'black')
-    # кожухи разъёмов за щитком
-    for y0, y1, z, x in ((98.5, 113.9, 34.8, -99.4), (73., 92.4, 20.6, -103.8), (49.9, 65., 16.8, -105.6), (24., 42.9, 32.4, -94.8)):
-        parts.append(b.c(bar(x + 122.4, y1 - y0, 0, z, r=.4, top=.3, seg=1, n=1, x=(x - 122.4) / 2, y=(y0 + y1) / 2).without(BOTTOM), 'steel'))
-    parts.append(b.c(bar(21.4, 26.2, 0, 38, r=.5, top=.5, seg=1, n=1, x=-111.7, y=-14.7).without(BOTTOM), 'nylon'))
     return join(parts)
+
+
+def shield(b: Bits) -> Piece:
+    """Чёрный щиток панели с подписями; рисунок лежит на общем листе в половину натуры."""
+    s = b.sheet
+    y0, y1, z0, z1 = SHIELD
+    x, y, uv = s.place((y1 - y0) / 2, (z1 - z0) / 2)
+    s.box(x + (y1 - y0) / 4, y + (z1 - z0) / 4, (y1 - y0) / 2 + .2, (z1 - z0) / 2 + .2, color='#141518', rough=.5, metal=.3)
+    at = lambda py, pz: (x + (y1 - py) / 2, y + (pz - z0) / 2)
+    ink = dict(color='#c9ccce', rough=.55, metal=0.)
+    for k in range(9):  # косые полосы серии
+        a, c = at(74 - k * 5.4, 36.)
+        s.area(np.array([(a, c), (a + 1.3, c), (a + 2.5, c + 2.6), (a + 1.2, c + 2.6)]), color='#33363a')
+    # подписи стоят прямо, когда плата в корпусе: верх к +y, строка идёт вдоль z
+    for t, py, pz, h in (('USB 2.0', 96.9, 8.2, 1.7), ('BIOS', 96.9, 27.6, 2.), ('DP', 71.8, 15.1, 1.8), ('HDMI', 71.8, 4.9, 1.8), ('10Gbps', 48.4, 10.6, 1.8), ('2.5G LAN', 43.4, 25.4, 1.8), ('5Gbps', 43.4, 8.2, 1.8), ('WiFi 6E', 20.6, 19., 2.),
+                         ('AUDIO', -28.4, 25.2, 1.7)): s.text(t, *at(py, pz), h / 2, 'arialbd.ttf', 'c', True, turn=90, **ink)
+    q = plate(region(rect(-y1, z0, -y0, z1, 1., 2), *cutouts()), 122.5, 123.1, .15, seg=1, hole=.12, caps=(False, True)).face('-x')
+    return b.c(q, 'soot').lay((y1, z0, y0, z1), uv, TOP, (1, 2))
 
 
 # ---------- сокет ----------
 
-def socket(b: Bits) -> tuple[Piece, Piece]:
-    """LGA1200 без процессора: (рамка, рычаг и корпус, поле контактов под свою развёртку). Координаты платы."""
-    outer = rounded([(-18.2, 12.6), (-16.7, 12.6)] + [tuple(q) for q in np.column_stack([-14.8 + 1.9 * np.cos(np.linspace(math.pi, 0, 9)), 12.6 + 1.9 * np.sin(np.linspace(math.pi, 0, 9))])] + [(-11.2, 12.6), (-6.4, 8.9), (-3.1, 5.1), (1.1, 5.1), (1.1, 12.4), (7., 12.4), (7., 5.1),
-                     (11.5, 5.1), (14.8, 8.9), (19.4, 12.6)] + [tuple(q) for q in np.column_stack([22.9 + 1.9 * np.cos(np.linspace(math.pi, 0, 9)), 12.6 + 1.9 * np.sin(np.linspace(math.pi, 0, 9))])] + [(26.85, 12.6), (26.85, 66.4), (25.2, 66.4)] + [tuple(q) for q in np.column_stack([20.6 + 4.6 * np.cos(np.linspace(0, -math.pi, 13)), 66.2 + 4.6 * np.sin(np.linspace(0, -math.pi, 13))])]
-                    + [(-7.4, 66.4)] + [tuple(q) for q in np.column_stack([-12. + 4.6 * np.cos(np.linspace(0, -math.pi, 13)), 66.2 + 4.6 * np.sin(np.linspace(0, -math.pi, 13))])] + [(-18.2, 66.4)],
-                    [.8, .3] + [0] * 9 + [2, 4, .8, .5, .5, .5, .5, .8, 4, 2] + [0] * 9 + [.8, .8, .4] + [0] * 13 + [.4] + [0] * 13 + [.8], 3)
+def socket(b: Bits) -> Piece:
+    """LGA1200 без процессора: рамка, рычаг, корпус и поле контактов. Координаты платы."""
+    bite = lambda cx, cy, r, a0, a1, n: [(x, y, 0) for x, y in arc(cx, cy, r, a0, a1, n)]
+    path = np.array([(-18.2, 12.6, .8), *bite(-14.8, 12.6, 1.9, 180, 0, 8), (-11.2, 12.6, 2), (-6.4, 8.9, 4), (-3.1, 5.1, .8), (1.1, 5.1, .5), (1.1, 12.4, .5), (7., 12.4, .5), (7., 5.1, .5), (11.5, 5.1, .8), (14.8, 8.9, 4), (19.4, 12.6, 1),
+                     *bite(22.9, 12.6, 1.9, 180, 0, 8), (26.85, 12.6, .8), (26.85, 66.4, .8), *bite(20.6, 66.4, 4.6, 0, -180, 12), *bite(-12., 66.4, 4.6, 0, -180, 12), (-18.2, 66.4, .8)], float)
+    outer = rounded(path[:, :2], path[:, 2], 3)
     window = rounded([(-13.6, 19.8), (21.6, 19.8), (21.6, 37.6), (19., 39.6), (19., 44.2), (20.8, 45.3), (23.7, 49.1), (23.7, 53.4), (18.8, 56.7), (-10.8, 56.7), (-15.7, 53.4), (-15.7, 49.1), (-12.8, 45.3), (-11., 44.2), (-11., 39.6), (-13.6, 37.6)],
                      [2.4, 2.4, .8, .8, .8, .8, .8, .8, .8, .8, .8, .8, .8, .8, .8, .8], 3)
     frame = plate(region(outer, window), 6.2, 7.5, .35, .2, seg=3, hole=.3)
@@ -196,8 +215,21 @@ def socket(b: Bits) -> tuple[Piece, Piece]:
     for x, y in ((-12.9, 65.6), (21.3, 65.6), (4.1, 6.6)):
         parts.append(b.c(lathe([(3.1, 0), (3.1, 5.6)], 20).at(x, y), 'dark-steel'))
         parts.append(b.screw(5.7, 2., 'torx').at(x, y, 5.6))
-    field_ = cap([minus_well for minus_well in region(block(4.1, 38.4, 38.3, 38.3), well[0])], 4.3)
-    return join(parts), field_
+    return join(*parts, _contacts(b, well[0]))
+
+
+def _contacts(b: Bits, well) -> Piece:
+    """Поле пружинных контактов: рисунок 40 x 40 с рельефом."""
+    s, a = b.sheet, 38.3
+    x, y, uv = s.place(a, a)
+    cx, cy = x + a / 2, y + a / 2
+    s.box(cx, cy, a + .2, a + .2, color='#0b0b0c', rough=.6, metal=0)
+    for i in range(40):
+        for j in range(40):
+            px, py = cx + (i - 19.5) * .9144, cy + (j - 19.5) * .9144
+            s.box(px, py, .74, .74, .1, color='#030303', lift=-.05)
+            s.line([(px - .17, py - .2), (px + .17, py + .2)], .3, color='#a8915f', metal=.95, rough=.32, lift=.09)
+    return b.c(cap(region(block(4.1, 38.4, a, a), well), 4.3), 'black').lay((4.1 - a / 2, 38.4 - a / 2, 4.1 + a / 2, 38.4 + a / 2), uv)
 
 
 def coin(b: Bits) -> Piece:

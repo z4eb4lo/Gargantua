@@ -93,12 +93,12 @@ class Bits:
         pad = self.c(bar(.3, .26, 0, .42, top=.04, seg=1), 'tin').without(BOTTOM)
         return join(body, pad.many([(-.75 + .5 * i, s * .42) for i in range(4) for s in (-1, 1)]))
 
-    def can(self, d=6.3, h=8., mark='#1d1f24', text=('560', '6.3V'), seed=3):
+    def can(self, d=6.3, h=8., mark='#1d1f24', text=('560', '6.3V'), seed=3, n=28, body='alu'):
         """Твердотельный конденсатор: алюминиевый стакан с пояском, на торце тёмный сектор."""
         r = d / 2
         base = self.c(bar(d + .5, d + .5, 0, .7, r=.9, top=.12, seg=1, n=2), 'black').without(BOTTOM)
-        prof = rounded([(r * .93, .7), (r, 1.1), (r, 1.9), (r * .9, 2.2), (r, 2.5), (r, h), (r * .82, h), (0, h)], [0, .15, .25, .3, .25, .55, 0, 0], 3, False)
-        body = self.c(lathe(prof, 28), 'alu')
+        prof = rounded([(r * .93, .7), (r, 1.1), (r, 1.9), (r * .9, 2.2), (r, 2.5), (r, h), (r * .82, h), (0, h)], [0, .15, .25, .3, .25, .55, 0, 0] if n > 20 else [0, 0, 0, 0, 0, .55, 0, 0], 3 if n > 20 else 1, False)
+        body = self.c(lathe(prof, n), body)
         s = self.sheet
         x, y, uv = s.place(d, d)
         cx, cy = x + r, y + r

@@ -18,23 +18,23 @@ type Triple = [number, number, number]
 interface Stand { at: Triple; turn: Triple; size: number }
 
 /** Облако: где висит каждая деталь, пока ни одна не выбрана. Единица длины 100 мм, повороты в градусах (наклон, поворот, крен). */
-const FRAME = { w: 6.5, h: 6.1 }
+const FRAME = { w: 6.9, h: 6.5 }
 const CLOUD: Record<string, Stand> = {
-  board: { at: [0.95, 0.75, -1.2], turn: [-6, -24, 5], size: 1.3 },
-  cpu: { at: [0.42, 1.72, 0.5], turn: [-14, 20, -12], size: 1.9 },
-  'ram-1': { at: [2.15, 1.98, -0.1], turn: [12, -26, 9], size: 1.12 },
-  'ram-2': { at: [2.2, 1.56, 0.08], turn: [12, -26, 9], size: 1.12 },
-  'ram-3': { at: [2.25, 1.14, 0.26], turn: [12, -26, 9], size: 1.12 },
-  'ram-4': { at: [2.3, 0.72, 0.44], turn: [12, -26, 9], size: 1.12 },
-  gpu: { at: [-0.85, -0.7, 1.0], turn: [14, 28, -5], size: 1.36 },
-  'disk-E': { at: [-2.35, 0.75, 0.6], turn: [18, 32, 22], size: 1.6 },
-  'disk-C': { at: [2.1, -0.95, 0.7], turn: [8, -26, 10], size: 1.12 },
-  'disk-D': { at: [1.15, -2.2, 0.3], turn: [14, 24, -8], size: 1.12 },
-  screen: { at: [-2.0, -2.25, -1.4], turn: [6, 26, 3], size: 0.36 },
+  board: { at: [0.55, 0.63, -1.2], turn: [-10, -21, 5], size: 1.23 },
+  cpu: { at: [-0.45, 1.88, 0.55], turn: [-14, 20, -12], size: 1.98 },
+  'ram-1': { at: [1.9, 1.88, -0.1], turn: [12, -26, 9], size: 1.12 },
+  'ram-2': { at: [1.95, 1.46, 0.08], turn: [12, -26, 9], size: 1.12 },
+  'ram-3': { at: [2, 1.04, 0.26], turn: [12, -26, 9], size: 1.12 },
+  'ram-4': { at: [2.05, 0.62, 0.44], turn: [12, -26, 9], size: 1.12 },
+  gpu: { at: [-0.98, -0.44, 1.0], turn: [14, 28, -5], size: 1.28 },
+  'disk-E': { at: [-2.38, 0.94, 0.6], turn: [-12, -23, 18], size: 1.78 },
+  'disk-C': { at: [1.99, -0.93, 0.7], turn: [8, -26, 10], size: 1.1 },
+  'disk-D': { at: [0.7, -2.04, 0.3], turn: [14, 24, -8], size: 1.11 },
+  screen: { at: [-1.77, -2.27, -0.8], turn: [6, 26, 3], size: 0.335 },
 }
 /** Лучший ракурс для крупного плана. */
 const HERO: Record<PartId, Triple> = {
-  gpu: [14, 30, 0], cpu: [24, 26, 0], ram: [10, 24, 0], board: [8, -24, 0], 'disk-C': [14, 26, 0], 'disk-D': [16, 26, 0], 'disk-E': [16, 28, 0], screen: [4, 22, 0],
+  gpu: [14, 30, 0], cpu: [24, 26, 0], ram: [10, 24, 0], board: [-20, 26, 0], 'disk-C': [14, 26, 0], 'disk-D': [16, 26, 0], 'disk-E': [-12, -23, 0], screen: [4, 22, 0],
 }
 
 /** Видеокарта усредняет края в линейном свете, и у ярких кромок получается лесенка. Поэтому храним свет сжатым, а разжимаем уже после сглаживания, в over.frag. */
@@ -86,6 +86,7 @@ export class Twin implements Layer {
   private readonly looks = new Map<PartId, { lit: { value: number }; rim: { value: T.Color } }>()
   private readonly fans: T.Object3D[] = []
   private panel: T.MeshBasicMaterial | null = null
+  private framePanel?: (aspect: number) => void
   private target: T.WebGLRenderTarget | null = null
   private loading: Promise<void> | null = null
   private wanted = false
@@ -109,7 +110,7 @@ export class Twin implements Layer {
     gl.shadowMap.type = T.PCFShadowMap
     RectAreaLightUniformsLib.init()
     scene.environment = this.studio(gl)
-    const fill = new T.DirectionalLight(COOL, 0.5)
+    const fill = new T.DirectionalLight(COOL, 0.85)
     const r = 3.3
     fill.position.copy(FILL).multiplyScalar(r * 3)
     key.position.copy(KEY).multiplyScalar(r * 3)
@@ -135,7 +136,7 @@ export class Twin implements Layer {
         if (!mesh.isMesh) return
         mesh.castShadow = mesh.receiveShadow = true
         const look = mesh.material as T.MeshPhysicalMaterial
-        if (look.name === 'screen-panel') { mesh.material = this.panel ??= this.monitor(); return }
+        if (look.name === 'screen-panel') { mesh.material = this.panel = this.monitor(mesh.geometry); return }
         this.tame(look, part)
         for (const x of Object.values(look)) if (x instanceof T.Texture) { x.anisotropy = 16; textures.add(x) }
       })
@@ -163,7 +164,14 @@ export class Twin implements Layer {
     return map
   }
 
-  private monitor() {
+  private monitor(geometry: T.BufferGeometry) {
+    // В «Железе» дыра в левом верхнем углу. Берём эту часть кадра в пропорциях физической матрицы.
+    const uv = geometry.getAttribute('uv'), original = uv.clone()
+    this.framePanel = aspect => {
+      const h = Math.min(0.39, aspect * 9 / 16), w = h * 16 / 9 / aspect
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, original.getX(i) * w, 1 - h + original.getY(i) * h)
+      uv.needsUpdate = true
+    }
     const look = new T.MeshBasicMaterial({ toneMapped: false })
     look.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', PRESS) }
     return look
@@ -316,6 +324,7 @@ export class Twin implements Layer {
     if (this.target?.width !== f.width || this.target.height !== f.height) {
       this.target?.dispose()
       this.target = buffer(f.width, f.height, { depthBuffer: true, samples: 4 })
+      this.framePanel?.(f.width / f.height)
     }
     // Монитор показывает то же небо, что и настоящий.
     if (this.panel && this.panel.map !== f.scene) { const first = !this.panel.map; this.panel.map = f.scene; if (first) this.panel.needsUpdate = true }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { fade } from 'svelte/transition'
-  import { arrange, callout, GAP, TAIL, type Lead, type Turn } from '../lib/callouts'
+  import { arrange, GAP, TAIL, type Callout, type Lead } from '../lib/callouts'
   import { director, panelWidth } from '../lib/director'
   import { num, plural } from '../lib/format'
   import { parts } from '../lib/hardware'
@@ -23,34 +23,38 @@
   const head = $derived(!app.machine ? 'Осматриваю.' : by('bad') ? `${HEADS[by('bad')] ?? 'Много бед'}, остальное в строю.` : by('warn') ? 'Беды нет, но есть к чему присмотреться.' : 'Железо в порядке.')
 
   const LEADS: Record<PartId, Lead> = {
-    gpu: { x: 0.2, y: 0.86, dx: -34, dy: 44 }, cpu: { x: 0.3, y: 0.16, dx: -44, dy: -34 }, ram: { x: 0.72, y: 0.1, dx: 24, dy: -34 }, board: { x: 0.2, y: 0.12, dx: -40, dy: -30 },
-    'disk-C': { x: 0.72, y: 0.92, dx: 22, dy: 30 }, 'disk-D': { x: 0.75, y: 0.9, dx: 26, dy: 26 }, 'disk-E': { x: 0.2, y: 0.4, dx: -20, dy: -46 }, screen: { x: 0.2, y: 0.9, dx: -20, dy: 30 },
+    gpu: { x: 0.08, y: 0.58, dx: -42, dy: 20 }, cpu: { x: 0.48, y: 0.14, dx: 16, dy: -46 }, ram: { x: 0.88, y: 0.32, dx: 38, dy: -42 }, board: { x: 0.56, y: 0.09, dx: 60, dy: -76 },
+    'disk-C': { x: 0.86, y: 0.72, dx: 30, dy: 34 }, 'disk-D': { x: 0.84, y: 0.86, dx: 36, dy: 26 }, 'disk-E': { x: 0.26, y: 0.24, dx: -30, dy: -44 }, screen: { x: 0.1, y: 0.7, dx: -32, dy: 36 },
   }
   const tags: Record<string, HTMLElement> = $state({}), lines: Record<string, SVGPathElement> = $state({}), widths: Record<string, number> = $state({})
   onMount(() => {
-    // Раскладку выбираем, когда все детали на местах, и держим, пока не изменится окно: иначе подписи прыгали бы от покачивания.
-    let turns: Map<string, Turn> | null = null, timer = 0
+    // Текст стоит на месте, двигается только начало линии. После поворота или смены размеров ищем свободные места заново.
+    let slots: Map<string, Callout> | null = null, timer = 0
     const off = director.onframe(hole => {
       const places = director.twin?.places ?? [], ready = places.length ? Math.min(...places.map(p => p.alpha)) : 0
       const area = { left: 14, right: innerWidth - panelWidth() - 8, top: 92, bottom: innerHeight - dock - 62 }
-      if (!turns && !app.part && ready > 0.95) {
+      const moved = slots && places.some(p => {
+        const old = slots?.get(p.id)?.box
+        return old && Math.max(Math.abs(p.left - old.left), Math.abs(p.top - old.top), Math.abs(p.bottom - old.bottom), Math.abs(p.right - old.right)) > area.right * 0.07
+      })
+      if ((!slots || moved) && !app.part && ready > 0.95) {
         const glow = { left: hole.x - hole.r * 3, right: hole.x + hole.r * 3, top: hole.y - hole.r * 1.35, bottom: hole.y + hole.r * 1.35 }
-        turns = arrange(places.filter(p => tags[p.id]).map(p => ({ id: p.id, box: p, lead: LEADS[p.id], width: widths[p.id] ?? 120 })), [glow], area)
+        slots = arrange(places.filter(p => tags[p.id]).map(p => ({ id: p.id, box: p, lead: LEADS[p.id], width: (widths[p.id] ?? 120) + 10 })), [glow], area)
       }
       for (const id in tags) {
-        const tag = tags[id], line = lines[id], p = places.find(x => x.id === id), turn = turns?.get(id)
+        const tag = tags[id], line = lines[id], p = places.find(x => x.id === id), c = slots?.get(id)
         if (!tag || !line) continue
-        const show = p && turn !== undefined && !app.part ? p.alpha * ready : 0
+        const show = p && c && !app.part ? p.alpha * ready : 0
         tag.style.opacity = line.style.opacity = show.toFixed(3)
         tag.style.pointerEvents = show > 0.5 ? 'auto' : 'none'
-        if (!p || turn === undefined || !show) continue
-        const c = callout(p, LEADS[p.id], widths[id] ?? 0, turn, area)
-        line.setAttribute('d', `M${c.x.toFixed(1)} ${c.y.toFixed(1)}L${c.ex.toFixed(1)} ${c.ey.toFixed(1)}h${c.out * TAIL}`)
+        if (!p || !c || !show) continue
+        const x = p.left + (p.right - p.left) * c.x, y = p.top + (p.bottom - p.top) * c.y
+        line.setAttribute('d', `M${x.toFixed(1)} ${y.toFixed(1)}L${c.ex.toFixed(1)} ${c.ey.toFixed(1)}h${c.out * TAIL}`)
         tag.style.translate = `${(c.ex + c.out * (TAIL + GAP)).toFixed(1)}px ${c.ey.toFixed(1)}px`
         tag.dataset.left = String(c.out < 0)
       }
     })
-    const resized = () => { clearTimeout(timer); timer = window.setTimeout(() => { turns = null }, 700) }
+    const resized = () => { clearTimeout(timer); timer = window.setTimeout(() => { slots = null }, 1400) }
     addEventListener('resize', resized)
     return () => { off(); clearTimeout(timer); removeEventListener('resize', resized); app.part = app.aimed = null }
   })
@@ -95,7 +99,7 @@
   <div class="panel">
     <div class="top">
       {#key head}<h1 in:fade={{ duration: 400 }}>{head}</h1>{/key}
-      <p>Это не картинка из каталога, а ваш компьютер. {#if app.machine}{num(app.machine.checks.length)} {plural(app.machine.checks.length, 'проверка', 'проверки', 'проверок')}, {num(by('good'))} без замечаний.{/if} Нажмите на деталь, чтобы рассмотреть, и крутите её мышью.</p>
+      <p>{#if app.machine}{num(app.machine.checks.length)} {plural(app.machine.checks.length, 'проверка', 'проверки', 'проверок')}, {num(by('good'))} без замечаний. {/if}Выберите деталь своего ПК. Вращайте её мышью, приближайте колёсиком.</p>
       <Tabs tabs={TABS} bind:at={tab} label="Железо" />
     </div>
     <div class="scroll fade" role="tabpanel">
@@ -142,4 +146,8 @@
   .picker button[aria-pressed='true'] { color: var(--paper); background: rgb(244 239 230 / .11); }
   .picker .bad::after, .picker .warn::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 6px; border-radius: 50%; vertical-align: 2px; background: var(--danger); }
   .picker .warn::after { background: var(--ember); }
+  @media (max-width: 1180px) {
+    .picker { margin-left: -8px; }
+    .picker button { padding-inline: 8px; }
+  }
 </style>
