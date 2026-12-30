@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Gargantua.Core.Audit;
 using Gargantua.Tests.Devour;
 
@@ -14,13 +15,47 @@ public class BenchTests : OnDisk
     [InlineData("null")]
     [InlineData("[null]")]
     [InlineData("[{}]")]
-    public void Adding_a_measurement_preserves_a_damaged_history(string content)
+    public void Adding_a_measurement_preserves_a_damaged_history(string content) => AssertProtected(content);
+
+    void AssertProtected(string content)
     {
         var path = Put("bench.json", content);
         var store = new BenchStore(path);
         Assert.Empty(store.List());
         Assert.Throws<InvalidOperationException>(() => store.Add(Sample(1)));
         Assert.Equal(content, File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData("\"Single\":150", "\"Single\":0")]
+    [InlineData("\"Bandwidth\":40", "\"Bandwidth\":1e500")]
+    [InlineData("\"Random\":116", "\"Random\":-5")]
+    [InlineData("\"Letter\":\"E\"", "\"Letter\":\"?\"")]
+    [InlineData("\"L1\":1", "\"L1\":1,\"L1\":99")]
+    public void Invalid_measurements_never_reach_the_window_or_replace_the_original_file(string from, string to)
+    {
+        var good = JsonSerializer.Serialize(new[] { Sample(1) });
+        var bad = good.Replace(from, to);
+        Assert.NotEqual(good, bad);
+        AssertProtected(bad);
+    }
+
+    [Fact]
+    public void Duplicate_drive_results_do_not_break_the_chart()
+    {
+        var invalid = Sample(2) with { Disks = [new('E', 6000, 100), new('E', 800, 200)] };
+        AssertProtected(JsonSerializer.Serialize(new[] { invalid }));
+    }
+
+    [Fact]
+    public void Failed_measurement_does_not_poison_future_startup()
+    {
+        var path = At("bench.json");
+        var store = new BenchStore(path);
+        store.Add(Sample(1));
+        var invalid = Sample(2) with { Cpu = new(0, 0, 0, 0) };
+        Assert.Throws<InvalidOperationException>(() => store.Add(invalid));
+        Assert.Equal(1, Assert.Single(store.List()).At.Day);
     }
 
     [Fact]

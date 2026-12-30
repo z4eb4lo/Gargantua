@@ -272,15 +272,26 @@ public static unsafe class Bench
 public sealed class BenchStore(string path)
 {
     const int Keep = 20;
+    static readonly JsonSerializerOptions Json = new() { AllowDuplicateProperties = false };
 
     public IReadOnlyList<Measurement> List() => Read() ?? [];
+
+    static bool Positive(double x) => x > 0 && double.IsFinite(x);
+
+    // Эти числа идут в JSON для окна, делители и логарифмические шкалы. Буква — ключ строки графика.
+    static bool Valid(Measurement? m) =>
+        m is { Cpu: { Mhz: > 0, Dip: > 0 } cpu, Memory: { } ram, Disks: { } disks } && m.At != default
+        && Positive(cpu.Single) && Positive(cpu.Multi)
+        && Positive(ram.L1) && Positive(ram.L2) && Positive(ram.L3) && Positive(ram.Ram) && Positive(ram.Bandwidth)
+        && disks.All(d => d is { Letter: >= 'A' and <= 'Z' } && Positive(d.Sequential) && Positive(d.Random))
+        && disks.DistinctBy(d => d.Letter).Count() == disks.Count;
 
     List<Measurement>? Read()
     {
         try
         {
-            var history = JsonSerializer.Deserialize<List<Measurement>>(File.ReadAllBytes(path));
-            if (history is null || history.Any(m => m is not { Cpu: not null, Memory: not null, Disks: not null } || m.Disks.Any(d => d is null)))
+            var history = JsonSerializer.Deserialize<List<Measurement>>(File.ReadAllBytes(path), Json);
+            if (history is null || history.Any(m => !Valid(m)))
                 throw new JsonException("В истории есть неполный замер");
             return history;
         }
@@ -290,6 +301,7 @@ public sealed class BenchStore(string path)
 
     public void Add(Measurement m)
     {
+        if (!Valid(m)) throw new InvalidOperationException("Не удалось получить достоверные результаты. История замеров не изменена.");
         var history = Read() ?? throw new InvalidOperationException("Не удалось прочитать историю замеров. Файл bench.json оставлен без изменений.");
         StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(history.Prepend(m).Take(Keep)));
     }
