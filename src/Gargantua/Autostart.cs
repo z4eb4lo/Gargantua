@@ -1,6 +1,5 @@
-using System.Diagnostics;
 using System.Security.Principal;
-using System.Text;
+using System.Xml.Linq;
 using Gargantua.Core;
 
 namespace Gargantua;
@@ -8,17 +7,79 @@ namespace Gargantua;
 /// Автозапуск задачей планировщика: обычный автозапуск каждый раз спрашивал бы права администратора.
 public static class Autostart
 {
-    const string Name = "Gargantua";
+    static LogonTask Open()
+    {
+        dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
+        scheduler.Connect();
+        return new((object)scheduler.GetFolder(@"\"), Environment.ProcessPath!);
+    }
 
-    public static bool IsOn => Run("/Query", "/TN", Name) == 0;
+    public static bool IsOn => Try(task => task.Enabled);
+    public static bool Wake() => Try(task => task.Wake());
+    public static void Set(bool on) => Open().Set(on);
+
+    static bool Try(Func<LogonTask, bool> read)
+    {
+        try { return read(Open()); }
+        catch (Exception e) { Log.Write($"Планировщик: {e.Message}"); return false; }
+    }
+}
+
+internal sealed class LogonTask(dynamic folder, string exe)
+{
+    const string Name = "Gargantua";
+    enum State { Foreign, Off, On }
+
+    dynamic? Find()
+    {
+        try { return folder.GetTask(Name); }
+        catch (FileNotFoundException) { return null; }
+    }
+
+    // Существование задачи ещё не означает, что это наш автозапуск или что он включён.
+    State Inspect(string xml)
+    {
+        var root = XElement.Parse(xml);
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+        var actions = root.Element(ns + "Actions")?.Elements().ToArray();
+        var triggers = root.Element(ns + "Triggers")?.Elements().ToArray();
+        var principal = root.Element(ns + "Principals")?.Element(ns + "Principal");
+        using var identity = WindowsIdentity.GetCurrent();
+        bool Mine(XElement? node) => node?.Element(ns + "UserId")?.Value is { } id
+            && (id == identity.User?.Value || id.Equals(identity.Name, StringComparison.OrdinalIgnoreCase));
+        if (actions is not [var action] || action.Name != ns + "Exec"
+            || !string.Equals((string?)action.Element(ns + "Command"), exe, StringComparison.OrdinalIgnoreCase)
+            || (string?)action.Element(ns + "Arguments") != "--tray"
+            || triggers is not [var trigger] || trigger.Name != ns + "LogonTrigger"
+            || !Mine(trigger) || !Mine(principal)) return State.Foreign;
+
+        return (bool?)root.Element(ns + "Settings")?.Element(ns + "Enabled") == false
+            || (bool?)trigger.Element(ns + "Enabled") == false ? State.Off : State.On;
+    }
+
+    public bool Enabled => Find() is { } task && Inspect((string)task.Xml) == State.On;
 
     /// Запускает задачу прямо сейчас. Свою задачу человек вправе запустить и без прав администратора.
-    public static bool Wake() => Run("/Run", "/TN", Name) == 0;
-
-    public static void Set(bool on)
+    public bool Wake()
     {
-        if (!on) { Run("/Delete", "/TN", Name, "/F"); return; }
-        var user = WindowsIdentity.GetCurrent().Name;
+        var task = Find();
+        if (task is null || Inspect((string)task.Xml) != State.On) return false;
+        task.Run(null);
+        return true;
+    }
+
+    public void Set(bool on)
+    {
+        var task = Find();
+        if (task is not null && Inspect((string)task.Xml) == State.Foreign)
+            throw new InvalidOperationException("В планировщике уже есть другая задача Gargantua. Оставил её без изменений.");
+        if (!on)
+        {
+            if (task is not null) folder.DeleteTask(Name, 0);
+            return;
+        }
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User!.Value;
         var xml = $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -32,23 +93,12 @@ public static class Autostart
                 <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
                 <Priority>5</Priority>
               </Settings>
-              <Actions Context="Author"><Exec><Command>{Escape(Environment.ProcessPath!)}</Command><Arguments>--tray</Arguments></Exec></Actions>
+              <Actions Context="Author"><Exec><Command>{Escape(exe)}</Command><Arguments>--tray</Arguments></Exec></Actions>
             </Task>
             """;
-        var file = Home.At("autostart.xml");
-        File.WriteAllText(file, xml, Encoding.Unicode);
-        try { if (Run("/Create", "/TN", Name, "/XML", file, "/F") != 0) throw new InvalidOperationException("Планировщик Windows не принял задачу"); }
-        finally { File.Delete(file); }
+        const int create = 2, update = 4, interactive = 3;
+        folder.RegisterTask(Name, xml, task is null ? create : update, user, null, interactive, null);
     }
 
     static string Escape(string s) => System.Security.SecurityElement.Escape(s);
-
-    static int Run(params string[] args)
-    {
-        using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), args) { CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
-        p.StandardOutput.ReadToEndAsync();
-        p.StandardError.ReadToEndAsync();
-        p.WaitForExit();
-        return p.ExitCode;
-    }
 }

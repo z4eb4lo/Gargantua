@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Gargantua.Core\Gargantua.Core.csproj" />
+    <Compile Include="..\..\src\Gargantua\Autostart.cs" Link="Host\Autostart.cs" />
   </ItemGroup>
 </Project>
