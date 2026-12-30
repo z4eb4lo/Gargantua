@@ -40,7 +40,9 @@ public sealed class Agent : IDisposable
     public DevourReport? LastMeal { get; private set; }
 
     /// standIn: программа, которую на проверке выдают за Genshin.
-    public Agent(string? standIn = null)
+    public Agent(string? standIn = null) : this(standIn, null, null) { }
+
+    internal Agent(string? standIn, IReadOnlyList<IStage>? stages, IReadOnlyList<IRepair>? repairs)
     {
         _standIn = standIn is null ? null : new("genshin", "Тестовая игра", Path.GetDirectoryName(standIn)!, [Path.GetFileName(standIn)], "проверка");
         Sessions = new(Home.At(_standIn is null ? "sessions" : "test-sessions", ""));
@@ -51,10 +53,10 @@ public sealed class Agent : IDisposable
         Watcher.Started += _ => StopCurrent();
         Recorder = new(Sensors, Sessions, Gpu);
         var engine = new QuasarEngine(
-            [new PowerStage(), new GpuPowerStage(Gpu), new GpuClocksStage(Gpu), new ScreenStage()],
+            stages ?? [new PowerStage(), new GpuPowerStage(Gpu), new GpuClocksStage(Gpu), new ScreenStage()],
             new Journal(Home.At("quasar.json")));
         Quasar = new(engine, Watcher, Recorder, () => Settings.Quasar);
-        Repairs = new(
+        Repairs = new(repairs ??
         [
             new GpuIdleRepair(Library),
             new RegistryRepair("hags", MachineReader.GraphicsKey, "HwSchMode", 2),
@@ -124,14 +126,13 @@ public sealed class Agent : IDisposable
         return true;
     });
 
-    public void Repair(string id, bool undo) => Alone("настройка железа", _ =>
+    public void Repair(string id, bool undo) => Alone("настройка железа", stop =>
     {
         RequireSettings();
-        if (Quasar.Engine.JournalError is { } error) throw new InvalidOperationException(error);
-        if (Watcher.Now is not null) throw new InvalidOperationException("Перед настройкой железа закройте игру");
-        if (Quasar.Mood != QuasarMood.Off || Quasar.Engine.HasLeftovers)
-            throw new InvalidOperationException("Сначала погасите квазар и дождитесь возврата настроек");
-        if (undo) Repairs.Undo(id); else Repairs.Fix(id);
+        Quasar.Repair(() =>
+        {
+            if (undo) Repairs.Undo(id, stop); else Repairs.Fix(id, stop);
+        });
         return true;
     });
 

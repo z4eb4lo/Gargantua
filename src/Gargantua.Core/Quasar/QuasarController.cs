@@ -16,6 +16,7 @@ public sealed class QuasarController : IDisposable
     readonly Lock _gate = new();
     long _lastTick;
     Running? _retry;
+    bool _repairing;
     bool _closing;
 
     public QuasarMood Mood { get; private set; }
@@ -69,10 +70,10 @@ public sealed class QuasarController : IDisposable
     {
         lock (_gate)
         {
-            if (_closing || Mood != QuasarMood.Off || _lastTick != 0 && Environment.TickCount64 - _lastTick < TickEvery.TotalMilliseconds) return;
-            if (!_engine.Tick()) return;
-            _lastTick = Environment.TickCount64;
-            if (!_engine.HasLeftovers && _retry is { } pending)
+            if (_closing || _repairing || Mood != QuasarMood.Off || _lastTick != 0 && Environment.TickCount64 - _lastTick < TickEvery.TotalMilliseconds) return;
+            if (_engine.Tick()) _lastTick = Environment.TickCount64;
+            else if (_retry is null) return;
+            if (_retry is { } pending && !_engine.HasLeftovers)
             {
                 _retry = null;
                 if (_watcher.Now == pending && _settings().Auto.Contains(pending.Game.Id)) Ignite(pending, byHand: false);
@@ -83,11 +84,31 @@ public sealed class QuasarController : IDisposable
 
     public void IgniteByHand() => Ignite(_watcher.Now, byHand: true);
 
+    // Наблюдатель продолжает видеть выход и смену игры, пока драйвер завершает запись.
+    public void Repair(Action work)
+    {
+        lock (_gate)
+        {
+            if (_closing || _repairing || Mood != QuasarMood.Off || _engine.HasLeftovers)
+                throw new InvalidOperationException("Сначала погасите квазар и дождитесь возврата настроек");
+            if (_watcher.Now is not null) throw new InvalidOperationException("Перед настройкой железа закройте игру");
+            if (_engine.JournalError is { } error) throw new InvalidOperationException(error);
+            _repairing = true;
+        }
+        try { work(); }
+        finally { lock (_gate) _repairing = false; }
+    }
+
     void Ignite(Running? game, bool byHand)
     {
         lock (_gate)
         {
             if (_closing || Mood == QuasarMood.On) return;
+            if (_repairing)
+            {
+                if (!byHand) { _retry = game; _lastTick = 0; }
+                return;
+            }
             _retry = null;
             Mood = QuasarMood.Igniting;
             ByHand = byHand;

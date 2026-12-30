@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gargantua.Core;
+using Gargantua.Core.Audit;
 using Gargantua.Core.Devour;
 using Gargantua.Core.Junk;
 using Gargantua.Core.Platform;
@@ -16,13 +17,14 @@ public sealed class AgentCollection;
 public class SettingsBridgeTests : OnDisk
 {
     // У агента собственный каталог и пустая библиотека. Наблюдатель игр не запускаем.
-    async Task Isolated(Func<Agent, Task> test)
+    async Task Isolated(Func<Agent, Task> test, MonitorFake? monitor = null)
     {
         var saved = Home.Folder;
         try
         {
             Home.Folder = At("state");
-            using var agent = new Agent(At("Game.exe")) { Quarantine = new(At("state"), Scanned, At("vault")) };
+            using var agent = new Agent(At("Game.exe"), monitor is null ? null : [monitor], monitor is null ? null : [monitor])
+                { Quarantine = new(At("state"), Scanned, At("vault")) };
             await test(agent);
         }
         finally { Home.Folder = saved; }
@@ -212,6 +214,69 @@ public class SettingsBridgeTests : OnDisk
             Assert.True(File.Exists(file));
             Assert.Equal("не запись", File.ReadAllText(file));
         });
+    }
+
+    [Fact]
+    public async Task Game_during_capture_cancels_the_repair_before_the_first_write() => await Race(false);
+
+    [Fact]
+    public async Task Game_during_write_waits_for_the_repair_without_blocking_observation() => await Race(true);
+
+    sealed class MonitorFake(bool writing, Action pause) : IRepair, IStage
+    {
+        public readonly List<string> Calls = [];
+        public string Id => "monitor-test";
+        public string Title => "Экран";
+        public string About => "";
+        public string Capture()
+        {
+            if (!writing) pause();
+            return "60";
+        }
+        public void Apply(string snapshot, CancellationToken stop = default)
+        {
+            Calls.Add("начало");
+            if (writing) pause();
+            Calls.Add("конец");
+        }
+        public void Undo(string was, CancellationToken stop = default) => throw new NotSupportedException();
+        public Plan Prepare(Ignition x) => Plan.With("60");
+        public string Apply(Ignition x, string snapshot) { Calls.Add("игра"); return "120"; }
+        public void Revert(string snapshot) { }
+    }
+
+    async Task Race(bool writing)
+    {
+        new AppSettings { Quasar = new() { Auto = ["genshin"], Record = false,
+            Off = ["power", "gpu-power", "gpu-clocks", "screen"] } }.Save(At(@"state\settings.json"));
+        using ManualResetEventSlim arrived = new(), resume = new();
+        var fake = new MonitorFake(writing, () =>
+        {
+            arrived.Set();
+            if (!resume.Wait(TimeSpan.FromSeconds(5), Stop)) throw new TimeoutException();
+        });
+        await Isolated(async agent =>
+        {
+            var game = new ProcessInfo(123, 1, "Game.exe", 0, 0, 0, 1, 1, WindowsSession.Id, At("Game.exe"));
+            var repair = Task.Run(() =>
+            {
+                try { agent.Repair(fake.Id, false); return true; }
+                catch (OperationCanceledException) { return false; }
+            }, Stop);
+            Assert.True(arrived.Wait(TimeSpan.FromSeconds(3), Stop));
+            var observe = Task.Run(() => agent.Watcher.Observe([game]), Stop);
+            try
+            {
+                await observe.WaitAsync(TimeSpan.FromSeconds(2), Stop);
+                Assert.NotNull(agent.Watcher.Now);
+                if (writing) Assert.Equal(["начало"], fake.Calls);
+            }
+            finally { resume.Set(); await repair; await observe; }
+            agent.Watcher.Observe([game]);
+            Assert.Equal(writing, await repair);
+            Assert.Equal(writing ? ["начало", "конец", "игра"] : new[] { "игра" }, fake.Calls);
+            Assert.Equal(writing, agent.Repairs.CanUndo(fake.Id));
+        }, fake);
     }
 
     [Fact]

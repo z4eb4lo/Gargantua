@@ -61,14 +61,14 @@ public sealed class GpuIdleRepairTests : OnDisk
         Put("Other.exe");
         _library.Add(new("other", "Другая игра", Root, ["Other.exe"], "Epic"));
         var r = Manager();
-        r.Fix("gpu-idle");
+        r.Fix("gpu-idle", Stop);
         Assert.Null(_driver.Power[1]);
         Assert.Equal(1u, _driver.Power[2]);
         Assert.Equal(0u, _driver.Power[3]);
         Assert.Equal(5u, _driver.Power[4]);
         _library.Clear();
         var later = Manager();
-        later.Undo("gpu-idle");
+        later.Undo("gpu-idle", Stop);
         Assert.Equal(1u, _driver.Power[1]);
         Assert.Null(_driver.Power[2]);
         Assert.False(later.CanUndo("gpu-idle"));
@@ -82,7 +82,7 @@ public sealed class GpuIdleRepairTests : OnDisk
         if (installed) _driver.Missing = true;
         else _library.Clear();
         var r = Manager();
-        Assert.Throws<InvalidOperationException>(() => r.Fix("gpu-idle"));
+        Assert.Throws<InvalidOperationException>(() => r.Fix("gpu-idle", Stop));
         Assert.Equal(1u, _driver.Power[1]);
         Assert.False(r.CanUndo("gpu-idle"));
     }
@@ -92,15 +92,15 @@ public sealed class GpuIdleRepairTests : OnDisk
     {
         _driver.IgnoreSave = true;
         var r = Manager();
-        Assert.Throws<InvalidOperationException>(() => r.Fix("gpu-idle"));
+        Assert.Throws<InvalidOperationException>(() => r.Fix("gpu-idle", Stop));
         Assert.True(r.CanUndo("gpu-idle"));
         _driver.IgnoreSave = false;
-        r.Fix("gpu-idle");
+        r.Fix("gpu-idle", Stop);
         _driver.IgnoreSave = true;
-        Assert.Throws<InvalidOperationException>(() => r.Undo("gpu-idle"));
+        Assert.Throws<InvalidOperationException>(() => r.Undo("gpu-idle", Stop));
         Assert.True(Manager().CanUndo("gpu-idle"));
         _driver.IgnoreSave = false;
-        Manager().Undo("gpu-idle");
+        Manager().Undo("gpu-idle", Stop);
         Assert.Equal(1u, _driver.Power[1]);
         Assert.Null(_driver.Power[2]);
     }
@@ -109,11 +109,11 @@ public sealed class GpuIdleRepairTests : OnDisk
     public void Repeat_does_not_add_an_unrecorded_profile()
     {
         var r = Manager();
-        r.Fix("gpu-idle");
+        r.Fix("gpu-idle", Stop);
         Put("YuanShen.exe");
-        r.Fix("gpu-idle");
+        r.Fix("gpu-idle", Stop);
         Assert.Equal(0u, _driver.Power[3]);
-        r.Undo("gpu-idle");
+        r.Undo("gpu-idle", Stop);
         Assert.Equal(0u, _driver.Power[3]);
     }
 
@@ -121,13 +121,13 @@ public sealed class GpuIdleRepairTests : OnDisk
     public void Lost_driver_profile_preserves_the_backup_without_changing_other_values()
     {
         var r = Manager();
-        r.Fix("gpu-idle");
+        r.Fix("gpu-idle", Stop);
         _driver.Missing = true;
-        Assert.Throws<InvalidOperationException>(() => r.Undo("gpu-idle"));
+        Assert.Throws<InvalidOperationException>(() => r.Undo("gpu-idle", Stop));
         Assert.Null(_driver.Power[1]);
         Assert.True(Manager().CanUndo("gpu-idle"));
         _driver.Missing = false;
-        Manager().Undo("gpu-idle");
+        Manager().Undo("gpu-idle", Stop);
         Assert.Null(_driver.Power[2]);
     }
 
@@ -138,7 +138,7 @@ public sealed class GpuIdleRepairTests : OnDisk
         _driver.Power[2] = 1;
         _driver.Power[4] = 1;
         Put("repairs.json", """{"gpu-idle":"{\"Base\":1,\"Games\":{\"genshinimpact.exe\":null,\"other.exe\":0}}"}""");
-        Manager().Undo("gpu-idle");
+        Manager().Undo("gpu-idle", Stop);
         Assert.Equal(1u, _driver.Power[1]);
         Assert.Null(_driver.Power[2]);
         Assert.Equal(0u, _driver.Power[4]);

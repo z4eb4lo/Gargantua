@@ -11,8 +11,8 @@ public interface IRepair
     string Id { get; }
     bool Valid(string snapshot) => !string.IsNullOrWhiteSpace(snapshot);
     string Capture();
-    void Apply(string snapshot);
-    void Undo(string was);
+    void Apply(string snapshot, CancellationToken stop = default);
+    void Undo(string was, CancellationToken stop = default);
     bool Restored(string was) => Capture() == was;
 }
 
@@ -34,32 +34,36 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
         throw new InvalidOperationException(Error);
     }
 
-    public void Fix(string id)
+    public void Fix(string id, CancellationToken stop = default)
     {
         lock (_gate)
         {
             var was = Original();
             var r = repairs.Single(r => r.Id == id);
+            stop.ThrowIfCancellationRequested();
             // Повторная починка не должна затереть память о том, что было в самом начале.
             if (!was.ContainsKey(id))
             {
                 var before = r.Capture();
+                stop.ThrowIfCancellationRequested();
                 if (!r.Valid(before)) throw new InvalidOperationException("Не удалось сохранить допустимые исходные настройки");
                 Save(new(was) { [id] = before });
                 was.Add(id, before);
             }
-            r.Apply(was[id]);
+            stop.ThrowIfCancellationRequested();
+            r.Apply(was[id], stop);
             Log.Write($"Починка {id} применена");
         }
     }
 
-    public void Undo(string id)
+    public void Undo(string id, CancellationToken stop = default)
     {
         lock (_gate)
         {
             var was = Original();
             var r = repairs.Single(r => r.Id == id);
-            r.Undo(was[id]);
+            stop.ThrowIfCancellationRequested();
+            r.Undo(was[id], stop);
             if (!r.Restored(was[id])) throw new InvalidOperationException("Устройство не подтвердило возврат настроек. Сохранил копию для повтора.");
             var next = new Dictionary<string, string>(was);
             next.Remove(id);
@@ -104,20 +108,23 @@ public sealed class RegistryRepair(string id, string key, string name, int value
         _ => throw new InvalidOperationException($"Неожиданный тип параметра {name}. Изменения отменены."),
     };
 
-    public void Apply(string snapshot)
+    public void Apply(string snapshot, CancellationToken stop = default)
     {
         var current = Capture();
         if (current == value.ToString()) return;
         if (current != snapshot) throw new InvalidOperationException($"Параметр {name} уже изменился");
+        stop.ThrowIfCancellationRequested();
         Registry.SetValue(key, name, value, RegistryValueKind.DWord);
         if (Capture() != value.ToString()) throw new InvalidOperationException($"Windows не подтвердила запись {name}");
     }
 
-    public void Undo(string was)
+    public void Undo(string was, CancellationToken stop = default)
     {
+        stop.ThrowIfCancellationRequested();
         if (was != Absent) { Registry.SetValue(key, name, int.Parse(was), RegistryValueKind.DWord); return; }
         var slash = key.IndexOf('\\');
         using var root = key[..slash] == "HKEY_CURRENT_USER" ? Registry.CurrentUser.OpenSubKey(key[(slash + 1)..], true) : Registry.LocalMachine.OpenSubKey(key[(slash + 1)..], true);
+        stop.ThrowIfCancellationRequested();
         root?.DeleteValue(name, false);
     }
 }
@@ -170,7 +177,7 @@ public sealed class GpuIdleRepair(Func<IReadOnlyList<Game>> library, Func<INvPro
         return JsonSerializer.Serialize(new Was(initial, games.ToDictionary(exe => exe, exe => Own(p, Profile(p, exe)))));
     }
 
-    public void Apply(string snapshot)
+    public void Apply(string snapshot, CancellationToken stop = default)
     {
         var was = JsonSerializer.Deserialize<Was>(snapshot, Json)!;
         if (was.Games.Count == 0 || was.Games.Keys.Except(Installed(), StringComparer.OrdinalIgnoreCase).Any())
@@ -180,16 +187,19 @@ public sealed class GpuIdleRepair(Func<IReadOnlyList<Game>> library, Func<INvPro
         {
             if (Matches(p, goal)) return;
             if (!Matches(p, was)) throw new InvalidOperationException("Настройки питания NVIDIA изменились. Проверьте их перед повторной попыткой.");
+            stop.ThrowIfCancellationRequested();
             Write(p, goal);
         }
         using var check = Open();
         if (!Matches(check, goal)) throw new InvalidOperationException("Драйвер не подтвердил новые параметры питания. Проверьте их или верните прежние.");
     }
 
-    public void Undo(string snapshot)
+    public void Undo(string snapshot, CancellationToken stop = default)
     {
         using var p = Open();
-        Write(p, JsonSerializer.Deserialize<Was>(snapshot, Json)!);
+        var was = JsonSerializer.Deserialize<Was>(snapshot, Json)!;
+        stop.ThrowIfCancellationRequested();
+        Write(p, was);
     }
 
     public bool Restored(string was)
@@ -238,23 +248,25 @@ public sealed class ScreenRepair : IRepair
         return JsonSerializer.Serialize(mode);
     }
 
-    public void Apply(string snapshot)
+    public void Apply(string snapshot, CancellationToken stop = default)
     {
         var now = Monitor();
         var before = Original(snapshot, now);
         var best = Display.BestHz(now);
         if (best <= 1 || now != Display.Saved() || now != before && now.Hz != best)
             throw new InvalidOperationException("Режим экрана уже изменился. Проверьте настройки в Windows.");
+        stop.ThrowIfCancellationRequested();
         if (best != now.Hz) Switch(now, best);
     }
 
-    public void Undo(string was)
+    public void Undo(string was, CancellationToken stop = default)
     {
         var now = Monitor();
         var before = Original(was, now);
         var saved = Display.Saved();
         if (!saved.Valid || saved.Width != now.Width || saved.Height != now.Height)
             throw new InvalidOperationException("Проверьте сохранённое разрешение экрана в Windows.");
+        stop.ThrowIfCancellationRequested();
         if (now != before || saved != before) Switch(now, before.Hz);
     }
 

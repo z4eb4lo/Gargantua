@@ -330,14 +330,16 @@ public class RepairsTests : IDisposable
 
     public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); GC.SuppressFinalize(this); }
 
+    static CancellationToken Stop => TestContext.Current.CancellationToken;
+
     sealed class Knob(string value) : IRepair
     {
         public string Value = value;
         public bool Stuck;
         public string Id => "knob";
         public string Capture() => Value;
-        public void Apply(string snapshot) => Value = "починено";
-        public void Undo(string was) { if (!Stuck) Value = was; }
+        public void Apply(string snapshot, CancellationToken stop = default) => Value = "починено";
+        public void Undo(string was, CancellationToken stop = default) { if (!Stuck) Value = was; }
     }
 
     [Fact]
@@ -353,13 +355,13 @@ public class RepairsTests : IDisposable
         var path = Path.Combine(_folder, "repairs.json");
         var knob = new Knob("исходное");
         var r = new Repairs([knob], path);
-        r.Fix("knob");
+        r.Fix("knob", Stop);
         knob.Stuck = true;
-        Assert.Throws<InvalidOperationException>(() => r.Undo("knob"));
+        Assert.Throws<InvalidOperationException>(() => r.Undo("knob", Stop));
         Assert.True(r.CanUndo("knob"));
         knob.Stuck = false;
         var later = new Repairs([knob], path);
-        later.Undo("knob");
+        later.Undo("knob", Stop);
         Assert.Equal("исходное", knob.Value);
         Assert.False(later.CanUndo("knob"));
     }
@@ -404,12 +406,12 @@ public class RepairsTests : IDisposable
     public void Fix_remembers_what_was_there_and_gives_it_back_even_after_a_restart()
     {
         var knob = new Knob("как было");
-        new Repairs([knob], Path.Combine(_folder, "repairs.json")).Fix("knob");
+        new Repairs([knob], Path.Combine(_folder, "repairs.json")).Fix("knob", Stop);
         Assert.Equal("починено", knob.Value);
 
         var later = new Repairs([knob], Path.Combine(_folder, "repairs.json"));
         Assert.True(later.CanUndo("knob"));
-        later.Undo("knob");
+        later.Undo("knob", Stop);
 
         Assert.Equal("как было", knob.Value);
         Assert.False(later.CanUndo("knob"));
@@ -423,7 +425,7 @@ public class RepairsTests : IDisposable
         File.WriteAllText(path, "{ оборвано");
         var knob = new Knob("исходное");
         var r = new Repairs([knob], path);
-        Assert.Throws<InvalidOperationException>(() => r.Fix("knob"));
+        Assert.Throws<InvalidOperationException>(() => r.Fix("knob", Stop));
         Assert.Equal("исходное", knob.Value);
         Assert.Equal("{ оборвано", File.ReadAllText(path));
     }
@@ -436,7 +438,7 @@ public class RepairsTests : IDisposable
         File.WriteAllText(path + ".new", "единственная копия");
         var knob = new Knob("сейчас");
         var r = new Repairs([knob], path);
-        Assert.Throws<InvalidOperationException>(() => r.Fix("knob"));
+        Assert.Throws<InvalidOperationException>(() => r.Fix("knob", Stop));
         Assert.Equal("сейчас", knob.Value);
         Assert.Equal("единственная копия", File.ReadAllText(path + ".new"));
         Assert.False(File.Exists(path));
@@ -455,8 +457,8 @@ public class RepairsTests : IDisposable
         var knob = new Knob("сейчас");
         var r = new Repairs([knob], path);
         Assert.False(r.CanUndo("knob"));
-        Assert.Throws<InvalidOperationException>(() => r.Fix("knob"));
-        Assert.Throws<InvalidOperationException>(() => r.Undo("knob"));
+        Assert.Throws<InvalidOperationException>(() => r.Fix("knob", Stop));
+        Assert.Throws<InvalidOperationException>(() => r.Undo("knob", Stop));
         Assert.Equal("сейчас", knob.Value);
         Assert.Equal(text, File.ReadAllText(path));
     }
@@ -469,9 +471,9 @@ public class RepairsTests : IDisposable
         var path = Path.Combine(_folder, "repairs.json");
         var knob = new Knob("исходное");
         var r = new Repairs([knob], path);
-        r.Fix("knob");
+        r.Fix("knob", Stop);
         File.WriteAllText(path, """{"knob":"другая копия"}""");
-        Assert.Throws<InvalidOperationException>(() => { if (cancel) r.Undo("knob"); else r.Fix("knob"); });
+        Assert.Throws<InvalidOperationException>(() => { if (cancel) r.Undo("knob", Stop); else r.Fix("knob", Stop); });
         Assert.Equal("починено", knob.Value);
         Assert.Equal("""{"knob":"другая копия"}""", File.ReadAllText(path));
     }
@@ -483,8 +485,8 @@ public class RepairsTests : IDisposable
         var path = Path.Combine(_folder, "repairs.json");
         var r = new Repairs([knob], path);
         Directory.CreateDirectory(path + ".new");
-        Assert.Throws<UnauthorizedAccessException>(() => r.Fix("knob"));
-        Assert.Throws<UnauthorizedAccessException>(() => r.Fix("knob"));
+        Assert.Throws<UnauthorizedAccessException>(() => r.Fix("knob", Stop));
+        Assert.Throws<UnauthorizedAccessException>(() => r.Fix("knob", Stop));
         Assert.False(r.CanUndo("knob"));
         Assert.Equal("исходное", knob.Value);
     }
@@ -494,9 +496,9 @@ public class RepairsTests : IDisposable
     {
         var knob = new Knob("как было");
         var r = new Repairs([knob], Path.Combine(_folder, "repairs.json"));
-        r.Fix("knob");
-        r.Fix("knob");
-        r.Undo("knob");
+        r.Fix("knob", Stop);
+        r.Fix("knob", Stop);
+        r.Undo("knob", Stop);
 
         Assert.Equal("как было", knob.Value);
     }
