@@ -186,7 +186,7 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
     }
 }
 
-/// Сессии на диске: по одному сжатому файлу. Заголовок лежит отдельной строкой, чтобы список не читал замеры.
+/// Сессии на диске: по одному сжатому файлу. Для списка достаточно заголовка, если в нём есть активное время.
 public sealed class SessionStore(string folder)
 {
     internal const string Suffix = ".json.gz";
@@ -250,6 +250,7 @@ public sealed class SessionStore(string folder)
     static Session? Read(string path, bool samples, out FileStamp stamp)
     {
         stamp = default;
+        Session? fallback = null;
         try
         {
             using var h = FileTree.Open(Path.GetFullPath(path), readOnly: true);
@@ -265,16 +266,21 @@ public sealed class SessionStore(string folder)
                 || head.GpuLimit < 0 || head.VramTotal < 0 || head.RefreshHz < 0 || head.FpsCap < 0
                 || head.Summary is not { Frames: > 0, Fps: > 0, Low1: >= 0, Low01: >= 0, Worst: >= 0, Stutters: >= 0 } m || m.Stutters > m.Frames
                 || !double.IsFinite(m.Fps) || !double.IsFinite(m.Low1) || !double.IsFinite(m.Low01) || !double.IsFinite(m.Worst)) return null;
-            // В старом заголовке время игры можно оценить по числу кадров и средней частоте.
-            if (!samples) return head.ActiveSeconds > 0 ? head :
-                head with { ActiveSeconds = (int)Math.Min(head.Seconds, Math.Round(m.Frames / m.Fps)) };
+            if (!samples)
+            {
+                if (head.ActiveSeconds > 0) return head;
+                // Даже при повреждённых замерах оставляем в списке проверенный заголовок без времени.
+                fallback = head;
+            }
             var data = JsonSerializer.Deserialize<Sample[]>(reader.ReadLine() ?? "", Json);
             if (data is not { Length: > 0 } || data.Any(x => x is null || x.T < 0 || x.Fps < 0 || !double.IsFinite(x.Fps)
                 || x.Worst < 0 || !double.IsFinite(x.Worst) || x.GpuWatts < 0 || !double.IsFinite(x.GpuWatts)
                 || x.CpuLoad is < 0 or > 100 || x.CpuPeak is < 0 or > 100 || x.GpuLoad is < 0 or > 100
-                || x.GpuMhz < 0 || x.CpuMhz < 0 || x.FreeRam < 0 || x.Vram < 0)) return null;
-            return (head with { Samples = data }).WithActivity();
+                || x.GpuMhz < 0 || x.CpuMhz < 0 || x.FreeRam < 0 || x.Vram < 0)) return fallback;
+            var session = (head with { Samples = data }).WithActivity();
+            if (samples) return session;
+            return session.ActiveSeconds > (long)head.Seconds + 1 ? head : session with { Samples = [] };
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return fallback; }
     }
 }

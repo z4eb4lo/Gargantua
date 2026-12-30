@@ -558,6 +558,65 @@ public class SessionStoreTests : IDisposable
     }
 
     [Fact]
+    public void Legacy_list_counts_focused_seconds_and_recovers_mixed_profile_without_rewriting()
+    {
+        var store = new SessionStore(_folder);
+        Archive("old", """{"Id":"old","GameId":"test","GameName":"Проба","Seconds":300,"Quasar":true,"Summary":{"Frames":18000,"Fps":60}}""",
+            """[{"T":1,"Front":true,"Fps":60},{"T":2,"Fps":60},{"T":3,"Front":true,"Fps":1},{"T":4,"Front":true,"Fps":60,"Quasar":false}]""");
+        var path = Path.Combine(_folder, "old.json.gz");
+        var before = File.ReadAllBytes(path);
+        var card = Assert.Single(store.List());
+        Assert.Empty(card.Samples);
+        foreach (var s in new[] { card, store.Load("old")! })
+            Assert.Equal((2, true, true), (s.ActiveSeconds, s.Quasar, s.Mixed));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Explicit_zero_activity_also_requires_counting_samples()
+    {
+        var store = new SessionStore(_folder);
+        Archive("zero", """{"Id":"zero","GameId":"test","GameName":"Проба","Seconds":300,"ActiveSeconds":0,"Summary":{"Frames":18000,"Fps":60}}""",
+            """[{"T":1,"Front":true,"Fps":60,"Quasar":true}]""");
+        var card = Assert.Single(store.List());
+        Assert.Equal((1, true), (card.ActiveSeconds, card.Quasar));
+        Assert.Equal(store.Load("zero")!.ActiveSeconds, card.ActiveSeconds);
+        Assert.Empty(card.Samples);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[")]
+    [InlineData("""[{"T":1,"Front":true,"Fps":60,"FreeRam":-1}]""")]
+    public void Damaged_samples_leave_legacy_header_without_unconfirmed_time(string? samples)
+    {
+        var store = new SessionStore(_folder);
+        Archive("old", """{"Id":"old","GameId":"test","GameName":"Проба","Seconds":300,"Summary":{"Frames":18000,"Fps":60}}""", samples);
+        var card = Assert.Single(store.List());
+        Assert.Equal(("old", 0), (card.Id, card.ActiveSeconds));
+        Assert.Empty(card.Samples);
+        Assert.Null(store.Load("old"));
+    }
+
+    [Fact]
+    public void Impossible_sample_count_cannot_inflate_legacy_time()
+    {
+        var store = new SessionStore(_folder);
+        Archive("old", """{"Id":"old","GameId":"test","GameName":"Проба","Seconds":1,"Summary":{"Frames":60,"Fps":60}}""",
+            """[{"T":0,"Front":true,"Fps":60},{"T":1,"Front":true,"Fps":60},{"T":2,"Front":true,"Fps":60}]""");
+        Assert.Equal(0, Assert.Single(store.List()).ActiveSeconds);
+    }
+
+    [Fact]
+    public void Verified_nonzero_activity_needs_only_the_header_for_listing()
+    {
+        var store = new SessionStore(_folder);
+        Archive("fast", """{"Id":"fast","GameId":"test","GameName":"Проба","Seconds":300,"ActiveSeconds":299,"Summary":{"Frames":18000,"Fps":60}}""", null);
+        Assert.Equal(299, Assert.Single(store.List()).ActiveSeconds);
+        Assert.Null(store.Load("fast"));
+    }
+
+    [Fact]
     public void Missing_measurements_and_real_zeroes_are_distinct_after_reopening_an_archive()
     {
         var store = new SessionStore(_folder);
