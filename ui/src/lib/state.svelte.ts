@@ -147,9 +147,15 @@ class App {
     if (s.found) this.found = [...this.found, s.found]
   }
 
-  private adopt(scan: Scan) {
+  /** keep: список тот же, только короче, поэтому галочки человека остаются как были. */
+  private adopt(scan: Scan, keep = false) {
     this.scan = scan
     this.drives = scan.drives
+    if (keep) {
+      const left = new Set(scan.findings.map(f => f.id))
+      for (const id of [...this.picked]) if (!left.has(id)) this.picked.delete(id)
+      return
+    }
     this.picked.clear()
     for (const f of scan.findings) if (f.selected) this.picked.add(f.id)
   }
@@ -186,7 +192,7 @@ class App {
       await new Promise<void>(land => director.comet(rank, land))
       sound.impact(rank)
       this.meal = r.report
-      if (r.scan) this.adopt(r.scan)
+      if (r.scan) this.adopt(r.scan, true)
       this.drives = r.report.drives.map(d => ({ letter: d.letter, total: d.total, free: d.after }))
       this.flying = false
     }).finally(() => { this.devourStep = null; this.flying = false; this.courses.clear() })

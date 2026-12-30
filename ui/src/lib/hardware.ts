@@ -38,14 +38,14 @@ export function parts(): Part[] {
   if (g) list.push({
     id: 'gpu', tab: 'Карта', label: g.name.replace(/^NVIDIA GeForce /, ''), brief: live ? `${num(live.watts)} Вт, ${live.temperature}°` : size(g.vram), full: g.name.replace(/^NVIDIA /, ''), note: `драйвер ${g.driver}, PCIe ${g.pcieGen}.0 ×${g.pcieWidth}`,
     specs: live ? [
-      { name: 'Мощность', value: num(live.watts), unit: `из ${m.gpuPower?.currentWatts ?? 130} Вт` }, { name: 'Нагрев', value: `${live.temperature}°` }, { name: 'Загрузка', value: num(live.load * 100), unit: '%' },
+      { name: 'Мощность', value: num(live.watts), unit: `из ${m.gpuPower?.currentWatts ?? 130} Вт` }, { name: 'Нагрев', value: `${live.temperature}°` }, { name: 'Загрузка', value: num(live.load), unit: '%' },
       { name: 'Ядро', value: num(live.coreMhz), unit: 'МГц' }, { name: 'Видеопамять', value: num(live.vramUsed / GIB, 1), unit: `из ${num(live.vramTotal / GIB)} ГБ` }, { name: 'Вентиляторы', value: num(live.fan), unit: '%' },
     ] : [],
   })
   const cpu = /i\d-\w+|Ryzen \d \w+/.exec(m.cpuName)?.[0] ?? m.cpuName
   list.push({
-    id: 'cpu', tab: 'Процессор', label: cpu, brief: p ? `${num(p.cpu.mhz / 1000, 1)} ГГц, ${num(p.cpu.load * 100)} %` : `${m.cores} ядер`, full: `Core ${cpu}`, note: `${m.cores} ядер, ${m.threads} потоков, множитель заперт`,
-    specs: p ? [{ name: 'Частота', value: num(p.cpu.mhz), unit: 'МГц' }, { name: 'Загрузка', value: num(p.cpu.load * 100), unit: '%' }, { name: 'Самый занятый поток', value: num(p.cpu.peak * 100), unit: '%' }] : [],
+    id: 'cpu', tab: 'Процессор', label: cpu, brief: p ? `${num(p.cpu.mhz / 1000, 1)} ГГц, ${num(p.cpu.load)} %` : `${m.cores} ядер`, full: `Core ${cpu}`, note: `${m.cores} ядер, ${m.threads} потоков, множитель заперт`,
+    specs: p ? [{ name: 'Частота', value: num(p.cpu.mhz), unit: 'МГц' }, { name: 'Загрузка', value: num(p.cpu.load), unit: '%' }, { name: 'Самый занятый поток', value: num(p.cpu.peak), unit: '%' }] : [],
   })
   const total = m.firmware.memory.reduce((s, x) => s + x.bytes, 0), speed = m.firmware.memory[0]?.actualMts, test = app.bench[0]?.memory
   list.push({

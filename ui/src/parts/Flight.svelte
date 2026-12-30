@@ -9,10 +9,10 @@
 
   const LEFT = 118, RIGHT = 92, STRIP = 40, GAP = 8, AXIS = 24
   const all = $derived([
-    { name: 'Карта', get: (i: number) => s.samples[i].gpuLoad, max: 1, show: (v: number) => `${num(v * 100)} %` },
-    { name: 'Главный поток', get: (i: number) => s.samples[i].cpuPeak, max: 1, show: (v: number) => `${num(v * 100)} %` },
+    { name: 'Карта', get: (i: number) => s.samples[i].gpuLoad, max: 100, show: (v: number) => `${num(v)} %` },
+    { name: 'Главный поток', get: (i: number) => s.samples[i].cpuPeak, max: 100, show: (v: number) => `${num(v)} %` },
     { name: 'Нагрев карты', get: (i: number) => (s.samples[i].gpuTemp - 35) / 50, max: 1, show: (v: number) => `${num(v * 50 + 35)} °C` },
-    { name: 'Видеопамять', get: (i: number) => s.samples[i].vram / Math.max(1, s.vramTotal), max: 1, show: (v: number) => `${num(v * s.vramTotal / 1024 ** 3, 1)} ГБ` },
+    { name: 'Видеопамять', get: (i: number) => s.samples[i].vram, max: s.vramTotal || 8192, show: (v: number) => `${num(v / 1024, 1)} ГБ` },
   ])
   // В низком окне кадры важнее датчиков.
   const strips = $derived(all.slice(0, clamp(Math.floor((height - AXIS - 130) / (STRIP + GAP)), 1, all.length)))

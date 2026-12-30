@@ -87,7 +87,32 @@ public class VerdictTests
 
     [Fact] public void Low_ram_is_reported() => Assert.Contains(Verdict.Of(Play(freeGb: 1)).Notes, n => n.Kind == "ram");
 
-    [Fact] public void Healthy_session_has_no_complaints() => Assert.Empty(Verdict.Of(Play()).Notes);
+    [Fact]
+    public void Healthy_session_has_only_good_news() => Assert.Equal(["calm"], Verdict.Of(Play()).Notes.Select(n => n.Kind));
+
+    /// Каждая пятидесятая секунда с рывком в 70 мс, занятость процессора в этот миг задаёт тест.
+    static Session Hitchy(int peak, int vram = 5000)
+    {
+        var s = Play();
+        return s with { Samples = [.. s.Samples.Select(x => x.T % 50 == 7 ? x with { Worst = 70, CpuPeak = peak, Vram = vram } : x)] };
+    }
+
+    [Fact]
+    public void Hitches_with_a_choked_processor_are_blamed_on_it()
+    {
+        var n = Assert.Single(Verdict.Of(Hitchy(99)).Notes, n => n.Kind == "hitch");
+
+        Assert.Contains("12 из 600", n.Text);
+        Assert.Contains("процессор", n.Text);
+    }
+
+    [Fact]
+    public void Hitches_with_full_video_memory_are_blamed_on_it() =>
+        Assert.Contains("видеопамять", Assert.Single(Verdict.Of(Hitchy(60, vram: 8000)).Notes, n => n.Kind == "hitch").Text);
+
+    [Fact]
+    public void Hitches_with_nothing_busy_point_at_loading() =>
+        Assert.Contains("подгрузк", Assert.Single(Verdict.Of(Hitchy(60)).Notes, n => n.Kind == "hitch").Text);
 
     [Fact]
     public void Time_spent_outside_the_game_does_not_count()

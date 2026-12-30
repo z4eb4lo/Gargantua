@@ -22,6 +22,20 @@ public class MftReaderTests
     }
 
     [Fact]
+    public void Count_of_files_grows_while_reading_and_never_overshoots()
+    {
+        Assert.SkipUnless(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator), "нужны права администратора");
+        Assert.SkipUnless(new DriveInfo("E") is { IsReady: true, DriveFormat: "NTFS" }, "нет диска E:");
+        var steps = new List<(double Share, long Files)>();
+
+        var ix = MftReader.Read('E', (share, files) => { lock (steps) steps.Add((share, files)); }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(steps.Select(s => s.Files).Order(), steps.Select(s => s.Files));
+        Assert.True(steps[^1].Files > 0);
+        Assert.True(steps[^1].Files <= ix.Files(ix.Root) * 1.01, $"{steps[^1].Files} против {ix.Files(ix.Root)}");
+    }
+
+    [Fact]
     public void Known_file_has_the_same_size_and_time_as_the_file_system_reports()
     {
         Assert.SkipUnless(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator), "нужны права администратора");

@@ -117,10 +117,26 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
         if (Share(x => x.FreeRam < 2048) is > 0.05 and var tight)
             notes.Add(new("ram", $"Свободной ОЗУ оставалось меньше 2 ГБ {Percent(tight)} времени."));
 
-        if (capped > 0.6) return new(Bottleneck.Cap, $"Держит потолок {cap} к/с", $"У железа есть запас: видеокарта загружена в среднем на {Mean(x => x.GpuLoad)} %.", notes);
+        if (Hitches(s, play) is { } hitches) notes.Add(hitches);
+        if (notes.All(n => n.Kind != "heat")) notes.Add(new("calm", $"Видеокарта не перегревалась: максимум {play.Max(x => x.GpuTemp)} °C."));
+
+        if (capped > 0.6) return new(Bottleneck.Cap, $"Держит потолок {cap} FPS", $"У железа есть запас: видеокарта загружена в среднем на {Mean(x => x.GpuLoad)} %.", notes);
         if (gpu > 0.5) return new(Bottleneck.Gpu, "Упёрлись в видеокарту", $"Она загружена полностью {Percent(gpu)} времени. Больше кадров дадут разгон, лимит ватт или графика полегче.", notes);
         if (cpu > 0.5) return new(Bottleneck.Cpu, "Упёрлись в процессор", $"Самое занятое ядро загружено на {Mean(x => x.CpuPeak)} %, видеокарта ждёт кадры ({Mean(x => x.GpuLoad)} %). Помогут изоляция фона и память побыстрее.", notes);
         return new(Bottleneck.Mixed, "Нагрузка распределена ровно", $"Видеокарта в среднем {Mean(x => x.GpuLoad)} %, самое занятое ядро {Mean(x => x.CpuPeak)} %.", notes);
+    }
+
+    /// Что было занято ровно в те секунды, когда игра спотыкалась. Среднее за сессию об этом молчит.
+    static Note? Hitches(Session s, Sample[] play)
+    {
+        const double visible = 40;
+        var bad = play.Where(x => x.Worst > visible).ToArray();
+        if (bad.Length == 0) return null;
+        bool Mostly(Func<Sample, bool> test) => bad.Count(test) > bad.Length * 0.6;
+        var cause = Mostly(x => x.CpuPeak >= 95) ? "Почти всегда в этот миг был забит процессор."
+            : s.VramTotal > 0 && Mostly(x => x.Vram > s.VramTotal * 0.94) ? "Почти всегда в этот миг была заполнена видеопамять."
+            : "Ни процессор, ни память в этот миг не упирались: похоже на подгрузку мира или сборку шейдеров.";
+        return new("hitch", $"Секунд с рывком дольше {visible} мс: {bad.Length} из {play.Length}. {cause}");
     }
 }
 

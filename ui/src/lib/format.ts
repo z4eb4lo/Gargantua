@@ -42,8 +42,8 @@ export function ago(iso: string) {
 export function left(iso: string) {
   const hours = (+new Date(iso) - Date.now()) / 36e5
   if (hours <= 0) return 'вот-вот'
-  if (hours < 24) return count(Math.max(1, Math.floor(hours)), 'час', 'часа', 'часов')
-  return count(Math.floor(hours / 24), 'день', 'дня', 'дней')
+  if (hours < 23.5) return count(Math.max(1, Math.round(hours)), 'час', 'часа', 'часов')
+  return count(Math.round(hours / 24), 'день', 'дня', 'дней')
 }
 
 /** Длительность часами: 1:04:09 или 4:09. */

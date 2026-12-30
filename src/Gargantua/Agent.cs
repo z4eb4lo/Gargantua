@@ -21,6 +21,8 @@ public sealed class Agent : IDisposable
     (DateTime At, IReadOnlyList<Game> Games) _library;
     CancellationTokenSource? _busy;
     string? _busyWith;
+    GpuReading? _quiet;
+    readonly Game? _standIn;
 
     public Nvml? Gpu { get; }
     public SensorHub Sensors { get; }
@@ -36,8 +38,10 @@ public sealed class Agent : IDisposable
     public ScanResult? Scan { get; private set; }
     public DevourReport? LastMeal { get; private set; }
 
-    public Agent()
+    /// standIn: программа, которую на проверке выдают за Genshin.
+    public Agent(string? standIn = null)
     {
+        _standIn = standIn is null ? null : new("genshin", "Genshin Impact", Path.GetDirectoryName(standIn)!, [Path.GetFileName(standIn)], "проверка");
         ProcessControl.RaisePrivileges();
         Settings = AppSettings.Load(_settingsPath);
         Gpu = Nvml.Open();
@@ -75,7 +79,7 @@ public sealed class Agent : IDisposable
     {
         lock (_gate)
         {
-            if (DateTime.UtcNow - _library.At > LibraryFresh) _library = (DateTime.UtcNow, GameLibrary.Find());
+            if (DateTime.UtcNow - _library.At > LibraryFresh) _library = (DateTime.UtcNow, _standIn is null ? GameLibrary.Find() : [_standIn, .. GameLibrary.Find().Where(g => g.Id != _standIn.Id)]);
             return _library.Games;
         }
     }
@@ -141,7 +145,14 @@ public sealed class Agent : IDisposable
         if (Scan is { } scan) Scan = scan with { Findings = [.. scan.Findings.Where(f => f.Id != id)] };
     }
 
-    public MachineFacts Facts() => MachineReader.Read(Gpu, Library());
+    /// Замер потребления, пока окно не заняло карту: на фоне собственной сцены покоя уже не увидеть.
+    public void NoteRest()
+    {
+        try { if (Gpu?.Read() is { Load: < MachineReader.Resting } calm) _quiet = calm; }
+        catch (NvmlException e) { Log.Write($"Замер покоя: {e.Message}"); }
+    }
+
+    public MachineFacts Facts() => MachineReader.Read(Gpu, Library(), _quiet);
 
     public Measurement Measure(Action<string, double> report) => Alone("замеры", stop =>
     {

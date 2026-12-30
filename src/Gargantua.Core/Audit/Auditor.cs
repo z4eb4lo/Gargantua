@@ -51,7 +51,7 @@ public static class Auditor
     static Check? GpuIdle(MachineFacts m)
     {
         if (m.Gpu is null) return null;
-        var resting = m.GpuLoad < 5;
+        var resting = m.GpuLoad < MachineReader.Resting;
         var pinned = m.GlobalPowerMode is { Value: NvProfiles.PowerMax };
         const int restWatts = 30;
         if (pinned)

@@ -8,6 +8,8 @@
   import { sound } from '../lib/sound'
   import type { Session, Verdict } from '../lib/types'
 
+  /** Каким цветом отмечена заметка. Остальные нейтральны. */
+  const TONE: Record<string, string> = { calm: 'good', heat: 'warn', vram: 'warn', ram: 'warn', hitch: 'warn' }
   let chosen = $state<string | null>(null)
   const id = $derived(app.sessions.some(s => s.id === chosen) ? chosen : app.sessions[0]?.id ?? null)
   let flight = $state.raw<{ session: Session; verdict: Verdict } | null>(null)
@@ -37,7 +39,7 @@
       <div class="word" in:fade={{ duration: 400 }}>
         <h1>{v.headline}.</h1>
         <p>{v.detail}</p>
-        <ul>{#each v.notes as n (n.text)}<li class={n.kind}>{n.text}</li>{/each}</ul>
+        <ul>{#each v.notes as n (n.text)}<li class={TONE[n.kind]}>{n.text}</li>{/each}</ul>
       </div>
       <div class="score" in:fade={{ duration: 400 }}>
         <div class="main"><b class="thin"><Digits value={num(s.summary.fps)} /></b><span>кадров в секунду<br><small>в среднем за {hours(s.seconds)}</small></span></div>

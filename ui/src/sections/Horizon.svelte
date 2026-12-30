@@ -22,7 +22,7 @@
   const lines = $derived.by((): Line[] => {
     const list: Line[] = []
     const genshin = app.games.find(g => g.id === 'genshin'), auto = app.settings.quasar.auto.includes('genshin')
-    for (const c of app.machine?.checks ?? []) if ((c.grade === 'bad' || c.grade === 'warn') && c.goto !== 'accretion' && list.length < 2) list.push({ title: c.title, value: c.id === 'gpu-idle' && app.pulse?.gpu && !app.burning ? `${num(app.pulse.gpu.watts)} Вт в простое` : c.value, go: 'iron', tone: c.grade })
+    for (const c of app.machine?.checks ?? []) if ((c.grade === 'bad' || c.grade === 'warn') && c.goto !== 'accretion' && list.length < 2) list.push({ title: c.title, value: c.value, go: 'iron', tone: c.grade })
     if (genshin) list.push({ title: 'Квазар для Genshin', value: auto ? (app.autostart ? 'зажжётся сам' : 'сам, пока я в трее') : 'только вручную', go: 'quasar', tone: auto ? 'good' : 'plain' })
     const last = app.sessions[0]
     if (last) list.push({ title: 'Последний полёт', value: `${num(last.summary.fps)} FPS, 1 % ${num(last.summary.low1)}`, go: 'blackbox', tone: 'plain' })
@@ -49,17 +49,17 @@
     {#if gpu}
       <button class="gauge" onclick={() => app.go('iron')}>
         <span class="name">Видеокарта</span>
-        <span class="big">{num(gpu.load * 100)}<small>%</small></span>
+        <span class="big">{num(gpu.load)}<small>%</small></span>
         <span class="mono">{num(gpu.temperature)} °C, {num(gpu.watts)} Вт</span>
-        <span class="spark"><Spark values={app.past.gpu} max={1} /></span>
+        <span class="spark"><Spark values={app.past.gpu} max={100} /></span>
       </button>
     {/if}
     {#if cpu}
       <button class="gauge" onclick={() => app.go('iron')}>
         <span class="name">Процессор</span>
-        <span class="big">{num(cpu.load * 100)}<small>%</small></span>
+        <span class="big">{num(cpu.load)}<small>%</small></span>
         <span class="mono">{num(cpu.mhz / 1000, 2)} ГГц</span>
-        <span class="spark"><Spark values={app.past.cpu} max={1} /></span>
+        <span class="spark"><Spark values={app.past.cpu} max={100} /></span>
       </button>
     {/if}
     {#if memory}

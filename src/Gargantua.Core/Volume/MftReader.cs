@@ -32,7 +32,8 @@ public static unsafe class MftReader
         public void Dispose() => NativeMemory.AlignedFree(Data);
     }
 
-    public static VolumeIndex Read(char drive, Action<double>? progress = null, CancellationToken stop = default)
+    /// progress получает долю прочитанного и число уже найденных файлов.
+    public static VolumeIndex Read(char drive, Action<double, long>? progress = null, CancellationToken stop = default)
     {
         using var volume = Kernel32.Open($@"\\.\{drive}:", Kernel32.GenericRead, Kernel32.NoBuffering | Kernel32.SequentialScan);
         var info = Describe(volume, drive);
@@ -47,6 +48,7 @@ public static unsafe class MftReader
         foreach (var b in blocks) free.Add(b);
         var continuations = new ConcurrentBag<List<Continuation>>();
         var aliases = new ConcurrentBag<List<Alias>>();
+        var seen = 0L;
 
         try
         {
@@ -58,19 +60,22 @@ public static unsafe class MftReader
                 var names = store.Names.NewWriter();
                 foreach (var b in ready.GetConsumingEnumerable())
                 {
+                    var files = 0;
                     for (var at = 0; at + info.BytesPerRecord <= b.Bytes; at += info.BytesPerRecord)
                     {
                         var raw = new Span<byte>(b.Data + at, info.BytesPerRecord);
-                        if (record.TryParse(raw))
-                            Store(store, names, record, raw, b.FirstRecord + at / info.BytesPerRecord, more, extra);
+                        if (!record.TryParse(raw)) continue;
+                        Store(store, names, record, raw, b.FirstRecord + at / info.BytesPerRecord, more, extra);
+                        if (record.BaseRecord == 0 && (record.Flags & NodeFlags.Directory) == 0) files++;
                     }
+                    Interlocked.Add(ref seen, files);
                     free.Add(b);
                 }
                 continuations.Add(more);
                 aliases.Add(extra);
             }, TaskCreationOptions.LongRunning)).ToArray();
 
-            try { Pump(volume, info, extents, records, free, ready, progress, stop); }
+            try { Pump(volume, info, extents, records, free, ready, progress is null ? null : share => progress(share, Interlocked.Read(ref seen)), stop); }
             finally { ready.CompleteAdding(); Task.WaitAll(parsers, CancellationToken.None); }
         }
         finally { foreach (var b in blocks) b.Dispose(); }

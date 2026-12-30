@@ -8,19 +8,19 @@ using Gargantua.Core.Platform;
 
 namespace Gargantua;
 
-/// Ключи запуска. Ui и DebugPort нужны только для разработки: без них интерфейс берётся из самого файла, а отладка закрыта.
-public sealed record Options(bool Tray, string? Ui, int DebugPort)
+/// Ключи запуска. --tray: без окна, --quit: попросить работающую программу закрыться. Остальные нужны только для разработки: без них интерфейс берётся из самого файла, отладка закрыта, а Genshin настоящий.
+public sealed record Options(bool Tray, string? Ui, int DebugPort, string? StandIn)
 {
     public static Options Parse(string[] args)
     {
         string? After(string key) => Array.IndexOf(args, key) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
-        return new(args.Contains("--tray"), After("--ui"), int.TryParse(After("--debug-port"), out var port) ? port : 0);
+        return new(args.Contains("--tray"), After("--ui"), int.TryParse(After("--debug-port"), out var port) ? port : 0, After("--play"));
     }
 }
 
 static partial class Program
 {
-    const string ShowSignal = @"Local\Gargantua-Show";
+    const string ShowSignal = @"Local\Gargantua-Show", QuitSignal = @"Local\Gargantua-Quit";
 
     [LibraryImport("kernel32", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int RegisterApplicationRestart(string arguments, uint flags);
@@ -35,12 +35,13 @@ static partial class Program
     [STAThread]
     static void Main(string[] args)
     {
-        if (Knock()) return; // уже работаем: просто показать окно
+        if (args.Contains("--quit")) { Knock(QuitSignal); return; }
+        if (Knock(ShowSignal)) return; // уже работаем: просто показать окно
         if (!Environment.IsPrivilegedProcess) { Elevate(args); return; }
 
         using var once = new Mutex(true, @"Local\Gargantua", out var first);
         if (!first) return;
-        using var show = Doorbell();
+        using EventWaitHandle show = Doorbell(ShowSignal), quit = Doorbell(QuitSignal);
 
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Необработанная ошибка: {e.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write($"Ошибка в фоне: {e.Exception}"); e.SetObserved(); };
@@ -53,26 +54,28 @@ static partial class Program
         Seal(Home.Folder);
 
         var options = Options.Parse(args);
-        using var agent = new Agent();
+        using var agent = new Agent(options.StandIn);
         using var app = new Shell(agent, options);
-        var wait = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Post(app.ShowWindow), null, Timeout.Infinite, false);
+        RegisteredWaitHandle On(EventWaitHandle bell, Action act) => ThreadPool.RegisterWaitForSingleObject(bell, (_, _) => app.Post(act), null, Timeout.Infinite, false);
+        var (shown, asked) = (On(show, app.ShowWindow), On(quit, app.Quit));
         agent.Start();
         if (!options.Tray) app.ShowWindow();
         Application.Run(app);
-        wait.Unregister(null);
+        shown.Unregister(null);
+        asked.Unregister(null);
     }
 
     /// Работающий экземпляр слышит звонок даже из программы без прав администратора.
-    static EventWaitHandle Doorbell()
+    static EventWaitHandle Doorbell(string name)
     {
         var access = new EventWaitHandleSecurity();
         access.AddAccessRule(new(WindowsIdentity.GetCurrent().User!, EventWaitHandleRights.FullControl, AccessControlType.Allow));
-        return EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, ShowSignal, out _, access);
+        return EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, name, out _, access);
     }
 
-    static bool Knock()
+    static bool Knock(string name)
     {
-        if (!EventWaitHandle.TryOpenExisting(ShowSignal, out var bell)) return false;
+        if (!EventWaitHandle.TryOpenExisting(name, out var bell)) return false;
         const int anyone = -1;
         AllowSetForegroundWindow(anyone);
         using (bell) bell.Set();
@@ -86,7 +89,7 @@ static partial class Program
             for (var i = 0; i < 60; i++)
             {
                 Thread.Sleep(150);
-                if (Knock()) return;
+                if (Knock(ShowSignal)) return;
             }
         try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = true, Verb = "runas" })?.Dispose(); }
         catch (Win32Exception) { } // человек отказал в правах

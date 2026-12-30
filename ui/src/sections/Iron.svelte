@@ -71,7 +71,7 @@
           <dl>
             {#each part.specs as s (s.name)}<div><dd><Digits value={s.value} />{#if s.unit}<small>{s.unit}</small>{/if}</dd><dt>{s.name}</dt></div>{/each}
             {#if part.id === 'cpu' && app.pulse}
-              <div class="threads" aria-hidden="true"><dd>{#each app.pulse.cpu.threads as t, i (i)}<i style:--v={t}></i>{/each}</dd><dt>Потоки</dt></div>
+              <div class="threads" aria-hidden="true"><dd>{#each app.pulse.cpu.threads as t, i (i)}<i style:--v={t / 100}></i>{/each}</dd><dt>Потоки</dt></div>
             {/if}
           </dl>
         </div>

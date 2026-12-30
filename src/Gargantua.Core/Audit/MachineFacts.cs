@@ -60,18 +60,29 @@ public static unsafe partial class MachineReader
 
     static int Number(string key, string name, int otherwise) => Registry.GetValue(key, name, null) as int? ?? otherwise;
 
-    public static MachineFacts Read(Nvml? gpu, IReadOnlyList<Game> games)
+    /// Потребление в покое. Если карту прямо сейчас что-то грузит, верим последнему тихому замеру.
+    public static (double Watts, int Load) Quiet(IReadOnlyList<GpuReading> now, GpuReading? before)
+    {
+        if (now.Count == 0) return default;
+        var (watts, load) = (now.Average(r => r.Watts), (int)now.Average(r => r.Load));
+        return load >= Resting && before is { Load: < Resting } ? (before.Watts, before.Load) : (watts, load);
+    }
+
+    /// Загрузка, ниже которой карта считается отдыхающей, в процентах.
+    public const int Resting = 5;
+
+    public static MachineFacts Read(Nvml? gpu, IReadOnlyList<Game> games, GpuReading? quiet = null)
     {
         var genshin = games.FirstOrDefault(g => g.Id == "genshin");
         var screen = Display.Current();
         // Короткое среднее: одиночный замер может попасть на всплеск.
-        var readings = gpu is null ? [] : Enumerable.Range(0, 5).Select(_ => { Thread.Sleep(120); return gpu.Read(); }).ToArray();
+        var (watts, load) = Quiet(gpu is null ? [] : [.. Enumerable.Range(0, 5).Select(_ => { Thread.Sleep(120); return gpu.Read(); })], quiet);
         return new()
         {
             CpuName = (Registry.GetValue(Lm + @"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "").Trim(),
             Cores = CoreCount(), Threads = Environment.ProcessorCount, Firmware = Firmware.Read(),
             Gpu = gpu?.Card(), GpuPower = gpu?.Power() ?? default,
-            GpuWatts = readings.Length == 0 ? 0 : readings.Average(r => r.Watts), GpuLoad = readings.Length == 0 ? 0 : (int)readings.Average(r => r.Load),
+            GpuWatts = watts, GpuLoad = load,
             GlobalPowerMode = GlobalPowerMode(), HardwareScheduling = HardwareScheduling(), HardwareSchedulingWanted = Number(GraphicsKey, "HwSchMode", 0) == 2, GpuMessageInterrupts = MessageInterrupts(),
             MemoryIntegrity = IntegrityRuns(), MemoryIntegrityWanted = Number(IntegrityKey, "Enabled", 0) == 1,
             HasVanguard = Registry.GetValue(Lm + @"SYSTEM\CurrentControlSet\Services\vgc", "ImagePath", null) is not null,

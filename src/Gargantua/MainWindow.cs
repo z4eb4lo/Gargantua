@@ -44,7 +44,7 @@ public sealed partial class MainWindow : Form
     {
         _section = section;
         _cooling.Stop();
-        if (_web is null) _ = Load();
+        if (_web is null) { _agent.NoteRest(); _ = Load(); }
         else if (section is not null) Go(section);
         Show();
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;

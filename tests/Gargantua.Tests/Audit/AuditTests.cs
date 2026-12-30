@@ -64,6 +64,23 @@ public class FirmwareTests
     }
 }
 
+public class QuietCardTests
+{
+    static GpuReading At(double watts, int load) => new(50, watts, 2640, 10001, load, 0, 0, 8L << 30, 0, 30, GpuBrake.None);
+
+    [Fact]
+    public void Resting_card_is_measured_right_now() => Assert.Equal((20.0, 1), MachineReader.Quiet([At(18, 0), At(22, 2)], At(51, 0)));
+
+    [Fact]
+    public void Busy_card_is_judged_by_the_last_quiet_moment() => Assert.Equal((51.0, 0), MachineReader.Quiet([At(90, 50), At(92, 54)], At(51, 0)));
+
+    [Fact]
+    public void Without_a_quiet_moment_the_truth_is_that_the_card_is_busy() => Assert.Equal((91.0, 52), MachineReader.Quiet([At(90, 50), At(92, 54)], At(88, 40)));
+
+    [Fact]
+    public void No_card_no_numbers() => Assert.Equal((0.0, 0), MachineReader.Quiet([], null));
+}
+
 public class AuditorTests
 {
     static readonly MachineFacts Healthy = new()

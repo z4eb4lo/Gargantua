@@ -31,9 +31,10 @@ export interface Settings { quasar: QuasarSettings; ignored: string[]; sound: bo
 export interface Game { id: string; name: string; source: string; seconds: number }
 export interface Program { name: string; title: string; count: number; bytes: number; fate: Fate; reason: string; chosen: Fate | null }
 
+/** Загрузка везде в процентах, частоты в мегагерцах. */
 export interface Pulse {
   cpu: { load: number; peak: number; mhz: number; threads: number[] }
-  gpu: { temperature: number; watts: number; coreMhz: number; memoryMhz: number; load: number; memoryLoad: number; vramUsed: number; vramTotal: number; pState: number; fan: number; brakes: number } | null
+  gpu: { temperature: number; watts: number; coreMhz: number; memoryMhz: number; load: number; memoryLoad: number; vramUsed: number; vramTotal: number; pState: number; fan: number; brakes: string | number } | null
   memory: { total: number; available: number; standby: number }
   live: { fps: number; worst: number; seconds: number } | null
 }
@@ -63,12 +64,13 @@ export interface TuneStep {
 export interface TuneResult { core: number; memory: number; computeGain: number; bandwidthGain: number; resets: number; steps: TuneStep[]; seconds: number }
 
 export interface FrameSummary { frames: number; fps: number; low1: number; low01: number; worst: number; stutters: number }
+/** Видеопамять и ОЗУ в записях полётов хранятся в мегабайтах. */
 export interface Sample {
-  t: number; fps: number; worst: number; gpuLoad: number; gpuWatts: number; gpuTemp: number; gpuMhz: number; vram: number; brakes: number
+  t: number; fps: number; worst: number; gpuLoad: number; gpuWatts: number; gpuTemp: number; gpuMhz: number; vram: number; brakes: string | number
   cpuLoad: number; cpuPeak: number; cpuMhz: number; freeRam: number; front: boolean
 }
 export interface Session {
-  id: string; gameId: string; gameName: string; started: string; seconds: number; quasar: boolean; gpuLimit: number; vramTotal: number; refreshHz: number; fpsCap: number | null
+  id: string; gameId: string; gameName: string; started: string; seconds: number; quasar: boolean; gpuLimit: number; vramTotal: number; refreshHz: number; fpsCap: number
   summary: FrameSummary; samples: Sample[]
 }
 export interface Verdict { bottleneck: 'unknown' | 'gpu' | 'cpu' | 'cap' | 'mixed'; headline: string; detail: string; notes: { kind: string; text: string }[] }

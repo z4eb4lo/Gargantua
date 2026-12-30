@@ -129,7 +129,7 @@
       <div>
         <h1 class="rise">{RANKS[rankOf(m.eaten)]}.</h1>
         <p class="rise" style:--i={1}>
-          {#if m.freed > 0 || m.held === 0}На дисках прибавилось {size(Math.max(0, m.freed))} за {span(m.seconds)}.{/if}
+          {#if m.freed > 0 || m.held === 0}На дисках прибавилось {size(Math.max(0, m.freed))}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.{/if}
           {#if m.held}Ещё {size(m.held)} лежат в карантине и освободят место через неделю.{/if}
         </p>
         <div class="acts rise" style:--i={3}>

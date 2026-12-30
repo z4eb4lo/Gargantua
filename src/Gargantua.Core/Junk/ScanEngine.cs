@@ -39,13 +39,13 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
         var share = new ConcurrentDictionary<char, double>(letters.Select(l => KeyValuePair.Create(l, 0.0)));
         var volumes = new ConcurrentDictionary<char, VolumeIndex>();
         SystemFacts? facts = null;
-        long files = 0;
+        var seen = new ConcurrentDictionary<char, long>(letters.Select(l => KeyValuePair.Create(l, 0L)));
 
         const double reading = 0.7; // доля шкалы, отведённая чтению $MFT
         var gate = new Lock();
         void Tick(string stage, double extra = 0, Finding? found = null)
         {
-            lock (gate) report?.Invoke(new(share.Values.Average() * reading + extra * (1 - reading), stage, files, new Dictionary<char, double>(share), found));
+            lock (gate) report?.Invoke(new(share.Values.Average() * reading + extra * (1 - reading), stage, seen.Values.Sum(), new Dictionary<char, double>(share), found));
         }
 
         var last = 0L;
@@ -54,16 +54,15 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
             () => facts = FactsCollector.Collect(scratch),
             .. letters.Select(letter => (Action)(() =>
             {
-                var ix = volumes[letter] = MftReader.Read(letter, p =>
+                var ix = volumes[letter] = MftReader.Read(letter, (part, files) =>
                 {
-                    share[letter] = p;
+                    (share[letter], seen[letter]) = (part, files);
                     if (Environment.TickCount64 - Interlocked.Read(ref last) < 40) return;
                     Interlocked.Exchange(ref last, Environment.TickCount64);
-                    Tick($"Читаю оглавление диска {letter}:");
+                    Tick($"Читаю оглавление диска {letter}");
                 }, stop);
-                share[letter] = 1;
-                Interlocked.Add(ref files, ix.Files(ix.Root));
-                Tick($"Диск {letter}: прочитан");
+                (share[letter], seen[letter]) = (1, ix.Files(ix.Root));
+                Tick($"Диск {letter} прочитан");
             })),
         ]);
 
@@ -95,7 +94,7 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
 
         var clean = Untangle(found);
         Tick("Готово", 1);
-        return new(facts!.Now, clock.Elapsed.TotalSeconds, files, volumes.Values.Sum(v => (long)v.DirCount),
+        return new(facts!.Now, clock.Elapsed.TotalSeconds, seen.Values.Sum(), volumes.Values.Sum(v => (long)v.DirCount),
             [.. volumes.Values.OrderBy(v => v.Drive).Select(v => new DriveState(v.Drive, v.TotalBytes, v.FreeBytes, v.Files(v.Root)))],
             clean);
     }
