@@ -123,9 +123,9 @@ async function check() {
   expect(!old() && /карантин/i.test(screen()) && !/прибавилось/i.test(screen()), 'Перенос обещает освободить место')
   expect(/перенесено/i.test(document.querySelector('.hole').innerText), 'Цифра переноса выдана за освобождённое место или текущий остаток')
   const result = () => document.querySelector('.hole .result').innerText
-  const difference = async change => {
+  const difference = async (change, outcomes = [], eaten = 8 * 2 ** 20) => {
     const drives = change == null ? [] : [{ letter: 'D', total: 2 ** 30, before: 2 ** 28, after: 2 ** 28 + change }]
-    app.meal = { ...app.meal, eaten: 8 * 2 ** 20, held: 0, freed: change ?? 0, drives }
+    app.meal = { ...app.meal, eaten, held: 0, outcomes, freed: change ?? 0, drives }
     await delay(100)
   }
   await difference(null)
@@ -146,9 +146,25 @@ async function check() {
   app.meal = { ...app.meal, eaten: 0, held: 0, freed: 0, drives: [], outcomes: [{ files: 1, bytes: 0, method: 'delete', skippedCount: 0, skipped: [] }] }
   await Promise.resolve()
   expect(!/ничего не изменилось|остановили до обработки/i.test(screen()) && /1\s*файл/.test(screen()), 'Успешная обработка пустого файла выдана за отмену')
-  app.meal = { ...app.meal, eaten: 0, held: 0, outcomes: [{ files: 0, skippedCount: 1, skipped: [{ path: 'example', reason: 'занят' }] }] }
-  await delay(80)
+  const squeezed = { method: 'squeeze', files: 0, bytes: 0, skippedCount: 0, skipped: [] }
+  await difference(0, [squeezed], 0)
+  expect(/сжатие.*не (дало экономии|сэкономило)/i.test(report()) && !/останов|отмен/i.test(report()), 'Сжатие без экономии выдано за отмену')
+  expect(/место не изменилось/i.test(report()), 'При сжатии без экономии потерян нулевой замер')
+  await difference(null, [], 0)
+  expect(!/останов|отмен/i.test(report()) && /файлы не обработаны/i.test(screen()), 'Пустой итог приписан отмене')
+  expect(/не удалось сравнить/i.test(report()), 'В пустом итоге потеряно отсутствие замера')
+  const busy = { ...squeezed, skippedCount: 1, skipped: [{ path: 'example', reason: 'занят' }] }
+  await difference(null, [busy], 0)
   expect(!/комета|ни одного отказа/i.test(screen()), 'Отказ оформлен как успех')
+  expect(/причины пропусков/i.test(report()) && /не удалось сравнить/i.test(report()), 'При пропусках нет причин или сведений об отсутствии замера')
+  await difference(-110592, [busy], 0)
+  expect(/108\s*КБ меньше/i.test(report()) && /всех программ/i.test(report()), 'При пропусках не объяснено уменьшение места')
+  await difference(0, [busy], 0)
+  expect(/место не изменилось/i.test(report()), 'При пропусках потерян нулевой замер')
+  await difference(2 ** 20, [busy], 0)
+  expect(/1\s*МБ больше/i.test(report()) && /других программ/i.test(report()) && !/прибавилось/i.test(result()), 'Сторонний прирост при пропусках выдан за успех очистки')
+  await difference(null, [{ ...busy, skipped: [] }], 0)
+  expect(/пропущено:\s*1\s+объект/i.test(screen()) && /причины.*не сохранены/i.test(report()), 'Пропуски без сохранённых причин потеряны')
   const press = async interrupt => {
     let active = true, done = 0
     const button = document.createElement('button')

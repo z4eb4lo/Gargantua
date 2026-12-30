@@ -168,22 +168,26 @@
     {const deleted = $derived(m.outcomes.reduce((sum, o) => sum + (o.method === 'delete' ? o.bytes : 0), 0))}
     {const transferred = $derived(m.held > 0 || m.outcomes.some(o => o.quarantineId))}
     {const changed = $derived(m.eaten > 0 || processed > 0 || transferred)}
+    {const noSavings = $derived(!changed && !misses && m.outcomes.some(o => o.method === 'squeeze'))}
     <div class="meal">
       <div>
         {#if m.at}<div class="when mono">Итог очистки · {day(m.at)}, {clock(m.at)}</div>{/if}
-        <h1 class="rise">{m.eaten > 0 ? RANKS[rankOf(m.eaten)] : changed ? 'Обработка завершена' : 'Ничего не изменилось'}.</h1>
+        <h1 class="rise">{m.eaten > 0 ? RANKS[rankOf(m.eaten)] : changed || noSavings ? 'Обработка завершена' : 'Файлы не обработаны'}.</h1>
         <p class="rise" style:--i={1}>
           {#if changed}
             {#if deleted}Удалено: {size(deleted)}. {:else if m.eaten > m.held && !app.squeezed}Обработано: {size(m.eaten)}. {/if}
             {#if app.squeezed}Сжатие сэкономило {size(app.squeezed)}. {/if}
-            {#if !m.drives.length}Не удалось сравнить свободное место до и после очистки.
-            {:else if m.freed > 0 && transferred && m.eaten === m.held}По данным Windows, свободного места стало на {size(m.freed)} больше. Сам перенос места не освобождает.
-            {:else if m.freed > 0}По данным Windows, на дисках прибавилось {size(m.freed)}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.
-            {:else if m.freed < 0}Свободного места стало на {size(-m.freed)} меньше. Windows учитывает записи всех программ.
-            {:else}За время очистки свободное место не изменилось.{/if}
-          {:else}
-            {skipped.length ? 'Проверьте причины пропусков перед повторным поиском.' : 'Операцию остановили до обработки файлов.'}
+          {:else if misses}
+            {reasons.length ? 'Проверьте причины пропусков перед повторным поиском.' : 'Причины пропусков не сохранены.'}
+          {:else if noSavings}
+            Сжатие не дало экономии.
           {/if}
+          {#if !m.drives.length}Не удалось сравнить свободное место до и после очистки.
+          {:else if m.freed > 0 && !changed}Свободного места стало на {size(m.freed)} больше. Windows учитывает и работу других программ.
+          {:else if m.freed > 0 && transferred && m.eaten === m.held}По данным Windows, свободного места стало на {size(m.freed)} больше. Сам перенос места не освобождает.
+          {:else if m.freed > 0}По данным Windows, на дисках прибавилось {size(m.freed)}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.
+          {:else if m.freed < 0}Свободного места стало на {size(-m.freed)} меньше. Windows учитывает записи всех программ.
+          {:else}За время очистки свободное место не изменилось.{/if}
           {#if transferred}
             {' '}Перенесено в карантин: {size(m.held)}.
             {#if app.quarantineIncomplete}Часть описей сейчас недоступна.
