@@ -98,6 +98,8 @@ public sealed class GpuRig(Nvml gpu) : ITunable, IDisposable
     {
         try
         {
+            stop.ThrowIfCancellationRequested();
+            Tuner.CheckTemperature(gpu.Read().Temperature);
             _kit ??= new();
             var clock = Stopwatch.StartNew();
             var (errors, heatRuns, heatTime, pourBytes, pourTime) = (0, 0L, 0.0, 0.0, 0.0);
@@ -109,10 +111,16 @@ public sealed class GpuRig(Nvml gpu) : ITunable, IDisposable
                 errors += e1; heatRuns += 24; heatTime += t1;
 
                 var r = gpu.Read();
+                Tuner.CheckTemperature(r.Temperature);
                 (hottest, watts, mhz, readings) = (Math.Max(hottest, r.Temperature), watts + r.Watts, mhz + r.CoreMhz, readings + 1);
 
                 // Лёгкая нагрузка с паузами: карта уходит на самые высокие частоты, где нестабильность проявляется первой.
-                for (var i = 0; i < 6; i++) { errors += HeatRound(loops: 1500, rounds: 1).Errors; Thread.Sleep(4); }
+                for (var i = 0; i < 6; i++)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    errors += HeatRound(loops: 1500, rounds: 1).Errors;
+                    Thread.Sleep(4);
+                }
 
                 var (e2, t2) = PourRound(passes: 24);
                 errors += e2; pourBytes += 24.0 * MemoryBytes * 2; pourTime += t2;

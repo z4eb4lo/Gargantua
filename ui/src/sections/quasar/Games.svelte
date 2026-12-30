@@ -8,16 +8,16 @@
 <ul>
   {#each app.games as g, i (g.id)}
     <li class="rise" style:--i={i}>
-      <Switch on={app.settings.quasar.auto.includes(g.id)} label="Зажигать квазар для {g.name}" onflip={() => app.flip('auto', g.id)} />
+      <Switch disabled={app.preview} on={app.settings.quasar.auto.includes(g.id)} label="Зажигать квазар для {g.name}" onflip={() => app.flip('auto', g.id)} />
       <h3>{g.name}</h3>
       <span class="mono">{g.seconds ? `${hours(g.seconds)} в записях` : g.source}</span>
     </li>
   {/each}
 </ul>
 <div class="extra">
-  <Switch on={app.settings.quasar.record} label="Записывать сессии" onflip={() => app.change({ quasar: { record: !app.settings.quasar.record } })} />
+  <Switch disabled={app.preview} on={app.settings.quasar.record} label="Записывать сессии" onflip={() => app.change({ quasar: { record: !app.settings.quasar.record } })} />
   <div><h3>Вести чёрный ящик</h3><p>Кадры, температуры и частоты каждую секунду игры. Игру не трогаю: кадры считает сама Windows.</p></div>
-  <Switch on={app.autostart} label="Запускаться вместе с Windows" onflip={() => app.setAutostart(!app.autostart)} />
+  <Switch disabled={app.preview} on={app.autostart} label="Запускаться вместе с Windows" onflip={() => app.setAutostart(!app.autostart)} />
   <div><h3>Запускаться вместе с Windows</h3><p>Сижу в трее и жду игру. Без этого квазар зажжётся сам, только если программа уже открыта.</p></div>
 </div>
 

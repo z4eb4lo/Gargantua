@@ -1,16 +1,16 @@
 <script lang="ts">
   // Ползунок с отметкой заводского значения. Сохраняет, когда отпустили, а не на каждом шаге.
-  let { label, value, min, max, step = 1, home, show, onset }: { label: string; value: number; min: number; max: number; step?: number; home?: number; show: (v: number) => string; onset: (v: number) => void } = $props()
+  let { label, value, min, max, step = 1, home, show, onset, disabled = false }: { label: string; value: number; min: number; max: number; step?: number; home?: number; show: (v: number) => string; onset: (v: number) => void; disabled?: boolean } = $props()
   let live = $state<number | null>(null)
   const now = $derived(live ?? value)
-  const at = (v: number) => (v - min) / (max - min)
+  const at = (v: number) => max > min ? Math.min(1, Math.max(0, (v - min) / (max - min))) : 0
 </script>
 
 <label>
   <span>{label}</span><b>{show(now)}</b>
   <span class="rail" style:--at={at(now)} style:--home={home === undefined ? -1 : at(home)}>
     {#if home !== undefined}<i title="Заводское значение"></i>{/if}
-    <input type="range" {min} {max} {step} value={now} oninput={e => { live = +e.currentTarget.value }} onchange={e => { const v = +e.currentTarget.value; live = null; if (v !== value) onset(v) }} />
+    <input type="range" {min} {max} {step} {disabled} value={now} aria-valuetext={show(now)} oninput={e => { live = +e.currentTarget.value }} onchange={e => { const v = +e.currentTarget.value; live = null; if (!disabled && v !== value) onset(v) }} />
   </span>
 </label>
 
@@ -23,6 +23,7 @@
   .rail::after { width: calc(9px + (100% - 18px) * var(--at)); background: var(--accent); }
   i { position: absolute; z-index: 1; top: 8px; left: calc(9px + (100% - 18px) * var(--home)); width: 1.5px; height: 10px; background: rgb(244 239 230 / .6); }
   input { position: absolute; z-index: 2; inset: 0; width: 100%; height: 26px; margin: 0; appearance: none; background: none; cursor: pointer; }
+  input:disabled { cursor: default; opacity: .5; }
   input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 5px rgb(5 5 6 / .9), 0 0 18px var(--accent); transition: scale .2s; }
   input:active::-webkit-slider-thumb { scale: 1.15; }
 </style>

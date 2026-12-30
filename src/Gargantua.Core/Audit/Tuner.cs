@@ -44,6 +44,13 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
     readonly List<TuneStep> _steps = [];
     int _resets;
 
+    // Собственный предел пробы. Настройки термозащиты карты не меняем.
+    internal static void CheckTemperature(int temperature)
+    {
+        if (temperature <= 0) throw new InvalidOperationException("Калибровка остановлена: недоступна температура видеокарты.");
+        if (temperature >= 83) throw new InvalidOperationException($"Калибровка остановлена: температура видеокарты {temperature} °C. Дайте ей остыть и проверьте охлаждение.");
+    }
+
     public TuneResult Run(Action<TuneStep>? progress, CancellationToken stop)
     {
         var clock = Stopwatch.StartNew();
@@ -104,6 +111,9 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
         {
             card.Set(core, memory);
             t = card.Run(time, stop);
+            CheckTemperature(t.Temperature);
+            if (!double.IsFinite(t.Compute) || t.Compute <= 0 || !double.IsFinite(t.Bandwidth) || t.Bandwidth <= 0)
+                throw new InvalidOperationException("Калибровка остановлена: не удалось измерить скорость ядра и памяти.");
             fault = t.Errors > 0 ? $"ошибок в вычислениях: {t.Errors}" : judge?.Invoke(t);
         }
         catch (GpuLostException)

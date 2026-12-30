@@ -8,16 +8,19 @@
 
   const q = $derived(app.settings.quasar), power = $derived(app.machine?.gpuPower)
   const steps = $derived(app.tuneSteps.length ? app.tuneSteps : app.tuned?.steps ?? [])
-  const last = $derived(steps.at(-1)), base = $derived(steps.find(s => s.phase === 'baseline')?.trial)
+  // На каждую частоту приходят два события. Первое, с ok=null, ещё не содержит замера.
+  const last = $derived(steps.at(-1)), base = $derived(steps.find(s => s.phase === 'baseline' && s.ok)?.trial)
+  const blocked = $derived(app.preview || app.job === 'tune' || !power)
   const mhz = (v: number) => v ? `+${num(v)} МГц` : 'заводская'
+  const gain = (v: number) => `${v > 0 ? '+' : ''}${num(v * 100, 1)} %`
   const PHASES = { baseline: 'Меряю, как есть', core: 'Поднимаю ядро', memory: 'Поднимаю память', proof: 'Долгая проверка', done: 'Готово' }
 
   // Два графика: насколько ускорились вычисления и память с каждым шагом прибавки.
   interface Dot { x: number; y: number; ok: boolean; at: number; won: number }
   const W = 260, H = 104
   function dots(phase: 'core' | 'memory'): Dot[] {
-    if (!base) return []
-    const list = steps.filter((s): s is TuneStep & { trial: NonNullable<TuneStep['trial']> } => s.phase === phase && !!s.trial)
+    if (!base || base.compute <= 0 || base.bandwidth <= 0) return []
+    const list = steps.filter((s): s is TuneStep & { trial: NonNullable<TuneStep['trial']> } => s.phase === phase && s.ok !== null && !!s.trial)
     const at = (s: TuneStep) => phase === 'core' ? s.core : s.memory
     const won = (s: (typeof list)[number]) => (phase === 'core' ? s.trial.compute / base.compute : s.trial.bandwidth / base.bandwidth) - 1
     const right = Math.max(phase === 'core' ? 240 : 1800, ...list.map(at)), top = Math.max(0.06, ...list.map(won))
@@ -28,14 +31,14 @@
 
 {#if power}
   <div class="group">
-    <Slider label="Лимит мощности карты в игре" value={q.gpuWatts || power.maxWatts} min={power.minWatts} max={power.maxWatts} home={power.defaultWatts} show={v => `${num(v)} Вт`} onset={v => app.change({ quasar: { gpuWatts: v === power.maxWatts ? 0 : v } })} />
-    <p>Риска на шкале это заводские {num(power.defaultWatts)} Вт. Выше {num(power.maxWatts)} Вт карта не примет: предел зашит в её BIOS.</p>
+    <Slider disabled={blocked || power.minWatts >= power.maxWatts} label="Лимит мощности карты в игре" value={q.gpuWatts || power.maxWatts} min={power.minWatts} max={power.maxWatts} home={power.defaultWatts} show={v => `${num(v)} Вт`} onset={v => app.change({ quasar: { gpuWatts: v === power.maxWatts ? 0 : v } })} />
+    <p>Метка на шкале — заводские {num(power.defaultWatts)} Вт. Верхний предел карты — {num(power.maxWatts)} Вт.</p>
   </div>
 {/if}
 
 <div class="group">
   <h3>Калибровка частот</h3>
-  <p>Каждый кристалл держит свою прибавку. Нагружаю карту вычислениями с известным ответом и поднимаю частоту шаг за шагом, пока ответы верны, а потом отступаю с запасом и проверяю ещё раз. Память с исправлением ошибок не падает, а замедляется, поэтому для неё ищу пик скорости.</p>
+  <p>Постепенно поднимаю частоты, сверяю результаты вычислений и измеряю скорость памяти. Затем снижаю частоты на шаг и проверяю ядро и память вместе. Даже удачный тест не гарантирует стабильности в игре.</p>
   {#if app.job === 'tune' || steps.length}
     <div class="charts" in:fade>
       {#each charts as c (c.name)}
@@ -46,30 +49,31 @@
             {#if c.list.length > 1}<path class="curve" d="M{c.list.map(d => `${d.x.toFixed(1)} ${d.y.toFixed(1)}`).join('L')}" />{/if}
             {#each c.list.slice(1) as d (d.at)}<circle class={{ fail: !d.ok }} cx={d.x} cy={d.y} r="3.4" />{/each}
           </svg>
-          <figcaption>{c.name}{#if best && best.at > 0}<span class="mono">+{num(best.at)} МГц даёт +{num(best.won * 100, 1)} %</span>{/if}</figcaption>
+          <figcaption>{c.name}{#if best && best.at > 0}<span class="mono">{mhz(best.at)}: {gain(best.won)}</span>{/if}</figcaption>
         </figure>
       {/each}
     </div>
     {#if app.job === 'tune' && last}
       <div class="live" role="status">
-        <span>{PHASES[last.phase]}: {last.note}</span>{#if last.trial}<span class="mono">{num(last.trial.temperature)} °C, {num(last.trial.watts)} Вт, {num(last.trial.mhz)} МГц</span>{/if}
+        <span>{PHASES[last.phase]}{last.note ? `: ${last.note}` : '…'}</span>
+        {#if last.ok !== null && last.trial && last.trial.temperature > 0}<span class="mono">{num(last.trial.temperature)} °C, {num(last.trial.watts)} Вт, {num(last.trial.mhz)} МГц</span>{/if}
         <i><u style:scale="{last.fraction} 1"></u></i>
       </div>
     {:else if app.tuned}
-      <p class="won">Нашёл за {span(app.tuned.seconds)}: ядро +{num(app.tuned.core)} и память +{num(app.tuned.memory)} МГц. Вычисления быстрее на {num(app.tuned.computeGain * 100, 1)} %, память на {num(app.tuned.bandwidthGain * 100, 1)} %.</p>
+      <p class="won">Итог за {span(app.tuned.seconds)}: ядро +{num(app.tuned.core)} МГц, память +{num(app.tuned.memory)} МГц. Изменение скорости: вычисления {gain(app.tuned.computeGain)}, память {gain(app.tuned.bandwidthGain)}.{app.tuned.resets ? ` Перезапусков драйвера: ${num(app.tuned.resets)}.` : ''}</p>
     {/if}
   {/if}
   <div class="acts">
     {#if app.job === 'tune'}<button class="pill" onclick={() => app.stop()}>Прервать</button>
-    {:else}<HoldButton seconds={2} danger text={q.coreOffset || q.memoryOffset ? 'Откалибровать заново' : 'Откалибровать карту'} disabled={!!app.job || app.burning || !!app.quasar.game || !power} done={() => app.tune()} />{/if}
-    <span>{app.burning || app.quasar.game ? 'Сначала закройте игру и погасите квазар.' : 'Сохраните работу. Возможны сбой драйвера и зависание компьютера. Для запуска удерживайте кнопку 2 секунды.'}</span>
+    {:else}<HoldButton seconds={2} danger text={q.coreOffset || q.memoryOffset ? 'Откалибровать заново' : 'Откалибровать карту'} disabled={blocked || !!app.job || app.quasar.mood !== 'off' || !!app.quasar.game || !app.visible || app.section !== 'quasar'} done={() => app.tune()} />{/if}
+    <span>{app.preview ? 'Режим просмотра' : !power ? 'Управление видеокартой недоступно.' : app.job === 'tune' ? 'После остановки верну исходные частоты.' : app.quasar.mood !== 'off' || app.quasar.game ? 'Сначала закройте игру и погасите квазар.' : 'Сохраните работу. Возможны сбой драйвера и зависание компьютера. Для запуска удерживайте кнопку 2 секунды.'}</span>
   </div>
 </div>
 
 <div class="group two">
-  <Slider label="Ядро" value={q.coreOffset} min={0} max={300} step={5} show={mhz} onset={v => app.change({ quasar: { coreOffset: v } })} />
-  <Slider label="Память" value={q.memoryOffset} min={0} max={3000} step={50} show={mhz} onset={v => app.change({ quasar: { memoryOffset: v } })} />
-  <p>{#if q.off.includes('gpu-clocks')}Ступень «Разгон видеокарты» выключена. Прибавка не применяется. <button class="link" onclick={() => app.flip('off', 'gpu-clocks')}>Включить</button>{:else}Прибавка действует, пока горит квазар. При сбоях драйвера <button class="link" onclick={() => app.flip('off', 'gpu-clocks')}>отключите разгон</button> и погасите квазар.{/if}</p>
+  <Slider disabled={blocked} label="Ядро" value={q.coreOffset} min={0} max={Math.max(300, q.coreOffset)} step={5} show={mhz} onset={v => app.change({ quasar: { coreOffset: v } })} />
+  <Slider disabled={blocked} label="Память" value={q.memoryOffset} min={0} max={Math.max(3000, q.memoryOffset)} step={50} show={mhz} onset={v => app.change({ quasar: { memoryOffset: v } })} />
+  <p>{#if q.off.includes('gpu-clocks')}Ступень «Разгон видеокарты» выключена. Прибавка не применяется. <button class="link" disabled={blocked} onclick={() => app.flip('off', 'gpu-clocks')}>Включить</button>{:else}Прибавка применяется при следующем запуске квазара. При сбоях драйвера <button class="link" disabled={app.preview || app.job === 'tune'} onclick={() => app.flip('off', 'gpu-clocks')}>отключите разгон</button> и погасите квазар.{/if}</p>
 </div>
 
 <style>

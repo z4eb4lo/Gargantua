@@ -20,7 +20,7 @@
     : q.mood === 'extinguishing' ? { head: 'Гаснет.', text: 'Возвращаю всё на свои места в обратном порядке.' }
     : q.mood === 'on' ? { head: q.game ? `Горит для ${q.game.name}.` : 'Квазар горит.', text: `${count(done, 'ступень работает', 'ступени работают', 'ступеней работают')}${broken ? `, ${broken} не вышло` : ''}${q.since ? ` с ${clock(q.since)}` : ''}. ${q.byHand ? 'Зажгли вручную, погаснет тоже вручную.' : 'Закроете игру, и всё вернётся как было.'}` }
     : broken ? { head: 'Проверьте настройки.', text: q.report.find(r => r.status === 'failed')?.detail ?? 'Не все настройки удалось вернуть. Подробности в журнале.' }
-    : { head: 'Железо готово к игре.', text: 'Удерживайте чёрную дыру, чтобы зажечь квазар. Исходные значения сохраняются на диске. После сбоя попробую вернуть их при следующем запуске.' })
+    : { head: 'Железо готово к игре.', text: app.preview ? 'Режим просмотра. Для настройки игрового профиля откройте программу без отладки.' : 'Удерживайте чёрную дыру, чтобы зажечь квазар. Исходные значения сохраняются на диске. После сбоя попробую вернуть их при следующем запуске.' })
 </script>
 
 <section class="panel" in:fade={{ duration: 500, delay: 260 }}>
@@ -29,8 +29,8 @@
     <p>{word.text}</p>
     {#if genshin}
       <div class="auto">
-        <Switch on={app.settings.quasar.auto.includes('genshin')} label="Зажигать самому, когда запускается Genshin Impact" onflip={() => app.flip('auto', 'genshin')} />
-        <span>Зажигать самому, когда запускается Genshin Impact{#if app.settings.quasar.auto.includes('genshin') && !app.autostart}. <button class="link" onclick={() => app.setAutostart(true)}>Запускаться с Windows</button>, чтобы не проспать{/if}</span>
+        <Switch disabled={app.preview} on={app.settings.quasar.auto.includes('genshin')} label="Зажигать квазар при запуске {genshin.name}" onflip={() => app.flip('auto', 'genshin')} />
+        <span>Зажигать квазар при запуске {genshin.name}{#if app.settings.quasar.auto.includes('genshin') && !app.autostart && !app.preview}. <button class="link" onclick={() => app.setAutostart(true)}>Запускаться с Windows</button>, чтобы не пропустить игру{/if}</span>
       </div>
     {/if}
     <Tabs tabs={TABS} bind:at={tab} label="Настройки квазара" />

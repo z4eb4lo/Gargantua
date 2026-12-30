@@ -75,12 +75,15 @@
           {#if app.quasar.mood === 'on'}
             {#if live && live.fps > 0}<b class="big thin"><Digits value={num(live.fps)} /></b><small class="mono">кадров в секунду</small>
             {:else}<b class="mid thin"><Digits value={lit} /></b><small class="mono">квазар горит</small>{/if}
-            {#if mode === 'light'}<small class="mono hint">держите, чтобы погасить</small>{/if}
+            {#if mode === 'light' && !app.preview}<small class="mono hint">держите, чтобы погасить</small>{/if}
+          {:else if app.preview}<b class="call">Просмотр</b>
+          {:else if app.job}<b class="call">{app.job === 'tune' ? 'Калибровка' : 'Занят'}</b>
           {:else if app.quasar.mood === 'off'}
             <b class="call">Зажечь</b><small class="mono">держите</small>
           {:else}<b class="call">{app.quasar.mood === 'igniting' ? 'Разгорается' : 'Гаснет'}</b>{/if}
         {/snippet}
-        {#if mode === 'light'}<button {@attach light.on} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)} aria-label={app.quasar.mood === 'on' ? 'Держите, чтобы погасить квазар' : 'Держите, чтобы зажечь квазар'}>{@render inside()}</button>
+        {#if mode === 'light' && (app.preview || (app.job && app.quasar.mood !== 'on'))}<div>{@render inside()}</div>
+        {:else if mode === 'light'}<button {@attach light.on} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)} aria-label={app.quasar.mood === 'on' ? 'Держите, чтобы погасить квазар' : 'Держите, чтобы зажечь квазар'}>{@render inside()}</button>
         {:else}<button onclick={() => app.go('quasar')} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)}>{@render inside()}</button>{/if}
       {/if}
     </div>

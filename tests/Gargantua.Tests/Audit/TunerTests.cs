@@ -10,6 +10,7 @@ public class TunerTests
     {
         public int Core, Memory, HighestCore, HighestMemory;
         public readonly List<(int Core, int Memory)> Tried = [];
+        public Func<Trial, Trial>? Reading { get; init; }
 
         public (int Min, int Max) CoreRange => (-1000, 1000);
         public (int Min, int Max) MemoryRange => (-2000, 6000);
@@ -25,11 +26,44 @@ public class TunerTests
             HighestMemory = Math.Max(HighestMemory, Memory);
             if (Core >= coreCrash) throw new GpuLostException(unchecked((int)0x887A0005));
             var bandwidth = Memory <= memoryPeak ? 300 * (1 + Memory / 10_000.0) : 300 * (1 + memoryPeak / 10_000.0) * (1 - (Memory - memoryPeak) / 2_000.0);
-            return new(Core > coreLimit ? 3 : 0, 1000 * (1 + Core / 3000.0), bandwidth, 70, 140, 2900 + Core);
+            var trial = new Trial(Core > coreLimit ? 3 : 0, 1000 * (1 + Core / 3000.0), bandwidth, 70, 140, 2900 + Core);
+            return Reading?.Invoke(trial) ?? trial;
         }
     }
 
     static TuneResult Tune(FakeCard card, TuneLimits? limits = null) => new Tuner(card, limits ?? new()).Run(null, TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(83)]
+    [InlineData(95)]
+    public void Missing_or_high_temperature_stops_the_test_and_returns_previous_clocks(int temperature)
+    {
+        var card = new FakeCard(170, 400, 1200)
+        {
+            Core = -45, Memory = 75,
+            Reading = t => t.Mhz == 2900 ? t : t with { Temperature = temperature },
+        };
+        var error = Assert.Throws<InvalidOperationException>(() => Tune(card));
+        Assert.Contains("температур", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal([(0, 0), (45, 0)], card.Tried);
+        Assert.Equal((-45, 75), card.Current);
+    }
+
+    [Theory]
+    [InlineData(0, 120)]
+    [InlineData(100, 0)]
+    [InlineData(double.NaN, 130)]
+    [InlineData(90, double.PositiveInfinity)]
+    public void An_invalid_baseline_cannot_be_used_to_calculate_gains(double compute, double bandwidth)
+    {
+        var card = new FakeCard(170, 400, 1200)
+        {
+            Reading = t => t with { Compute = compute, Bandwidth = bandwidth },
+        };
+        Assert.Throws<InvalidOperationException>(() => Tune(card));
+        Assert.Equal((0, 0), Assert.Single(card.Tried));
+    }
 
     [Fact]
     public void Result_stays_below_the_point_where_the_card_starts_to_err()

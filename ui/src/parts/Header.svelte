@@ -28,7 +28,7 @@
     {#if mark}<span class="mark" style:translate="{mark.x}px 0" style:width="{mark.w}px"></span>{/if}
   </nav>
   <div class="tools">
-    <button onclick={toggleSound} aria-pressed={app.settings.sound} aria-label="Звук" title={app.settings.sound ? 'Выключить звук' : 'Включить звук'}><Icon name={app.settings.sound ? 'sound' : 'mute'} /></button>
+    <button disabled={app.preview} onclick={toggleSound} aria-pressed={app.settings.sound} aria-label="Звук" title={app.preview ? 'Режим просмотра' : app.settings.sound ? 'Выключить звук' : 'Включить звук'}><Icon name={app.settings.sound ? 'sound' : 'mute'} /></button>
     <button onclick={() => app.window('minimize')} aria-label="Свернуть"><Icon name="min" /></button>
     <button onclick={() => app.window('maximize')} aria-label={app.maximized ? 'Восстановить' : 'Развернуть'}><Icon name={app.maximized ? 'restore' : 'max'} /></button>
     <button class="close" onclick={() => app.window('close')} aria-label="Спрятать в трей" title="Спрятать в трей"><Icon name="close" /></button>
