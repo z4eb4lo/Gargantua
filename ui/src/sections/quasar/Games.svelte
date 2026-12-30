@@ -17,7 +17,7 @@
 <div class="extra">
   <Switch disabled={app.preview} on={app.settings.quasar.record} label="Записывать сессии" onflip={() => app.change({ quasar: { record: !app.settings.quasar.record } })} />
   <div><h3>Вести чёрный ящик</h3><p>Кадры, температуры и частоты каждую секунду игры. Игру не трогаю: кадры считает сама Windows.</p></div>
-  <Switch disabled={app.preview} on={app.autostart} label="Запускаться вместе с Windows" onflip={() => app.setAutostart(!app.autostart)} />
+  <Switch disabled={app.preview || app.settingAutostart} on={app.autostart} label="Запускаться вместе с Windows" onflip={() => app.setAutostart(!app.autostart)} />
   <div><h3>Запускаться вместе с Windows</h3><p>Сижу в трее и жду игру. Без этого квазар зажжётся сам, только если программа уже открыта.</p></div>
 </div>
 

@@ -36,6 +36,7 @@ class App {
   settings = $state.raw<Settings>({ quasar: { off: [], auto: [], gpuWatts: 0, coreOffset: 0, memoryOffset: 0, record: true }, ignored: [], sound: true, reducedMotion: false })
   readonly calm = $derived(this.systemCalm || this.settings.reducedMotion)
   autostart = $state(false)
+  settingAutostart = $state(false)
   drives = $state.raw<Drive[]>([])
   games = $state.raw<Game[]>([])
   quasar = $state.raw<Quasar>({ mood: 'off', byHand: false, since: null, game: null, report: [], stages: [] })
@@ -122,14 +123,18 @@ class App {
     on<boolean>('maximized', v => { this.maximized = v })
     on<Section>('section', s => this.go(s))
 
+    const initial = this.quasar
     const h = await ask<Hello>('hello')
-    Object.assign(this, { version: h.version, autostart: h.autostart, games: h.games, sessions: h.sessions, bench: h.bench })
+    Object.assign(this, { version: h.version, autostart: h.autostart, games: h.games, bench: h.bench })
+    // Пока читаются описи и библиотека, игра может запуститься или завершиться.
+    const received = new Set(this.sessions.map(s => s.id))
+    this.sessions = [...this.sessions, ...h.sessions.filter(s => !received.has(s.id))]
+    if (this.quasar === initial) this.quasar = h.quasar
     this.canExtinguish = h.canExtinguish
     this.preview = h.preview || !!this.settingsError
     this.acceptSettings(h.settings)
     this.settingsError ??= h.settingsError ?? null
     if (this.settingsError && this.section !== 'horizon' && this.section !== 'quasar') this.say(this.settingsError, true)
-    this.quasar = h.quasar
     // После выгрузки окна нет сведений о снятых галочках. Рекомендации отмечаем лишь при новом поиске.
     if (h.scan) this.adopt(h.scan, true)
     this.meal = h.lastMeal ?? null
@@ -337,8 +342,15 @@ class App {
     if (was !== q.mood && q.mood === 'on') sound.ignite()
     if (was === 'on' && q.mood !== 'on') sound.quench()
   }
-  ignite() { return this.attempt(async () => this.shine(await ask<Quasar>('ignite'))) }
-  extinguish() { return this.attempt(async () => this.shine(await ask<Quasar>('extinguish'))) }
+  private async switchMode(command: 'ignite' | 'extinguish') {
+    const before = this.quasar
+    const q = await this.attempt(() => ask<Quasar>(command))
+    // Агент присылает итог и отдельным событием. С тех пор могла смениться игра.
+    const pending = command === 'ignite' ? 'igniting' : 'extinguishing'
+    if (q && (this.quasar === before || (this.quasar.mood === pending && this.quasar.game?.id === before.game?.id))) this.shine(q)
+  }
+  ignite() { return this.switchMode('ignite') }
+  extinguish() { return this.switchMode('extinguish') }
 
   // Ответ на предыдущую команду может прийти уже после перехода в режим просмотра.
   private acceptSettings(s: Settings) {
@@ -374,17 +386,27 @@ class App {
     }).then(saved => { if (saved) sound.tap(list === 'off' ? !add : add) })
   }
   async setAutostart(onNow: boolean) {
-    const r = await this.attempt(() => ask<boolean>('autostart', { on: onNow }))
-    if (r !== undefined) { this.autostart = r; sound.tap(r) }
+    if (this.settingAutostart || this.preview || this.autostart === onNow) return
+    this.settingAutostart = true
+    try {
+      const r = await this.attempt(() => ask<boolean>('autostart', { on: onNow }))
+      if (r !== undefined) { this.autostart = r; sound.tap(r) }
+    } finally { this.settingAutostart = false }
   }
   async lookAround() { this.programs = await this.attempt(() => ask<Program[]>('background')) ?? this.programs }
   tune() {
+    if (this.preview || this.job || this.saving || this.quasar.mood !== 'off' || this.quasar.game) return
     this.tuneSteps = []
     this.tuned = null
     return this.run('tune', async () => {
       const r = await ask<{ result: TuneResult; settings: Settings }>('tune')
-      this.tuned = r.result
-      this.acceptSettings(r.settings)
+      // Пока карта проходила пробы, звук и запись могли измениться. Поставим в очередь
+      // только две уже сохранённые калибровкой частоты, без повторной записи на диск.
+      const { coreOffset, memoryOffset } = r.settings.quasar
+      const confirmed = await this.save(async () => ({
+        ...this.settings, quasar: { ...this.settings.quasar, coreOffset, memoryOffset },
+      }))
+      if (confirmed) this.tuned = r.result
     })
   }
 

@@ -121,7 +121,7 @@ async function tune() {
   for (let c = 30; c <= 240; c += 30) await say({ phase: 'core', core: c, memory: 0, ok: c < 240, note: c < 240 ? 'держит' : 'ошибка в вычислениях', fraction: 0.05 + c / 600, trial: trial(c, 0, c < 240 ? 0 : 7) })
   for (let m = 200; m <= 1800; m += 200) await say({ phase: 'memory', core: 165, memory: m, ok: m < 1800, note: m < 1800 ? 'держит' : 'скорость падает: память чинит ошибки', fraction: 0.45 + m / 4500, trial: trial(165, m) })
   await say({ phase: 'proof', core: 165, memory: 1300, ok: true, note: 'Долгая проверка', fraction: 0.95, trial: trial(165, 1300) })
-  settings = { ...settings, quasar: { ...settings.quasar, coreOffset: 165, memoryOffset: 1300, off: settings.quasar.off.filter(x => x !== 'gpu-clocks') } }
+  settings = { ...settings, quasar: { ...settings.quasar, coreOffset: 165, memoryOffset: 1300 } }
   return { result: { core: 165, memory: 1300, computeGain: 0.051, bandwidthGain: 0.066, resets: 0, steps, seconds: 212 }, settings }
 }
 

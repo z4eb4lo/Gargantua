@@ -23,6 +23,11 @@ function install(broken, flat) {
     addEventListener(name, callback) { if (name === 'message') reply = callback },
     async postMessage({ id, cmd, args }) {
       sent.push({ cmd, args })
+      if (cmd === host.rejectNext) {
+        host.rejectNext = null
+        reply({ data: { reply: id, error: 'Диск занят' } })
+        return
+      }
       if (host.failure && (cmd === 'repair' || cmd === 'unrepair')) {
         reply({ data: { reply: id, error: host.failure } })
         return
@@ -40,9 +45,15 @@ function install(broken, flat) {
       }
       if (cmd === 'hello') {
         data.preview = broken
+        data.autostart = false
         data.canExtinguish = !broken
         data.settingsError = broken ? 'Ошибка settings.json. Проверьте файл и перезапустите программу.' : null
         data.settings = await answer('settings', { ignored: broken ? [] : ['id1', 'id2'], reducedMotion: false })
+        if (!broken) {
+          reply({ data: { event: 'session', data: data.sessions[1] } })
+          reply({ data: { event: 'session', data: data.sessions.shift() } })
+          reply({ data: { event: 'quasar', data: { ...data.quasar, game: { id: 'early', name: 'Игра на старте' } } } })
+        }
       }
       reply({ data: { reply: id, data } })
     },
@@ -108,6 +119,9 @@ async function check(broken) {
   if (!await until(() => app.machine?.gpu && app.pulse?.gpu)) throw Error('Нет тестовых датчиков')
   const { parts } = await import(performance.getEntriesByType('resource').find(e => e.name.includes('/src/lib/hardware.ts')).name)
   const { emit } = await import(performance.getEntriesByType('resource').find(e => e.name.includes('/src/lib/bridge.ts')).name)
+  expect(app.quasar.game?.id === 'early' && !app.canScan, 'Начальный ответ скрыл игру, которая запустилась во время чтения данных')
+  expect(app.sessions.map(s => s.id).join() === 's1,s2,s3,s4', 'Начальный ответ потерял или задвоил только что записанный полёт')
+  emit('quasar', { ...app.quasar, game: null })
   const { host } = window.testHost
   const delayNext = cmd => {
     let ready, release
@@ -116,6 +130,72 @@ async function check(broken) {
     return { started, release }
   }
   const original = app.settings.quasar
+  const { light } = await import(performance.getEntriesByType('resource').find(e => e.name.includes('/src/lib/holds.ts')).name)
+  const start = () => el('.auto .link')
+  const previous = app.quasar
+  app.go('quasar')
+  await app.change({ sound: true, quasar: { off: ['gpu-clocks'], auto: ['genshin'], coreOffset: 0, memoryOffset: 0, record: true } })
+  expect(await until(() => start() && el('.hole button')), 'Нет предложения автозапуска')
+  const startup = delayNext('autostart')
+  start()?.click()
+  await startup.started
+  start()?.click()
+  await wait(60)
+  expect(sent('autostart').length === 1 && start()?.disabled, 'Повторный ввод отправил вторую команду планировщику')
+  startup.release()
+  expect(await until(() => app.autostart && !start()), 'Автозапуск не подтверждён')
+  await app.setAutostart(false)
+  host.rejectNext = 'autostart'
+  await app.setAutostart(true)
+  expect(!app.autostart && !start()?.disabled && app.notice?.text === 'Диск занят', 'При ошибке автозапуска переключатель застрял или сохранил неверное состояние')
+  host.rejectNext = 'settings'
+  const savedSound = await app.change({ sound: false })
+  expect(!savedSound && app.settings.sound && !app.saving && app.canToggleQuasar, 'После неудачной записи изменились настройки или очередь осталась занятой')
+  el('.notice[role=alert] button')?.click()
+  await wait(250)
+  const lamp = el('.hole button')
+  hold(lamp)
+  await wait(120)
+  expect(light.held, 'Не удалось начать удержание профиля')
+  emit('quasar', { ...previous, game: { id: 'fake-game', name: 'Проба' } })
+  await wait(120)
+  expect(!light.held, 'Удержание включения продолжилось после смены игры')
+  lamp?.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }))
+  emit('quasar', previous)
+
+  // Сохранение других настроек может завершиться и до, и после ответа калибровки.
+  const slowTune = delayNext('tune')
+  const run = app.tune()
+  await slowTune.started
+  await app.change({ sound: false, quasar: { record: false } })
+  slowTune.release()
+  await run
+  expect(!app.settings.sound && !app.settings.quasar.record, 'Ответ калибровки отменил более позднюю настройку звука и записи')
+  expect(app.settings.quasar.off.includes('gpu-clocks'), 'Калибровка сама включила разгон')
+  expect(app.settings.quasar.coreOffset === 165 && app.settings.quasar.memoryOffset === 1300, 'Не показаны новые частоты')
+  await app.change({ quasar: { off: ['gpu-clocks'], coreOffset: 0, memoryOffset: 0 } })
+  const slowSound = delayNext('settings')
+  const secondRun = app.tune()
+  const edit = app.change({ sound: true })
+  await slowSound.started
+  expect(await until(() => app.tuneSteps.at(-1)?.phase === 'proof'), 'Нет финальной пробы на стенде')
+  await wait(200)
+  slowSound.release()
+  await Promise.all([secondRun, edit])
+  expect(app.settings.sound && app.settings.quasar.coreOffset === 165 && app.settings.quasar.memoryOffset === 1300, 'Опоздавшая настройка звука сбросила новые частоты')
+  expect(!app.saving && app.canToggleQuasar && !app.job, 'После подтверждения верных частот режим остался заблокирован')
+
+  emit('quasar', { ...previous, mood: 'on', byHand: true })
+  const oldMode = delayNext('extinguish')
+  const off = app.extinguish()
+  await oldMode.started
+  emit('quasar', { ...previous, mood: 'on', game: { id: 'other', name: 'Другая игра' } })
+  oldMode.release()
+  await off
+  expect(app.quasar.mood === 'on' && app.quasar.game?.id === 'other', 'Старый ответ гашения скрыл новую игру и её профиль')
+  emit('quasar', previous)
+  app.go('horizon')
+  await wait(700)
   await app.change({ quasar: { off: ['gpu-clocks'], auto: ['genshin'] } })
   const slow = delayNext('settings')
   const power = app.flip('off', 'power')
@@ -348,7 +428,8 @@ async function check(broken) {
   const rollback = el('.hole button[aria-label*="погасить"]')
   expect(visible(rollback), 'Нельзя вернуть железо при утрате настроек')
   hold(rollback)
-  expect(await until(() => app.quasar.mood === 'off') && sent('extinguish').length === 1, 'Удержание не погасило квазар после потери настроек')
+  const done = await until(() => app.quasar.mood === 'off')
+  expect(done && sent('extinguish').length === 2, `Удержание не погасило квазар после потери настроек: ${app.quasar.mood}, команд: ${sent('extinguish').length}`)
   await wait(200)
   expect(!el('.hole button:enabled') && !sent('ignite').length, 'После гашения можно снова зажечь квазар с потерянными настройками')
   return result()
@@ -357,9 +438,9 @@ async function check(broken) {
 const port = process.argv[2] ?? '9333'
 const flat = process.argv.includes('--flat')
 for (const size of flat ? [[1100, 700]] : [[1100, 700], [1704, 1032], [2560, 1440]]) for (const broken of [true, false]) {
-  const go = `http://localhost:5199/?with=scan,quarantine&k=${Date.now()}`
+  const go = `http://localhost:5199/?with=scan,quarantine,sessions&speed=40&k=${Date.now()}`
   const input = JSON.stringify([{ size, go, before: `(${install})(${broken}, ${flat})`, wait: 1500 }, { eval: `(${check})(${broken})` }, { go: 'about:blank' }])
-  const log = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 29000 }).trim()
+  const log = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 36000 }).trim()
   console.log(log)
   assert.doesNotMatch(log, /\[исключение\]|\[error\]|\[ошибка eval\]|derived_inert/)
   const { total, problems } = JSON.parse(log.split('\n').at(-1))

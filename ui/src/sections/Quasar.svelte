@@ -35,7 +35,7 @@
     {#if genshin}
       <div class="auto">
         <Switch disabled={app.preview} on={app.settings.quasar.auto.includes('genshin')} label="Зажигать квазар при запуске {genshin.name}" onflip={() => app.flip('auto', 'genshin')} />
-        <span>Зажигать квазар при запуске {genshin.name}{#if app.settings.quasar.auto.includes('genshin') && !app.autostart && !app.preview}. <button class="link" onclick={() => app.setAutostart(true)}>Запускаться с Windows</button>, чтобы не пропустить игру{/if}</span>
+        <span>Зажигать квазар при запуске {genshin.name}{#if app.settings.quasar.auto.includes('genshin') && !app.autostart && !app.preview}. <button class="link" disabled={app.settingAutostart} onclick={() => app.setAutostart(true)}>Запускаться с Windows</button>, чтобы не пропустить игру{/if}</span>
       </div>
     {/if}
     <Tabs tabs={TABS} bind:at={tab} label="Настройки квазара" {panel} />
