@@ -39,7 +39,8 @@ export function ago(iso: string) {
   // Между соседними местными полуночами при переводе часов бывает 23 или 25 часов.
   const date = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
   const days = (date(new Date()) - date(new Date(iso))) / 864e5
-  if (days < 1) return 'сегодня'
+  if (days < 0) return day(iso)
+  if (days === 0) return 'сегодня'
   if (days === 1) return 'вчера'
   if (days < 45) return `${count(days, 'день', 'дня', 'дней')} назад`
   if (days < 700) return `${count(Math.round(days / 30.4), 'месяц', 'месяца', 'месяцев')} назад`

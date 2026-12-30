@@ -234,6 +234,15 @@ async function check() {
   await Promise.resolve()
   expect(/сегодня в 00:00/.test(results()) && /прошлый замер, вчера/.test(results()), 'История не различает замеры до и после местной полуночи')
   expect(/8,0/.test(results()) && /4\s*КБ/i.test(results()) && /5\s*раз|в\s*5[,.\s]|5\s*×/i.test(results()), 'В результатах потеряны сравнение потоков либо измеренный отклик на чтение случайного блока 4 КБ')
+  const today = new Date(midnight)
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+  const months = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
+  const year = tomorrow.getFullYear() === today.getFullYear() ? '' : ` ${tomorrow.getFullYear()}`
+  const expected = `${tomorrow.getDate()} ${months[tomorrow.getMonth()]}${year} в 00:00`
+  app.bench = [{ ...score, at: tomorrow.toISOString() }, score]
+  await Promise.resolve()
+  const stamp = document.querySelector('.panel .go p.mono').innerText.replace(/\s+/g, ' ').trim()
+  expect(stamp === expected && !stamp.includes('сегодня'), `Будущий замер: ожидалось «${expected}», получено «${stamp}»`)
   app.bench = history
   app.part = null
   app.machine = machine
