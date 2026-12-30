@@ -24,8 +24,18 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
     sealed record Backup(Dictionary<string, string> Values, byte[]? Bytes);
     Backup? _was = File.Exists(path + ".new") ? null : Load(path, repairs);
 
-    public string? Error => _was is null ? "Проверьте repairs.json и repairs.json.new в %LOCALAPPDATA%\\Gargantua. Сохраните копию исходных файлов и перезапустите программу после восстановления." : null;
-    public bool CanUndo(string id) { lock (_gate) return _was?.Values.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
+    bool _staging;
+    const string BackupError = "Проверьте repairs.json и repairs.json.new в %LOCALAPPDATA%\\Gargantua. Сохраните копию исходных файлов и перезапустите программу после восстановления.";
+
+    // Под _gate временное имя штатно существует при обратном вызове из Apply.
+    Backup? Status()
+    {
+        if (!_staging && File.Exists(path + ".new")) _was = null;
+        return _was;
+    }
+
+    public string? Error { get { lock (_gate) return Status() is null ? BackupError : null; } }
+    public bool CanUndo(string id) { lock (_gate) return Status()?.Values.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
 
     // Учитываем изменения за время работы, в том числе из другого сеанса Windows.
     Dictionary<string, string> Original(bool staged = false)
@@ -33,7 +43,7 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
         if (_was is not null && (staged || !File.Exists(path + ".new")) && Load(path, repairs) is { } disk &&
             disk.Bytes.AsSpan().SequenceEqual(_was.Bytes)) return _was.Values;
         _was = null;
-        throw new InvalidOperationException(Error);
+        throw new InvalidOperationException(BackupError);
     }
 
     public void Fix(string id, CancellationToken stop = default)
@@ -82,12 +92,23 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
         var fresh = path + ".new";
         var bytes = JsonSerializer.SerializeToUtf8Bytes(next);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using (var file = new FileStream(fresh, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        var file = new FileStream(fresh, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
         {
-            file.Write(bytes);
-            file.Flush(flushToDisk: true);
+            using (file)
+            {
+                file.Write(bytes);
+                file.Flush(flushToDisk: true);
+            }
+        }
+        catch
+        {
+            // Даже совпадение байтов не подтверждает успешный Flush. Оставляем обе копии.
+            _was = null;
+            throw;
         }
         var committed = false;
+        _staging = true;
         try
         {
             stop.ThrowIfCancellationRequested();
@@ -96,6 +117,7 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
         }
         finally
         {
+            _staging = false;
             if (!committed)
             {
                 try

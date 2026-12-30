@@ -457,6 +457,56 @@ public class RepairsTests : IDisposable
         public void Undo(string was, CancellationToken stop = default) { if (!Stuck) Value = was; }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Interrupted_backup_blocks_live_status_before_the_next_command(bool locked)
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        var other = new Knob("другая настройка", "other");
+        var knob = new Knob("исходное");
+        var manager = new Repairs([knob, other], path);
+        manager.Fix("other", Stop);
+        Assert.True(manager.CanUndo("other"));
+        var original = File.ReadAllBytes(path);
+        File.WriteAllText(path + ".new", "{\"knob\":");
+        using (locked ? File.Open(path + ".new", FileMode.Open, FileAccess.Read, FileShare.None) : null)
+        {
+            if (locked) Assert.False(manager.CanUndo("other"));
+            Assert.Contains("repairs.json.new", manager.Error!);
+            Assert.False(manager.CanUndo("other"));
+            Assert.Throws<InvalidOperationException>(() => manager.Undo("other", Stop));
+            Assert.Throws<InvalidOperationException>(() => manager.Fix("knob", Stop));
+        }
+        Assert.Equal("починено", other.Value);
+        Assert.Equal("исходное", knob.Value);
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Equal("{\"knob\":", File.ReadAllText(path + ".new"));
+    }
+
+    [Fact]
+    public void Status_during_staging_does_not_prevent_retry_after_cancellation()
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        var knob = new Knob("исходное");
+        var manager = new Repairs([knob], path);
+        using var stop = new CancellationTokenSource();
+        knob.BeforeWrite = () =>
+        {
+            Assert.True(File.Exists(path + ".new"));
+            Assert.Null(manager.Error);
+            Assert.False(manager.CanUndo("knob"));
+            stop.Cancel();
+        };
+        Assert.Throws<OperationCanceledException>(() => manager.Fix("knob", stop.Token));
+        Assert.False(File.Exists(path + ".new"));
+        knob.BeforeWrite = null;
+        manager.Fix("knob", Stop);
+        Assert.True(manager.CanUndo("knob"));
+        manager.Undo("knob", Stop);
+        Assert.Equal("исходное", knob.Value);
+    }
+
     [Fact]
     public void Cancellation_during_validation_cannot_offer_undo_for_an_untouched_device() => CancelFirst(true);
 
