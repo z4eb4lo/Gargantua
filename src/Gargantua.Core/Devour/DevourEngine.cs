@@ -7,8 +7,21 @@ public sealed record DevourProgress(string FindingId, string Stage, string? Path
 
 public sealed record DevourOutcome(string FindingId, string Title, Method Method, long Bytes, int Files, int SkippedCount, IReadOnlyList<Skip> Skipped, string? QuarantineId);
 
-/// Freed: сколько места прибавилось на дисках на самом деле, по данным системы, а не по сумме размеров.
-public sealed record DevourReport(DateTime At, double Seconds, long Freed, long Held, IReadOnlyList<DevourOutcome> Outcomes, IReadOnlyDictionary<char, (long Before, long After, long Total)> Drives);
+/// Freed: изменение свободного места со знаком на сопоставимых томах, включая влияние других процессов.
+public sealed record DevourReport(DateTime At, double Seconds, long Freed, long Held, IReadOnlyList<DevourOutcome> Outcomes, IReadOnlyDictionary<char, (long Before, long After, long Total)> Drives)
+{
+    public override string ToString()
+    {
+        var change = Drives.Count == 0 ? "нет данных" : Freed switch
+        {
+            > 0 => "+" + Say.Size(Freed),
+            < 0 => "−" + Say.Size(-Freed),
+            _ => Say.Size(0),
+        };
+        return $"Поглощение: обработано находок {Outcomes.Count}, пропущено файлов {Outcomes.Sum(o => o.SkippedCount)}, " +
+            $"перенесено в карантин {Say.Size(Held)}. Изменение свободного места по данным Windows на томах, доступных до и после: {change}";
+    }
+}
 
 /// Исполняет выбранное: удаляет, уносит в карантин или сжимает, по одной находке за раз.
 public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)

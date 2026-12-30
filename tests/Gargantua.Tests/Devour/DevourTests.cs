@@ -454,6 +454,24 @@ public class DevourEngineTests : OnDisk
 {
     DevourEngine Engine => new(new Quarantine(At("state"), Scanned, At("vault")), Scanned);
 
+    [Theory]
+    [InlineData(-110592, true, "−108 КБ")]
+    [InlineData(110592, true, "+108 КБ")]
+    [InlineData(0, true, "0 Б")]
+    [InlineData(0, false, "нет данных")]
+    public void Meal_log_distinguishes_windows_space_change_from_quarantine(long delta, bool comparable, string expected)
+    {
+        var drives = new Dictionary<char, (long, long, long)>();
+        if (comparable) drives['X'] = (200000, 200000 + delta, 500000000);
+        const long held = 190L << 20;
+        var report = new DevourReport(Scanned, 1, delta, held,
+            [new("id", "личное", Method.Quarantine, held, 1, 0, [], "batch")], drives);
+
+        Assert.Equal("Поглощение: обработано находок 1, пропущено файлов 0, перенесено в карантин 190 МБ. " +
+            $"Изменение свободного места по данным Windows на томах, доступных до и после: {expected}", report.ToString());
+        Assert.Equal(delta, report.Freed);
+    }
+
     [Fact]
     public void Report_keeps_drive_capacity_so_it_can_be_shown_after_a_disconnect()
     {

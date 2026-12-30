@@ -105,6 +105,36 @@ public class SettingsBridgeTests : OnDisk
     }
 
     [Theory]
+    [InlineData("restore", "возврат")]
+    [InlineData("purge", "удаление")]
+    public async Task Quarantine_logs_only_confirmed_actions_with_batch_and_process(string command, string action)
+    {
+        const string personal = "личный-дневник.txt";
+        Put(personal);
+        await Isolated(async agent =>
+        {
+            var log = Home.At("log.txt");
+            string[] Starts() => File.Exists(log)
+                ? File.ReadAllLines(log).Where(line => line.Contains("Карантин: начало")).ToArray() : [];
+            var batch = agent.Quarantine.Swallow(Of(Method.Quarantine, Aim(personal)), out _, stop: Stop);
+            var id = batch.Id;
+            var revision = Assert.Single(agent.Quarantine.List()).Revision;
+            var denied = await Ask(agent, command, args: new { id, revision = revision + "0" });
+            Assert.NotEmpty(denied.GetProperty("data").GetProperty(command == "purge" ? "skipped" : "failed").EnumerateArray());
+            Assert.DoesNotContain(Starts(), line => line.Contains(action));
+
+            var reply = await Ask(agent, command, args: new { id, revision });
+            Assert.Equal(1, reply.GetProperty("data").GetProperty(command == "purge" ? "files" : "returned").GetInt32());
+            var starts = Starts();
+            Assert.Equal(2, starts.Length);
+            var suffix = $"порция {id}, процесс {Environment.ProcessId}";
+            Assert.EndsWith($"Карантин: начало, перенос, {suffix}", starts[0]);
+            Assert.EndsWith($"Карантин: начало, {action}, {suffix}", starts[1]);
+            Assert.All(starts, line => Assert.DoesNotContain(personal, line));
+        });
+    }
+
+    [Theory]
     [InlineData("purge", false)]
     [InlineData("purge", true)]
     [InlineData("restore", false)]

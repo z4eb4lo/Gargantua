@@ -40,6 +40,9 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
     string VaultFor(string path) => vault ?? Path.Combine(path[..3], VaultName);
     string Record(string id) => Path.Combine(Records, id + ".json");
 
+    static void LogStart(string action, Batch batch) =>
+        Log.Write($"Карантин: начало, {action}, порция {batch.Id}, процесс {Environment.ProcessId}");
+
     public Batch Swallow(Finding f, out Tally tally, Action<string, long>? onGone = null, CancellationToken stop = default)
     {
         if (!Active.TryAdd(Records, 0)) throw new InvalidOperationException(Busy);
@@ -69,6 +72,8 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         var batch = new Batch(id, f.Kind, f.Title, now, now.AddDays(7), f.Bytes, plan.Sum(p => p.Item.Files), [.. plan.Select(p => p.Item)]) { Pending = true };
         if (plan.Count == 0) return batch with { Bytes = 0, Pending = false };
         batch = Save(batch);
+        if (!stop.IsCancellationRequested && PathGuard.HeldAddress(plan[0].Item.At, VaultFor(plan[0].Item.From), batch.Id))
+            LogStart("перенос", batch);
 
         var moved = new List<Held>();
         foreach (var (target, item) in plan)
@@ -223,6 +228,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         {
             if (List().FirstOrDefault(b => b.Id == id) is not { } batch) return new(0, 0, [new(id, "опись недоступна")]);
             if (batch.Revision.Length == 0 || revision is not null && revision != batch.Revision || !Current(batch)) return new(0, 0, [new(id, Changed)]);
+            LogStart("возврат", batch);
             var back = 0;
             var renamed = 0;
             string? firstRename = null;
@@ -293,6 +299,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             if (revision is not null && revision != batch.Revision || !Current(batch)) { total.Skip(id, Changed); return total; }
             if (batch.Pending) { total.Skip(id, "перенос был прерван: сначала восстановите порцию"); return total; }
             stop.ThrowIfCancellationRequested();
+            LogStart("удаление", batch);
             var gone = new HashSet<string>();
             var remover = new Remover(default, onGone, stop);
             // Если питание пропало между двумя файлами, восстановление не обещает вернуть всё.

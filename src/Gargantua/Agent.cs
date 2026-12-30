@@ -173,7 +173,7 @@ public sealed class Agent : IDisposable
             Findings = [.. scan.Findings.Where(f => !gone.Contains(f.Id))],
             Drives = [.. scan.Drives.Where(d => meal.Drives.ContainsKey(d.Letter)).Select(d => d with { Free = meal.Drives[d.Letter].After })],
         };
-        Log.Write($"Поглощение: освобождено {Say.Size(meal.Freed)}, в карантине {Say.Size(meal.Held)}, находок {meal.Outcomes.Count}, пропущено {meal.Outcomes.Sum(o => o.SkippedCount)} файлов");
+        Log.Write(meal.ToString());
         return LastMeal = meal;
     });
 
