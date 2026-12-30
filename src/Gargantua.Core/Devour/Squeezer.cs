@@ -67,7 +67,8 @@ public static unsafe partial class Squeezer
     public static double? Predict(IReadOnlyList<string> samples, string scratch)
     {
         const int piece = 1 << 20;
-        long raw = 0, packed = 0;
+        // Каждый образец представляет равную долю объёма, даже если прочитан короткий кусок.
+        var ratios = new double?[samples.Count];
         Parallel.For(0, samples.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
         {
             try
@@ -92,11 +93,11 @@ public static unsafe partial class Squeezer
                 using var file = File.OpenHandle(probe, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read, FileOptions.DeleteOnClose);
                 RandomAccess.Write(file, buffer.AsSpan(0, read), 0);
                 var size = Squeeze(file) == SqueezeOutcome.Squeezed ? SizeOnDisk(probe) : read;
-                Interlocked.Add(ref raw, read);
-                Interlocked.Add(ref packed, Math.Min(size, read));
+                ratios[i] = (double)Math.Min(size, read) / read;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception) { }
         });
-        return raw == 0 ? null : (double)packed / raw;
+        // Недоступная доля остаётся целиком. Без единого измерения прогноза нет.
+        return ratios.Any(r => r.HasValue) ? ratios.Average(r => r ?? 1.0) : null;
     }
 }

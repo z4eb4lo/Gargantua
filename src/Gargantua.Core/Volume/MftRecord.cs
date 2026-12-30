@@ -20,6 +20,7 @@ public enum NodeFlags : ushort
     /// Содержимое лежит в облаке, чтение вызовет скачивание.
     Cloud = 256,
     Encrypted = 512,
+    NamedData = 1024,
 }
 
 /// Секунды с 1970 года в uint: миллионам файлов не нужны восьмибайтовые даты.
@@ -152,6 +153,7 @@ public sealed class MftRecord
     {
         int nameLen = attr[9];
         var unnamed = nameLen == 0;
+        if (!unnamed) Flags |= NodeFlags.NamedData;
         if (attr[8] == 0)
         {
             if (unnamed) Size = U32(attr, 0x10);

@@ -411,6 +411,32 @@ public class QuarantineTests : OnDisk
 
 public class SqueezerTests : OnDisk
 {
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(false, 11)]
+    public void Unavailable_shares_save_nothing(bool locked, int unavailable)
+    {
+        var good = Put("a.bgra", new string('x', 1 << 20));
+        var other = locked ? Put("busy.bgra", new string('y', 1 << 20)) : At("missing.bgra");
+        using var held = locked ? File.OpenHandle(other, FileMode.Open, FileAccess.Read, FileShare.None) : null;
+        var scratch = At("scratch");
+        Assert.Null(Squeezer.Predict([], scratch));
+        Assert.Null(Squeezer.Predict([other], scratch));
+        var ratio = Squeezer.Predict([good, .. Enumerable.Repeat(other, unavailable)], scratch)!.Value;
+        Assert.InRange(ratio, unavailable / (unavailable + 1.0), (unavailable + 0.5) / (unavailable + 1));
+    }
+
+    [Fact]
+    public void Short_and_long_samples_represent_equal_shares()
+    {
+        var loose = Put("long.bgra", new string('x', 1 << 20));
+        var dense = At("short.bgra");
+        File.WriteAllBytes(dense, RandomNumberGenerator.GetBytes(64 << 10));
+        var ratio = Squeezer.Predict([loose, dense], At("scratch"))!.Value;
+        Assert.InRange(ratio, 0.5, 0.55);
+    }
+
     [Fact]
     public void Squeezed_file_reads_the_same_and_takes_less_space()
     {

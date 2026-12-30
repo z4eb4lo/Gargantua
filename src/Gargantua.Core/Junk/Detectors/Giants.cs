@@ -107,7 +107,7 @@ public sealed class Squeeze : IDetector
     }
 
     static bool Fits(ScanContext x, Volume.VolumeIndex ix, int id) =>
-        !ix.IsDir(id) && (ix.Flags(id) & (Volume.NodeFlags.Wof | Volume.NodeFlags.NtfsCompressed | Volume.NodeFlags.Sparse | Volume.NodeFlags.Encrypted | Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) == 0 &&
+        !ix.IsDir(id) && (ix.Flags(id) & (Volume.NodeFlags.NamedData | Volume.NodeFlags.Wof | Volume.NodeFlags.NtfsCompressed | Volume.NodeFlags.Sparse | Volume.NodeFlags.Encrypted | Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) == 0 &&
         ix.Links(id) == 1 && ix.Size(id) >= MinFile && x.Days(ix.Modified(id)) >= QuietDays &&
         x.Days(ix.Created(id)) >= QuietDays && Suits(ix.Name(id), ix.Size(id)) && !x.IsForeign(ix.PathOf(id));
 

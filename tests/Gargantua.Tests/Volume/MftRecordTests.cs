@@ -15,6 +15,7 @@ public class MftRecordTests
 
         Assert.Equal(312, rec.Size);
         Assert.Equal(0, rec.Alloc);
+        Assert.False(rec.Flags.HasFlag(NodeFlags.NamedData));
         Assert.Equal(77, rec.Names[0].Parent);
         Assert.Equal("notes.txt", rec.NameText(raw, 0));
     }
@@ -28,6 +29,29 @@ public class MftRecordTests
 
         Assert.Equal(9_000_000, rec.Size);
         Assert.Equal(9_003_008, rec.Alloc);
+        Assert.False(rec.Flags.HasFlag(NodeFlags.NamedData));
+    }
+
+    [Theory]
+    [InlineData(true, 8192)]
+    [InlineData(false, 12288)]
+    public void Named_data_preserves_the_main_size_and_counts_only_allocated_clusters(bool resident, long allocated)
+    {
+        var raw = new RawRecord().Info().Name("frame.bgra").Data(7000, 8192);
+        var rec = Parse((resident ? raw.ResidentData(32, "Zone.Identifier") : raw.Data(900, 4096, "notes")).Seal());
+        Assert.Equal(7000, rec.Size);
+        Assert.Equal(allocated, rec.Alloc);
+        Assert.Equal(NodeFlags.Exists | NodeFlags.NamedData, rec.Flags);
+    }
+
+    [Fact]
+    public void Named_continuation_marks_the_base_without_repeating_sizes()
+    {
+        var rec = Parse(new RawRecord(baseRecord: 1234).Data(9000, 12288, "notes", startVcn: 2).Seal());
+        Assert.Equal(1234, rec.BaseRecord);
+        Assert.Equal(0, rec.Size);
+        Assert.Equal(0, rec.Alloc);
+        Assert.True(rec.Flags.HasFlag(NodeFlags.NamedData));
     }
 
     [Fact]
@@ -166,7 +190,7 @@ public class MftRecordTests
             return Resident(0x30, body);
         }
 
-        public RawRecord ResidentData(int size) => Resident(0x80, new byte[size]);
+        public RawRecord ResidentData(int size, string stream = "") => Resident(0x80, new byte[size], stream);
 
         public RawRecord Reparse(uint tag)
         {
@@ -207,13 +231,15 @@ public class MftRecordTests
             return _b;
         }
 
-        RawRecord Resident(uint type, byte[] body)
+        RawRecord Resident(uint type, byte[] body, string stream = "")
         {
-            var len = Align(24 + body.Length);
-            Attr(type, len, 0, 0, 24, 0);
+            var offset = Align(24 + stream.Length * 2);
+            var len = Align(offset + body.Length);
+            Attr(type, len, 0, (byte)stream.Length, 24, 0);
             U32(_at + 0x10, (uint)body.Length);
-            U16(_at + 0x14, 24);
-            body.CopyTo(_b, _at + 24);
+            U16(_at + 0x14, (ushort)offset);
+            Encoding.Unicode.GetBytes(stream).CopyTo(_b, _at + 24);
+            body.CopyTo(_b, _at + offset);
             _at += len;
             return this;
         }

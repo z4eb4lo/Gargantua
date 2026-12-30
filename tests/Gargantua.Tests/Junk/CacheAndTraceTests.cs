@@ -225,6 +225,36 @@ public class ColdGiantsTests
 public class SqueezeTests
 {
     [Fact]
+    public void Named_streams_are_excluded_from_samples_totals_and_authorized_files()
+    {
+        const string first = @"D:\frames\a.bgra", second = @"D:\frames\b.bgra";
+        IReadOnlyList<string> samples = [];
+        var context = new Scene().With(x => x with { PredictRatio = paths => { samples = paths; return 0.25; } })
+            .File(first, GB).File(second, 3 * GB)
+            .File(@"D:\frames\extra.bgra", 8 * GB, flags: NodeFlags.NamedData).Build();
+        var f = Assert.Single(new Squeeze().Detect(context));
+        Assert.Equal(4 * GB, f.Bytes);
+        Assert.Equal(GB, f.BytesAfter);
+        Assert.Equal(2, f.Files);
+        Assert.Equal(12, samples.Count);
+        Assert.Equal(3, samples.Count(p => p == first));
+        Assert.Equal(9, samples.Count(p => p == second));
+        var ix = context.Volumes['D'];
+        Assert.True(Assert.Single(f.Targets).Compressible!.SetEquals([ix.Reference(ix.Find(first)), ix.Reference(ix.Find(second))]));
+    }
+
+    [Fact]
+    public void Named_streams_cannot_push_a_folder_over_the_threshold()
+    {
+        var calls = 0;
+        var offers = new Scene().With(x => x with { PredictRatio = _ => { calls++; return 0.25; } })
+            .File(@"D:\frames\a.bgra", 768 * MB)
+            .File(@"D:\frames\extra.bgra", 8 * GB, flags: NodeFlags.NamedData).Run(new Squeeze());
+        Assert.Empty(offers);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
     public void Loose_data_is_offered_with_the_measured_forecast()
     {
         var f = Assert.Single(new Scene().With(x => x with { PredictRatio = _ => 0.25 })
