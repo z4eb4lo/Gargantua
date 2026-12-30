@@ -106,7 +106,7 @@ public static unsafe partial class FileOwners
     struct RmProcess
     {
         public int Id;
-        public long Started;
+        public uint StartedLow, StartedHigh; // FILETIME выровнен по 4 байтам, шаг RM_PROCESS_INFO — 668.
         public fixed char Name[256];
         public fixed char Service[64];
         public int Type, Status, Session, Restartable;
@@ -126,6 +126,12 @@ public static unsafe partial class FileOwners
 
     public static IReadOnlyList<string> Of(string path)
     {
+        try { return Query(path); }
+        catch (Exception) { return []; } // Сбой диагностики не должен прерывать очистку.
+    }
+
+    static IReadOnlyList<string> Query(string path)
+    {
         if (!File.Exists(path)) return [];
         var key = stackalloc char[33];
         if (RmStartSession(out var session, 0, key) != 0) return [];
@@ -135,15 +141,16 @@ public static unsafe partial class FileOwners
             const int max = 8;
             var list = stackalloc RmProcess[max];
             uint count = max;
-            if (RmGetList(session, out _, ref count, list, out _) != 0) return [];
-            var names = new List<string>();
+            if (RmGetList(session, out _, ref count, list, out _) != 0 || count == 0) return [];
+            var owners = new (int Id, long StartTicks)[count];
             for (var i = 0; i < count; i++)
-            {
-                try { using var p = System.Diagnostics.Process.GetProcessById(list[i].Id); names.Add(p.ProcessName); }
-                catch (ArgumentException) { }
-            }
-            return [.. names.Distinct()];
+                owners[i] = (list[i].Id, ((long)list[i].StartedHigh << 32) | list[i].StartedLow);
+            return Names(owners, Platform.ProcessList.Snapshot());
         }
         finally { RmEndSession(session); }
     }
+
+    internal static IReadOnlyList<string> Names(IEnumerable<(int Id, long StartTicks)> owners, IEnumerable<Platform.ProcessInfo> snapshot)
+        => [.. owners.Join(snapshot, o => o, p => (p.Id, p.StartTicks), (_, p) => p.ShortName)
+            .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase)];
 }

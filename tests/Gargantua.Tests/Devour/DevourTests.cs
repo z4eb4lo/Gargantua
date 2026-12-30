@@ -202,6 +202,69 @@ public class RemoverTests : OnDisk
     }
 
     [Fact]
+    public async Task Busy_file_reports_both_readers_without_counting_a_deletion()
+    {
+        var path = Put("busy.bin", "цел");
+        using var busy = File.OpenRead(path);
+        const string script = """
+            $ErrorActionPreference = 'Stop'
+            $file = [IO.File]::OpenRead($env:GARGANTUA_BUSY_FILE)
+            try {
+                [Console]::WriteLine('ready')
+                $null = [Console]::ReadLine()
+            } finally { $file.Dispose() }
+            """;
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
+        {
+            ArgumentList = { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script },
+            Environment = { ["GARGANTUA_BUSY_FILE"] = path },
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        using var reader = Process.Start(start)!;
+        try
+        {
+            Assert.Equal("ready", await reader.StandardOutput.ReadLineAsync(Stop).AsTask().WaitAsync(TimeSpan.FromSeconds(15), Stop));
+            var r = Remover.Delete(Aim("busy.bin"));
+            var skip = Assert.Single(r.Skipped);
+            Assert.Equal(path, skip.Path);
+            Assert.Equal(0, r.Files);
+            Assert.Equal(0, r.Bytes);
+            Assert.Equal("цел", File.ReadAllText(path));
+            using var self = Process.GetCurrentProcess();
+            Assert.Contains(self.ProcessName, skip.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("powershell", skip.Reason, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            reader.StandardInput.Close();
+            if (!reader.WaitForExit(5000))
+            {
+                reader.Kill();
+                Assert.True(reader.WaitForExit(5000));
+            }
+            Assert.Equal(0, reader.ExitCode);
+        }
+    }
+
+    [Fact]
+    public void Reused_pid_does_not_identify_a_new_process_as_the_owner()
+    {
+        var names = FileOwners.Names([(42, 100)], [new(42, 0, "other.exe", 0, 0, 0, 101, 1, 0, null)]);
+        Assert.Empty(names);
+    }
+
+    [Fact]
+    public void Owners_with_the_same_short_name_ignore_case()
+    {
+        var names = FileOwners.Names([(42, 100), (43, 101)], [
+            new(42, 0, "Reader.exe", 0, 0, 0, 100, 1, 0, null),
+            new(43, 0, "READER.EXE", 0, 0, 0, 101, 1, 0, null)
+        ]);
+        Assert.Equal("Reader", Assert.Single(names));
+    }
+
+    [Fact]
     public void One_recent_file_protects_the_whole_directory()
     {
         Put(@"junk\old.bin");
