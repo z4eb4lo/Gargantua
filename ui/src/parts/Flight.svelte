@@ -66,8 +66,9 @@
       }
       return count ? sum / count : null
     }
+    // Умножаем до деления: при одной точке на секунду 53 / 76 * 76 округлялось вниз до 52.
     const bins = Math.min(n, Math.round(w / 1.5)), mean = (get: Read) => Array.from({ length: bins }, (_, b) =>
-      average(get, Math.floor(b / bins * n), Math.floor((b + 1) / bins * n)))
+      average(get, Math.floor(b * n / bins), Math.floor((b + 1) * n / bins)))
     const bx = (b: number) => LEFT + b / Math.max(1, bins - 1) * w
     const trace = (values: (number | null)[], fy: (v: number) => number) => {
       const p = new Path2D()

@@ -106,13 +106,29 @@ async function check() {
   app.forget = async (id, revision) => { sent.push({ id, revision }); return true }
   const erase = () => el('.log button.danger')
   const hold = () => erase()?.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
-  const newer = { ...session, gameName: 'Новая проба' }
+  const newer = { ...session, gameName: 'Новая проба', seconds: 76, activeSeconds: 76,
+    samples: Array.from({ length: 76 }, (_, t) => ({
+      ...sample, t, front: true, fps: 120, worst: 9, gpuLoad: t === 25 ? null : 50, cpuPeak: 50, gpuTemp: 60, vram: 2048,
+    })),
+  }
   hold()
   await delay(240)
   app.session = async () => ({ ...data, session: newer, revision: 'new-version' })
   app.sessions = [newer]
   await delay(1400)
   expect(!sent.length && page().includes('Новая проба'), 'Смена записи под старым именем не остановила удержание или не обновила график')
+  // На ровном участке все линии должны проходить через каждую секунду. На 25-й пропал только датчик карты.
+  const plot = el('.flight canvas'), drawing = plot.getContext('2d')
+  function linesAt(t) {
+    const x = Math.round((118 + (plot.clientWidth - 210) * t / 75) * devicePixelRatio)
+    const p = drawing.getImageData(x, 0, 1, plot.height - 24 * devicePixelRatio).data
+    let lines = 0
+    for (let i = 3; i < p.length; i += 4) if (p[i] > 90 && !(p[i - 4] > 90)) ++lines
+    return lines
+  }
+  const lines = linesAt(50)
+  expect(lines >= 2 && linesAt(52) === lines, 'На 53-м отсчёте из 76 оборвались непрерывные линии FPS и датчиков')
+  expect(linesAt(25) === lines - 1, 'Линия не отражает пропуск показания карты')
   hold()
   await delay(1650)
   expect(sent.length === 1 && sent[0].id === newer.id && sent[0].revision === 'new-version', 'Удаление не связано с открытой версией файла')
