@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gargantua.Core.Junk;
@@ -17,6 +18,7 @@ public sealed record Batch(string Id, string Kind, string Title, DateTime At, Da
 {
     public bool Pending { get; init; }
     public bool Partial { get; init; }
+    [JsonIgnore] public string Revision { get; internal init; } = "";
 }
 
 public sealed record Comeback(int Returned, int Renamed, IReadOnlyList<Skip> Failed, string? FirstRename = null);
@@ -25,8 +27,15 @@ public sealed record Comeback(int Returned, int Renamed, IReadOnlyList<Skip> Fai
 public sealed class Quarantine(string stateFolder, DateTime scannedAt = default, string? vault = null)
 {
     const string VaultName = "$Gargantua", Busy = "карантин уже занят другой операцией";
+    const string Changed = "опись изменилась или занята. Проверьте обновлённый список";
     static readonly ConcurrentDictionary<string, byte> Active = new(StringComparer.OrdinalIgnoreCase);
-    static readonly JsonSerializerOptions Json = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static readonly JsonSerializerOptions Json = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
+    static readonly string[] Suffixes = [".json", ".json.bak", ".json.new", ".json.bak.new"];
     string Records => Path.Combine(stateFolder, "quarantine");
     string VaultFor(string path) => vault ?? Path.Combine(path[..3], VaultName);
     string Record(string id) => Path.Combine(Records, id + ".json");
@@ -59,7 +68,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         }
         var batch = new Batch(id, f.Kind, f.Title, now, now.AddDays(7), f.Bytes, plan.Sum(p => p.Item.Files), [.. plan.Select(p => p.Item)]) { Pending = true };
         if (plan.Count == 0) return batch with { Bytes = 0, Pending = false };
-        Save(batch);
+        batch = Save(batch);
 
         var moved = new List<Held>();
         foreach (var (target, item) in plan)
@@ -83,8 +92,9 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { tally.Skip(item.From, Remover.Reason(e, item.From)); }
         }
         var result = Remaining(batch with { Pending = false }, moved);
-        Finish(batch, result);
-        return result;
+        if (Finish(batch, result) is { } saved) return saved;
+        tally.Skip(id, Changed);
+        return result with { Revision = "", Pending = true };
     }
 
     public IReadOnlyList<Batch> List(Action? incomplete = null) => ReadAll(strict: false, incomplete);
@@ -96,48 +106,110 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         {
             if ((File.GetAttributes(Records) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
                 throw new IOException("каталог описей карантина недоступен");
-            names = Directory.EnumerateFiles(Records)
-                .Where(p => p.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".json.bak", StringComparison.OrdinalIgnoreCase))
-                .Select(p => p.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) ? p[..^4] : p).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            using var parents = FileTree.PinParents(Record("list"));
+            names = Directory.GetFileSystemEntries(Records, "*", FileTree.Everything);
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return []; }
         catch (Exception e) when (!strict && e is IOException or UnauthorizedAccessException) { Log.Write(e.Message); incomplete?.Invoke(); return []; }
         var result = new List<Batch>();
-        foreach (var file in names)
+        var records = names.Select(p => (Path: p, Suffix: Suffixes.FirstOrDefault(s => p.EndsWith(s, StringComparison.OrdinalIgnoreCase))))
+            .Where(x => x.Suffix is not null).GroupBy(x => Path.GetFileName(x.Path)[..^x.Suffix!.Length], StringComparer.OrdinalIgnoreCase);
+        foreach (var group in records)
         {
-            var id = Path.GetFileNameWithoutExtension(file);
-            if ((TryRead(file, id) ?? TryRead(file + ".bak", id)) is { } batch) result.Add(batch);
-            else if (strict) throw new InvalidOperationException("Не удалось прочитать опись карантина. Сохраните обе копии журнала.");
-            else incomplete?.Invoke();
+            // Сбой между двумя записями: при расхождении разрешён только возврат по однозначным адресам.
+            Batch? batch = null;
+            var hashes = new string?[Suffixes.Length];
+            var readable = true;
+            var complete = group.Count() == 2 && group.Any(x => x.Suffix == ".json") && group.Any(x => x.Suffix == ".json.bak");
+            foreach (var copy in group.OrderBy(x => x.Suffix!.Length))
+            {
+                var index = Array.IndexOf(Suffixes, copy.Suffix);
+                try
+                {
+                    var data = ReadCopy(copy.Path);
+                    var hash = hashes[index] = Hash(data);
+                    if (batch is not null && hash == hashes[0]) continue;
+                    var other = Parse(data, group.Key);
+                    if (batch is null) { batch = other; continue; }
+                    complete = false;
+                    batch = ForReturn(batch, other);
+                    if (batch is null) break;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+                {
+                    complete = false;
+                    if (hashes[index] is null) readable = false;
+                    Log.Write($"Опись карантина {copy.Path} не читается: {e.Message}");
+                }
+            }
+            if (!complete || batch is null || batch.Items[0].Snapshot is null)
+            {
+                if (strict) throw new InvalidOperationException("Описи карантина неполны или расходятся. Сохраните их и верните доступные файлы.");
+                incomplete?.Invoke();
+            }
+            if (batch is not null) result.Add(batch with { Revision = readable ? string.Join(':', hashes) : "" });
         }
         return [.. result.OrderByDescending(b => b.At)];
     }
 
-    Batch? TryRead(string file, string id)
+    static Batch? ForReturn(Batch a, Batch b)
     {
-        try
+        if (b.Items.Count > a.Items.Count) (a, b) = (b, a);
+        var all = a.Items.ToDictionary(i => i.At, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in b.Items)
         {
-            var batch = JsonSerializer.Deserialize<Batch>(File.ReadAllBytes(file), Json);
-            if (batch is null || batch.Id != id || id.Length < 26 || !id.All(c => char.IsAsciiHexDigit(c) || c == '-') ||
-                batch.Items is not { Count: > 0 } || batch.Items.Any(i => !Valid(i, id))) throw new JsonException("неверный адрес или номер порции");
-            return batch;
+            if (!all.TryGetValue(item.At, out var match) || match.From != item.From || match.IsDir != item.IsDir ||
+                item.Snapshot is { } s && match.Snapshot is { } t && !SameObject(s[""], t[""])) return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        {
-            Log.Write($"Опись карантина {file} не читается: {e.Message}");
-            return null;
-        }
+        return a with { Pending = a.Pending || b.Pending, Partial = a.Partial || b.Partial };
     }
 
-    bool Valid(Held item, string id)
+    static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
+
+    static byte[] ReadCopy(string file, bool forUpdate = false)
     {
-        if (item is null || !PathGuard.Local(item.From) || !PathGuard.Local(item.At) || item.From[0] != item.At[0]) return false;
+        using var parents = FileTree.PinParents(file);
+        var attributes = File.GetAttributes(file);
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) throw new IOException("ожидался файл описи");
+        if (forUpdate)
+        {
+            // Чтение может быть разрешено и при запрете замены второй описи.
+            if ((attributes & FileAttributes.ReadOnly) != 0) throw new IOException("опись доступна только для чтения");
+            using var check = FileTree.Open(file, remove: true);
+        }
+        return File.ReadAllBytes(file);
+    }
+
+    Batch Parse(byte[] data, string id)
+    {
+        var batch = JsonSerializer.Deserialize<Batch>(data, Json);
+        if (batch is null || batch.Id != id || id.Length is not (27 or 55) || !id.All(c => char.IsAsciiHexDigit(c) || c == '-') ||
+            string.IsNullOrWhiteSpace(batch.Kind) || string.IsNullOrWhiteSpace(batch.Title) || batch.At == default ||
+            batch.Bytes < 0 || batch.Files < 0 || batch.Pending && batch.Partial || batch.Items is not { Count: > 0 } ||
+            batch.Items.Any(i => !Valid(i, id, batch.Kind)) || batch.Files != batch.Items.Sum(i => (long)i.Files) ||
+            batch.Items.DistinctBy(i => i.At, StringComparer.OrdinalIgnoreCase).Count() != batch.Items.Count ||
+            batch.Items.DistinctBy(i => i.From, StringComparer.OrdinalIgnoreCase).Count() != batch.Items.Count)
+            throw new JsonException("неверный состав описи");
+        return batch;
+    }
+
+    bool Valid(Held item, string id, string kind)
+    {
+        if (item is null || item.Bytes < 0 || item.Files < 0 || !PathGuard.Local(item.From) || !PathGuard.Local(item.At) || item.From[0] != item.At[0]) return false;
         var root = Path.Combine(VaultFor(item.From), id);
         if (!item.At.StartsWith(root + '\\', StringComparison.OrdinalIgnoreCase)) return false;
         var parts = item.At[(root.Length + 1)..].Split('\\');
-        return parts.Length == 2 && parts[0].Length >= 3 && parts[0].All(char.IsAsciiDigit) &&
-            parts[1].Length >= 3 && parts[1][..3].All(char.IsAsciiDigit) &&
-            (parts[1].Length == 3 || parts[1][3] == '-') && (item.Snapshot is null || item.Snapshot.ContainsKey(""));
+        if (parts.Length != 2 || parts[0].Length < 3 || !parts[0].All(char.IsAsciiDigit) ||
+            parts[1].Length < 3 || !parts[1][..3].All(char.IsAsciiDigit)) return false;
+        if (id.Length == 27) return parts[1].Length > 4 && parts[1][3] == '-' && item.Snapshot is null;
+        if (parts[1].Length != 3 || item.Snapshot is not { } snapshot || !snapshot.TryGetValue("", out var stamp) ||
+            stamp.Id == 0 || stamp.Size < -1 || (stamp.Size == -1) != item.IsDir) return false;
+        if (item.Twin is { } twin && !PathGuard.Local(twin)) return false;
+        if (kind is "duplicate" or "duplicates" or "mirror" or "unpacked" && item.Twin is null) return false;
+        if (item.Unpacked is not { } paths) return kind != "unpacked";
+        return item.Twin is not null && !item.IsDir && paths.Length is > 0 and <= TwinCheck.MaxUnpacked &&
+            paths.All(p => PathGuard.Local(p) && ScanContext.IsUnder(p, item.Twin)) &&
+            paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Length;
     }
 
     internal PathSet Reserved()
@@ -148,12 +220,13 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         return paths;
     }
 
-    public Comeback Restore(string id)
+    public Comeback Restore(string id, string? revision = null)
     {
         if (!Active.TryAdd(Records, 0)) return new(0, 0, [new(id, Busy)]);
         try
         {
             if (List().FirstOrDefault(b => b.Id == id) is not { } batch) return new(0, 0, [new(id, "опись недоступна")]);
+            if (batch.Revision.Length == 0 || revision is not null && revision != batch.Revision || !Current(batch)) return new(0, 0, [new(id, Changed)]);
             var back = 0;
             var renamed = 0;
             string? firstRename = null;
@@ -165,6 +238,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                 try
                 {
                     if (!PathGuard.Allows(item.From)) throw new IOException("место восстановления защищено");
+                    if (AlreadyPurged(batch, item)) continue;
                     // Сбой мог произойти и после возврата, до обновления обеих описей.
                     if (!Exists(item.At) && StillAtSource(item)) continue;
                     using var saved = FileTree.PinParents(item.At);
@@ -183,7 +257,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                     left.Add(item);
                 }
             }
-            Finish(batch, Remaining(batch, left));
+            if (left.Count != batch.Items.Count && Finish(batch, Remaining(batch, left)) is null) failed.Add(new(id, Changed));
             return new(back, renamed, failed, firstRename);
         }
         finally { Active.TryRemove(Records, out _); }
@@ -191,26 +265,42 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
 
     static bool StillAtSource(Held item)
     {
+        if (item.Snapshot is not { } s) return false;
         using var parents = FileTree.PinParents(item.From);
-        using var h = FileTree.Open(item.From);
-        return item.Snapshot is { } s && SameObject(s[""], FileTree.Read(h, out _));
+        bool Returned(string path)
+        {
+            using var h = FileTree.Open(path);
+            return SameObject(s[""], FileTree.Read(h, out _));
+        }
+        if (Exists(item.From) && Returned(item.From)) return true;
+        // При занятом исходном имени возврат мог завершиться под соседним именем до записи новой описи.
+        var (dir, prefix, ext) = Alternate(item.From);
+        return Directory.EnumerateFileSystemEntries(dir, "*", FileTree.Everything).Any(path =>
+            Path.GetFileName(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+            path.EndsWith(")" + ext, StringComparison.OrdinalIgnoreCase) && Returned(path));
     }
 
     static bool SameObject(FileStamp was, FileStamp now) => was.Volume == now.Volume && was.Id == now.Id && was.Link == now.Link;
 
-    public Tally Purge(string id, Action<string, long>? onGone = null, CancellationToken stop = default)
+    static bool AlreadyPurged(Batch batch, Held item) =>
+        batch.Partial && item.Snapshot is { } snapshot && !Exists(item.At) && FileTree.ConfirmGone(item.At, snapshot[""]);
+
+    public Tally Purge(string id, Action<string, long>? onGone = null, CancellationToken stop = default, string? revision = null)
     {
         var total = new Tally();
         if (!Active.TryAdd(Records, 0)) { total.Skip(id, Busy); return total; }
         try
         {
-            if (List().FirstOrDefault(b => b.Id == id) is not { } batch) { total.Skip(id, "опись недоступна"); return total; }
+            var incomplete = false;
+            var batch = List(() => incomplete = true).FirstOrDefault(b => b.Id == id);
+            if (batch is null || incomplete) { total.Skip(id, "описи недоступны или расходятся, удаление приостановлено"); return total; }
+            if (revision is not null && revision != batch.Revision || !Current(batch)) { total.Skip(id, Changed); return total; }
             if (batch.Pending) { total.Skip(id, "перенос был прерван: сначала восстановите порцию"); return total; }
             stop.ThrowIfCancellationRequested();
             var gone = new HashSet<string>();
             var remover = new Remover(default, onGone, stop);
             // Если питание пропало между двумя файлами, восстановление не обещает вернуть всё.
-            Save(batch with { Partial = true });
+            var marked = Save(batch with { Partial = true });
             try
             {
                 foreach (var item in batch.Items)
@@ -218,6 +308,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                     stop.ThrowIfCancellationRequested();
                     try
                     {
+                        if (AlreadyPurged(batch, item)) { gone.Add(item.At); continue; }
                         using var saved = FileTree.PinParents(item.At);
                         var current = FileTree.Inspect(item.At, stop, verifyStreams: true);
                         CheckStored(item, current, batch.Partial);
@@ -233,7 +324,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             finally
             {
                 var left = batch.Items.Where(i => !gone.Contains(i.At)).ToArray();
-                Finish(batch, Remaining(batch, left) with { Partial = batch.Partial || total.Files > 0 });
+                if (Finish(marked, Remaining(batch, left) with { Partial = batch.Partial || total.Files > 0 }) is null) total.Skip(id, Changed);
             }
             return total;
         }
@@ -256,22 +347,58 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
     static Batch Remaining(Batch batch, IReadOnlyList<Held> items) => batch with
         { Items = items, Bytes = Math.Min(batch.Bytes, items.Sum(i => i.Bytes)), Files = items.Sum(i => i.Files) };
 
-    void Save(Batch batch)
+    Batch Save(Batch batch)
     {
         var data = JsonSerializer.SerializeToUtf8Bytes(batch, Json);
         var path = Record(batch.Id);
+        using var parents = FileTree.PinParents(path, create: true);
         StateFile.Write(path, data);
         StateFile.Write(path + ".bak", data);
+        var hash = Hash(data);
+        return batch with { Revision = $"{hash}:{hash}::" };
     }
 
-    void Finish(Batch before, Batch after)
+    bool Current(Batch batch)
+    {
+        var hashes = new string?[Suffixes.Length];
+        for (var i = 0; i < hashes.Length; i++)
+        {
+            try { hashes[i] = Hash(ReadCopy(Path.Combine(Records, batch.Id + Suffixes[i]), forUpdate: true)); }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        }
+        return batch.Revision == string.Join(':', hashes);
+    }
+
+    Batch? Finish(Batch before, Batch after)
+    {
+        try { return Commit(before, after); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Не удалось обновить описи карантина {before.Id}: {e.Message}");
+            return null;
+        }
+    }
+
+    Batch? Commit(Batch before, Batch after)
     {
         var file = Record(before.Id);
-        if (after.Items.Count > 0) Save(after);
+        using var parents = FileTree.PinParents(file);
+        if (!Current(before)) return null;
+        if (after.Items.Count > 0)
+        {
+            // Во время восстановления .new может оказаться единственной полной описью.
+            // При повторной попытке StillAtSource узнает уже возвращённые файлы.
+            if (File.Exists(file + ".new") || File.Exists(file + ".bak.new")) return before;
+            after = Save(after);
+        }
         else
         {
+            File.Delete(file + ".bak.new");
+            File.Delete(file + ".new");
             File.Delete(file + ".bak");
             File.Delete(file);
+            after = after with { Revision = "" };
         }
         // Только пустые каталоги, созданные под эту опись. Посторонние файлы остаются на месте.
         foreach (var folder in before.Items.Select(i => Path.GetDirectoryName(i.At)!).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -280,6 +407,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             TryRemoveEmpty(folder);
             TryRemoveEmpty(Path.GetDirectoryName(folder)!);
         }
+        return after;
     }
 
     static void TryRemoveEmpty(string folder)
@@ -295,12 +423,15 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
 
     static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
 
+    static (string Dir, string Prefix, string Ext) Alternate(string path) =>
+        (Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + " (из карантина", Path.GetExtension(path));
+
     static string FreeName(string path)
     {
-        var (dir, name, ext) = (Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path), Path.GetExtension(path));
+        var (dir, prefix, ext) = Alternate(path);
         for (var i = 1; ; i++)
         {
-            var next = Path.Combine(dir, $"{name} (из карантина{(i > 1 ? $" {i}" : "")}){ext}");
+            var next = Path.Combine(dir, $"{prefix}{(i > 1 ? $" {i}" : "")}){ext}");
             if (!Exists(next)) return next;
         }
     }

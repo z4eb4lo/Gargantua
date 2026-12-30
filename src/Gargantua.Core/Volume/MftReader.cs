@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
@@ -93,6 +94,32 @@ public static unsafe class MftReader
         if (!Kernel32.DeviceIoControl(volume, FsctlVolumeData, null, 0, &info, sizeof(VolumeData), out _, 0))
             throw new NotSupportedException($"{drive}: не NTFS", new Win32Exception());
         return info;
+    }
+
+    /// Запрашиваем одну запись: NTFS возвращает ближайший занятый номер, не превосходящий запрошенный.
+    /// Меньший номер или новое поколение означают, что прежнего объекта на исходном томе больше нет.
+    internal static bool ConfirmedAbsent(char drive, uint serial, ulong reference)
+    {
+        const uint fsctlGetNtfsFileRecord = 0x00090068;
+        const ulong mask = 0xFFFF_FFFF_FFFF;
+        var index = reference & mask;
+        using var volume = Kernel32.Open($@"\\.\{drive}:", Kernel32.GenericRead);
+        VolumeData info;
+        if (!Kernel32.DeviceIoControl(volume, FsctlVolumeData, null, 0, &info, sizeof(VolumeData), out _, 0) ||
+            (uint)info.Serial != serial || info.BytesPerRecord is < 512 or > 65536 || index < 16 ||
+            (long)index >= info.MftBytes / info.BytesPerRecord || reference >> 48 == 0) return false;
+
+        var data = new byte[16 + info.BytesPerRecord];
+        fixed (byte* p = data)
+        {
+            if (!Kernel32.DeviceIoControl(volume, fsctlGetNtfsFileRecord, &index, sizeof(ulong), p, data.Length, out var read, 0) ||
+                read < 12 + info.BytesPerRecord || BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(8)) != info.BytesPerRecord) return false;
+        }
+        var found = BinaryPrimitives.ReadUInt64LittleEndian(data) & mask;
+        var record = data.AsSpan(12, info.BytesPerRecord);
+        if (!record.StartsWith("FILE"u8) || (record[0x16] & 1) == 0) return false;
+        var sequence = BinaryPrimitives.ReadUInt16LittleEndian(record[0x10..]);
+        return found < index || found == index && sequence != 0 && sequence != reference >> 48;
     }
 
     static void Pump(SafeFileHandle volume, VolumeData info, List<(long Lcn, long Clusters)> extents, int records,

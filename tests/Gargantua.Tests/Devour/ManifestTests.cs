@@ -1,0 +1,354 @@
+using System.Text.Json;
+using Gargantua.Core.Devour;
+using Gargantua.Core.Junk;
+
+namespace Gargantua.Tests.Devour;
+
+public class ManifestTests : OnDisk
+{
+    Quarantine Q => new(At("state"), Scanned, At("vault"));
+    string Record(Batch b) => At($@"state\quarantine\{b.Id}.json");
+
+    Batch Store(string name = "draft.bin")
+    {
+        Put(name, "draft");
+        return Q.Swallow(Of(Method.Quarantine, Aim(name)), out _, stop: Stop);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_interrupted_purge_can_finish_after_the_first_item_is_already_gone(bool restore)
+    {
+        Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
+        Put("one", "first");
+        Put("two", "second");
+        var b = Q.Swallow(Of(Method.Quarantine, Aim("one"), Aim("two")), out _, stop: Stop);
+        Assert.Throws<OperationCanceledException>(() =>
+            Q.Purge(b.Id, (_, _) => throw new OperationCanceledException(Stop), Stop));
+        Assert.True(Assert.Single(Q.List()).Partial);
+        Assert.False(File.Exists(b.Items[0].At));
+        Assert.Equal("second", File.ReadAllText(b.Items[1].At));
+        if (restore)
+        {
+            var back = Q.Restore(b.Id);
+            Assert.Equal(1, back.Returned);
+            Assert.Contains(back.Failed, s => s.Reason.Contains("прервано"));
+            Assert.Equal("second", File.ReadAllText(At("two")));
+        }
+        else
+        {
+            var done = Q.Purge(b.Id, stop: Stop);
+            Assert.Equal(1, done.Files);
+            Assert.Equal(6, done.Bytes);
+            Assert.Empty(done.Skipped);
+        }
+        Assert.False(File.Exists(At("one")));
+        Assert.Empty(Q.List());
+        Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
+    }
+
+    [Theory]
+    [InlineData("moved", true)]
+    [InlineData("moved", false)]
+    [InlineData("offline", true)]
+    [InlineData("offline", false)]
+    [InlineData("volume", true)]
+    [InlineData("volume", false)]
+    public void A_missing_path_is_not_proof_of_completed_purge(string reason, bool restore)
+    {
+        var b = Store();
+        var item = b.Items[0];
+        if (reason == "moved") File.Move(item.At, At("kept"));
+        if (reason == "offline") Directory.Move(At("vault"), At("offline"));
+        if (reason == "volume")
+        {
+            File.Delete(item.At);
+            var stamp = item.Snapshot![""];
+            item.Snapshot[""] = stamp with { Volume = stamp.Volume ^ 1 };
+        }
+        var text = JsonSerializer.Serialize(b with { Partial = true });
+        foreach (var path in new[] { Record(b), Record(b) + ".bak" }) File.WriteAllText(path, text);
+        if (restore) Assert.Equal(0, Q.Restore(b.Id).Returned);
+        else Assert.NotEmpty(Q.Purge(b.Id, stop: Stop).Skipped);
+        Assert.Equal(b.Id, Assert.Single(Q.List()).Id);
+        Assert.Equal(2, Directory.GetFiles(At(@"state\quarantine")).Length);
+        if (reason == "moved") Assert.Equal("draft", File.ReadAllText(At("kept")));
+        if (reason == "offline")
+        {
+            Directory.Move(At("offline"), At("vault"));
+            Assert.Equal("draft", File.ReadAllText(item.At));
+        }
+    }
+
+    [Theory]
+    [InlineData(".new")]
+    [InlineData(".bak.new")]
+    public void The_only_temporary_copy_allows_return_but_never_purge(string suffix)
+    {
+        var b = Store();
+        var file = Record(b);
+        File.Delete(file + ".bak");
+        File.Move(file, file + suffix);
+        var bytes = File.ReadAllBytes(file + suffix);
+        var incomplete = false;
+        var shown = Q.List(() => incomplete = true);
+        Assert.True(incomplete);
+        Assert.Equal(b.Id, Assert.Single(shown).Id);
+        Assert.Throws<InvalidOperationException>(() => Q.Reserved());
+        Assert.NotEmpty(Q.Purge(b.Id, stop: Stop).Skipped);
+        Assert.Equal(bytes, File.ReadAllBytes(file + suffix));
+        Assert.Empty(Q.Restore(b.Id).Failed);
+        Assert.Equal("draft", File.ReadAllText(At("draft.bin")));
+        Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
+    }
+
+    [Theory]
+    [InlineData("lost")]
+    [InlineData("broken")]
+    [InlineData("locked")]
+    [InlineData("temporary")]
+    [InlineData("conflict")]
+    public void A_doubtful_second_record_cannot_authorize_deletion(string error)
+    {
+        var b = Store();
+        var file = Record(b);
+        var backup = file + ".bak";
+        switch (error)
+        {
+            case "lost": File.Delete(backup); break;
+            case "broken": File.WriteAllText(backup, "{"); break;
+            case "temporary": File.WriteAllText(backup + ".new", "{"); break;
+            case "conflict": File.WriteAllText(backup, JsonSerializer.Serialize(b with { Partial = true })); break;
+        }
+        using (error == "locked" ? File.Open(backup, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+        {
+            var before = File.ReadAllBytes(file);
+            Assert.NotEmpty(Q.Purge(b.Id, stop: Stop).Skipped);
+            Assert.Equal("draft", File.ReadAllText(Assert.Single(b.Items).At));
+            Assert.Equal(before, File.ReadAllBytes(file));
+            var incomplete = false;
+            Assert.Equal(b.Id, Assert.Single(Q.List(() => incomplete = true)).Id);
+            Assert.True(incomplete);
+            Assert.Throws<InvalidOperationException>(() => Q.Reserved());
+        }
+        Assert.Equal(1, Q.Restore(b.Id).Returned);
+        Assert.Equal("draft", File.ReadAllText(At("draft.bin")));
+    }
+
+    [Fact]
+    public void A_separate_damaged_batch_blocks_purge_but_not_return()
+    {
+        var a = Store("a.bin");
+        var b = Store("b.bin");
+        File.WriteAllText(Record(b), "{");
+        File.WriteAllText(Record(b) + ".bak", "{");
+        Assert.NotEmpty(Q.Purge(a.Id, stop: Stop).Skipped);
+        Assert.Empty(Q.Restore(a.Id).Failed);
+        Assert.Equal("draft", File.ReadAllText(At("a.bin")));
+        Assert.Equal("draft", File.ReadAllText(Assert.Single(b.Items).At));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(".bak")]
+    [InlineData(".new")]
+    [InlineData(".bak.new")]
+    public void Purge_does_not_discard_a_record_changed_during_the_operation(string suffix)
+    {
+        var b = Store();
+        var path = Record(b) + suffix;
+        var result = Q.Purge(b.Id, (_, _) => File.WriteAllText(path, "другая опись"), Stop);
+        Assert.Equal(1, result.Files);
+        Assert.NotEmpty(result.Skipped);
+        Assert.Equal("другая опись", File.ReadAllText(path));
+        var incomplete = false;
+        Q.List(() => incomplete = true);
+        Assert.True(incomplete);
+    }
+
+    [Theory]
+    [InlineData(FileShare.None)]
+    [InlineData(FileShare.Read)]
+    public void Locked_backup_does_not_turn_a_return_into_an_unreported_move(FileShare share)
+    {
+        var b = Store();
+        using (File.Open(Record(b) + ".bak", FileMode.Open, FileAccess.Read, share))
+        {
+            var result = Q.Restore(b.Id);
+            Assert.NotEmpty(result.Failed);
+            Assert.Equal(0, result.Returned);
+            Assert.Equal("draft", File.ReadAllText(b.Items[0].At));
+        }
+        Assert.Empty(Q.Restore(b.Id).Failed);
+        Assert.Equal("draft", File.ReadAllText(At("draft.bin")));
+    }
+
+    [Fact]
+    public void Completed_transfer_reports_the_final_version_instead_of_the_move_plan()
+    {
+        var b = Store();
+        Assert.NotEmpty(b.Revision);
+        Assert.Empty(Q.Restore(b.Id, b.Revision).Failed);
+        Assert.Equal("draft", File.ReadAllText(At("draft.bin")));
+    }
+
+    [Fact]
+    public void A_readable_but_locked_backup_cannot_commit_half_a_purge()
+    {
+        var b = Store();
+        var record = Record(b);
+        var before = File.ReadAllBytes(record);
+        using (File.Open(record + ".bak", FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.NotEmpty(Q.Purge(b.Id, stop: Stop).Skipped);
+        Assert.Equal(before, File.ReadAllBytes(record));
+        Assert.Equal(2, Directory.GetFiles(At(@"state\quarantine")).Length);
+        Assert.Equal("draft", File.ReadAllText(b.Items[0].At));
+        Assert.Empty(Q.Restore(b.Id).Failed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Partial_return_preserves_the_only_temporary_record_for_the_retry(bool occupied)
+    {
+        Put("one", "first");
+        Put("two", "second");
+        var b = Q.Swallow(Of(Method.Quarantine, Aim("one"), Aim("two")), out _, stop: Stop);
+        var file = Record(b);
+        File.Delete(file + ".bak");
+        File.Move(file, file + ".new");
+        var copy = File.ReadAllText(file + ".new");
+        if (occupied) Put("one", "new");
+        using (File.Open(b.Items[1].At, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var result = Q.Restore(b.Id);
+            Assert.Equal(1, result.Returned);
+            Assert.NotEmpty(result.Failed);
+            Assert.Equal("first", File.ReadAllText(result.FirstRename ?? At("one")));
+            if (occupied) Assert.Equal("new", File.ReadAllText(At("one")));
+            Assert.Contains(Directory.GetFiles(At(@"state\quarantine")), path => File.ReadAllText(path) == copy);
+        }
+        Assert.Empty(Q.Restore(b.Id).Failed);
+        Assert.Equal("second", File.ReadAllText(At("two")));
+        Assert.Empty(Q.List());
+    }
+
+    [Fact]
+    public void Another_return_with_the_same_name_but_a_different_id_does_not_hide_a_missing_file()
+    {
+        var b = Store();
+        File.Move(b.Items[0].At, At("unrelated"));
+        Put("draft.bin", "new");
+        Put("draft (из карантина).bin", "draft");
+        Assert.NotEmpty(Q.Restore(b.Id).Failed);
+        Assert.Single(Q.List());
+    }
+
+    [Fact]
+    public void A_conflicting_destination_is_not_used_for_restoration()
+    {
+        var b = Store();
+        var item = Assert.Single(b.Items);
+        var other = b with { Items = [item with { From = At("other.bin") }] };
+        File.WriteAllText(Record(b), JsonSerializer.Serialize(other));
+        Assert.NotEmpty(Q.Restore(b.Id).Failed);
+        Assert.False(File.Exists(At("other.bin")));
+        Assert.Equal("draft", File.ReadAllText(item.At));
+        Assert.Equal(2, Directory.GetFiles(At(@"state\quarantine")).Length);
+    }
+
+    [Fact]
+    public void A_truncated_list_does_not_leave_an_orphan_when_restoring()
+    {
+        Put("one", "first");
+        Put("two", "second");
+        var b = Q.Swallow(Of(Method.Quarantine, Aim("one"), Aim("two")), out _, stop: Stop);
+        var shortList = b with { Items = [b.Items[0]], Files = 1, Bytes = 5 };
+        File.WriteAllText(Record(b), JsonSerializer.Serialize(shortList));
+        Assert.NotEmpty(Q.Purge(b.Id, stop: Stop).Skipped);
+        Assert.Equal(2, Q.Restore(b.Id).Returned);
+        Assert.Equal("first", File.ReadAllText(At("one")));
+        Assert.Equal("second", File.ReadAllText(At("two")));
+    }
+
+    [Theory]
+    [InlineData("twin")]
+    [InlineData("duplicate")]
+    [InlineData("missing")]
+    [InlineData("null")]
+    [InlineData("negative")]
+    [InlineData("address")]
+    [InlineData("stamp")]
+    [InlineData("paths")]
+    [InlineData("number")]
+    [InlineData("flags")]
+    public void Invalid_fields_cannot_bypass_last_copy_protection(string error)
+    {
+        Put("copy.bin", "story");
+        var original = Put("work.bin", "story");
+        var b = Q.Swallow(Of(Method.Quarantine, Aim("copy.bin", "work.bin")) with { Kind = "duplicate" }, out _, stop: Stop);
+        var item = Assert.Single(b.Items);
+        File.Delete(original);
+        string Change(Held changed) => JsonSerializer.Serialize(b with { Items = [changed] });
+        var text = JsonSerializer.Serialize(b);
+        var broken = error switch
+        {
+            "twin" => Change(item with { Twin = null }),
+            "duplicate" => text.Replace("\"Unpacked\":", "\"Twin\":null,\"Unpacked\":"),
+            "missing" => text.Replace("\"IsDir\":false,", ""),
+            "null" => JsonSerializer.Serialize(b with { Title = null! }),
+            "negative" => Change(item with { Bytes = -5 }),
+            "address" => JsonSerializer.Serialize(b with { Items = [item, item], Files = 2, Bytes = 10 }),
+            "stamp" => Change(item with { Snapshot = null }),
+            "paths" => Change(item with { Unpacked = [null!] }),
+            "number" => JsonSerializer.Serialize(b with { Files = 0 }),
+            _ => JsonSerializer.Serialize(b with { Partial = true, Pending = true }),
+        };
+        Assert.NotEqual(text, broken);
+        File.WriteAllText(Record(b), broken);
+        File.WriteAllText(Record(b) + ".bak", broken);
+        var incomplete = false;
+        var list = Q.List(() => incomplete = true);
+        Assert.DoesNotContain(list, x => x.Id == b.Id);
+        Assert.True(incomplete);
+        Assert.Throws<InvalidOperationException>(() => Q.Reserved());
+        Assert.NotEmpty(Q.Purge(b.Id, stop: Stop).Skipped);
+        Assert.Equal("story", File.ReadAllText(item.At));
+        Assert.Equal(broken, File.ReadAllText(Record(b)));
+    }
+
+    [Fact]
+    public void Missing_twin_metadata_in_the_main_record_cannot_destroy_the_last_copy()
+    {
+        var original = Put("main.txt", "story");
+        Put("copy.txt", "story");
+        var b = Q.Swallow(Of(Method.Quarantine, Aim("copy.txt", "main.txt")) with { Kind = "duplicate" }, out _, stop: Stop);
+        var item = Assert.Single(b.Items);
+        File.WriteAllText(Record(b), JsonSerializer.Serialize(b with { Items = [item with { Twin = null }] }));
+        File.Delete(original);
+        Assert.NotEmpty(Q.Purge(b.Id, stop: Stop).Skipped);
+        Assert.Equal("story", File.ReadAllText(item.At));
+        Assert.Empty(Q.Restore(b.Id).Failed);
+        Assert.Equal("story", File.ReadAllText(At("copy.txt")));
+    }
+
+    [Fact]
+    public void Old_single_record_with_a_named_vault_entry_is_restore_only()
+    {
+        const string id = "20251102-120000-abcdef-1234";
+        var saved = Put($@"vault\{id}\000\000-project.txt", "project");
+        var old = new
+        {
+            Id = id, Title = "Копия", Kind = "mirror", At = Scanned, Expires = Scanned.AddDays(7), Bytes = 7L, Files = 1,
+            Items = new[] { new { From = At("project.txt"), At = saved, IsDir = false, Bytes = 7L, Files = 1 } },
+        };
+        var text = JsonSerializer.Serialize(old);
+        var file = Put($@"state\quarantine\{id}.json", text);
+        Assert.Equal(id, Assert.Single(Q.List()).Id);
+        Assert.NotEmpty(Q.Purge(id, stop: Stop).Skipped);
+        Assert.Equal(text, File.ReadAllText(file));
+        Assert.Empty(Q.Restore(id).Failed);
+        Assert.Equal("project", File.ReadAllText(At("project.txt")));
+    }
+}

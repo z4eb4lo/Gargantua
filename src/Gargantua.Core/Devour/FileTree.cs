@@ -79,6 +79,17 @@ internal static partial class FileTree
             dir ? 0 : UnixTime.FromFileTime(b.Written), (attributes & FileAttributes.ReparsePoint) != 0);
     }
 
+    /// После обрыва удаления одного отсутствия по пути недостаточно: файл могли переименовать.
+    internal static bool ConfirmGone(string path, FileStamp expected)
+    {
+        using var parents = PinParents(path);
+        try { using var existing = Open(path); return false; }
+        catch (IOException e) when (e.HResult == unchecked((int)0x80070002)) // ERROR_FILE_NOT_FOUND
+        {
+            return MftReader.ConfirmedAbsent(path[0], expected.Volume, expected.Id);
+        }
+    }
+
     /// Сравнение двойников охватывает только основной поток. Именованные данные считаем отдельной ценностью.
     static unsafe void VerifyStreams(SafeFileHandle h, bool directory)
     {
