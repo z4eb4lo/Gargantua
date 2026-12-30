@@ -66,7 +66,7 @@
       {:else if mode === 'scan'}
         <div role="status"><b class="big thin"><Digits value={num(percent)} /></b><small class="mono">{plural(percent, 'процент', 'процента', 'процентов')}</small></div>
       {:else if mode === 'hold'}
-        {#if app.quarantineIncomplete}<button onclick={() => app.go('hawking')}><b class="call">К карантину</b></button>
+        {#if app.quarantineIncomplete}<button onclick={() => app.go('hawking')} aria-label="К карантину"><b class="call">Карантин</b></button>
         {:else if app.preview}<div><b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit} выбрано</small></div>
         {:else if app.needsReview}
           <button disabled={!app.canClean} onclick={() => app.review()} aria-label="Проверить выбор" aria-describedby="actions">
@@ -114,25 +114,34 @@
     background: var(--void); border: 1px solid var(--accent);
     box-shadow: 0 -3px 4px var(--paper), 0 -5px 16px var(--accent), 0 0 60px color-mix(in srgb, var(--accent) 26%, transparent), inset 0 0 30px color-mix(in srgb, var(--accent) 12%, transparent);
   }
-  .face { position: absolute; width: calc(var(--r) * 1.86); height: calc(var(--r) * 1.86); translate: -50% -50%; pointer-events: none; }
+  .face { position: absolute; width: max(86px, var(--r) * 1.86); aspect-ratio: 1; translate: -50% -50%; pointer-events: none; }
   .face > * { padding-bottom: calc(var(--r) * var(--free) * 1.9); width: 100%; height: 100%; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(var(--r) * .055); pointer-events: auto; }
   button:focus-visible { outline-offset: -6px; border-radius: 50%; }
   b { font-weight: 170; }
   .big { font-size: calc(var(--r) * .58); }
-  .mid { font-size: calc(var(--r) * .42); }
+  .mid { font-size: calc(var(--r) * .36); }
   .call { font-size: clamp(19px, calc(var(--r) * .165), 40px); font-weight: 250; letter-spacing: -.02em; line-height: 1.15; }
   .verb { font-size: clamp(12px, calc(var(--r) * .23), 26px); font-weight: 400; line-height: 1.22; }
   .danger { color: var(--danger); }
   small { color: var(--soft); font-size: clamp(11.5px, calc(var(--r) * .066), 15px); line-height: 1.5; }
-  .hint { color: var(--faint); }
+  .hint { color: var(--soft); text-wrap: balance; }
   .rest { display: block; }
-  /* В маленьком круге вторая строка легла бы на диск. */
-  .hole:global([data-tiny]) .rest { display: none; }
-  .hole:global([data-tiny]) .result .rest { display: block; }
-  .hole:global([data-tiny]) .result { gap: 0; padding-bottom: 15%; }
-  .hole:global([data-tiny]) .result small { line-height: 1.15; }
+  /* При отдалении надписи остаются у центра тени, даже когда кольцо уже кнопки. */
+  .hole:global([data-tiny]) .face > * { gap: 1px; padding-bottom: calc(var(--r) * var(--free)); }
+  .hole:global([data-tiny]) .call { font-size: clamp(12px, var(--r) * .27, 19px); font-weight: 400; }
+  .hole:global([data-tiny]) small { font: 380 12px/1.15 var(--sans); color: var(--text); }
+  .hole:global([data-tiny]) .big { font-size: max(17px, var(--r) * .52); font-weight: 320; }
+  /* Луч и диск могут проходить прямо за штрихами букв. */
+  b, small {
+    --shade: 0 0 2px var(--void), 0 0 5px var(--void);
+    position: relative; text-shadow: var(--shade);
+  }
+  .hole:not(.flat) :is(b, small)::before {
+    content: ''; position: absolute; inset: -10px -15px; z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse closest-side, var(--veil) 58%, transparent);
+  }
   button b { transition: text-shadow .5s; }
-  button:hover b { text-shadow: 0 0 32px color-mix(in srgb, var(--accent) 75%, transparent); }
+  button:hover b { text-shadow: var(--shade), 0 0 32px color-mix(in srgb, var(--accent) 75%, transparent); }
   .arc { position: absolute; width: calc(var(--r) * 2.4); height: calc(var(--r) * 2.4); translate: -50% -50%; rotate: -90deg; pointer-events: none; overflow: visible; }
   .arc circle { fill: none; stroke: var(--paper); stroke-width: .022px; stroke-linecap: round; filter: drop-shadow(0 0 .06px var(--accent)) drop-shadow(0 0 .16px var(--accent)); }
 </style>

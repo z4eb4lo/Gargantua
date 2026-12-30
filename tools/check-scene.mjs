@@ -36,6 +36,68 @@ async function check(scenario) {
   expect(await until(() => el('main') && app.ready), 'Окно не открылось')
   if (!el('main')) return result()
   if (scenario === 'fonts') return result()
+  if (scenario === 'dial') {
+    const stage = director.stage
+    expect(stage?.calm && innerWidth === 1084 && innerHeight === 692, 'Нужна спокойная 3D-сцена в минимальном окне')
+    if (!stage) return result()
+    const measure = async (far, state, label, hint) => {
+      const name = `${far ? 'далеко' : 'обычно'}, ${state}`
+      // Переход между разделами сбрасывает масштаб камеры.
+      await delay(100)
+      if (far) {
+        stage.rig.zoom(1.6)
+        stage.wake(1)
+        expect(await until(() => stage.rig.spin.zoom.x === 1.6), `${name}: нет отдаления`)
+      }
+      await delay(720)
+      await document.fonts.ready
+      const target = el('.hole .face:not([inert]) > *')
+      const box = target.getBoundingClientRect()
+      const text = target.innerText.replace(/\s+/g, ' ')
+      const min = far ? 45 : 72
+      expect(visible(target) && box.width >= min && box.height >= min, `${name}: цель недоступна или уменьшилась`)
+      if (label) expect(target.matches('button:enabled') && label.test(text), `${name}: нет команды «${text}»`)
+      if (hint) expect(hint.test(text), `${name}: нет подсказки «${text}»`)
+      const range = document.createRange()
+      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT)
+      const lines = new Set()
+      let excess = 0
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.data.trim()) continue
+        range.selectNodeContents(node)
+        for (const r of range.getClientRects()) {
+          if (!r.width || !r.height) continue
+          lines.add(Math.round(r.top))
+          excess = Math.max(excess, box.left - r.left, r.right - box.right)
+        }
+      }
+      expect(lines.size && excess < .1, `${name}: текст выступает на ${excess.toFixed(1)} px`)
+      if (!label) expect(lines.size <= 2, `${name}: ${lines.size} строки`)
+      return target
+    }
+    const initial = app.quasar
+    for (const far of [false, true]) {
+      app.quasar = initial
+      app.cancelReview()
+      app.picked.clear()
+      app.go('accretion')
+      await measure(far, 'пусто', null, /отметьте|выберите/i)
+      app.quarantineIncomplete = true
+      const button = await measure(far, 'карантин', /карантин/i)
+      button.click()
+      expect(app.section === 'hawking' && !app.job && !app.meal, 'Карантин должен открыть Излучение без очистки')
+      app.quarantineIncomplete = false
+      app.go('accretion')
+      app.toggle(app.scan.findings.find(f => f.method === 'delete'), true)
+      const review = await measure(far, 'проверка', /Проверить выбор/)
+      review.click()
+      await measure(far, 'подтверждение', /Удалить/, /держите/)
+      app.go('quasar')
+      app.quasar = { ...initial, mood: 'on', byHand: true, since: new Date(Date.now() - 43883000).toISOString() }
+      await measure(far, 'таймер', /\d\d:\d\d:\d\d/, /держите.*погасить/i)
+    }
+    return result()
+  }
   if (scenario === 'measuring') {
     let frames = 0
     const off = director.onframe(() => { frames++ })
@@ -180,10 +242,10 @@ const fail = {
     }`,
 }
 const cases = process.argv.slice(3)
-for (const scenario of cases.length ? cases : ['disabled', 'engine', 'hidden', 'lost', 'calm', 'model', 'audio', 'fonts', 'render', 'measuring']) {
+for (const scenario of cases.length ? cases : ['disabled', 'engine', 'hidden', 'lost', 'calm', 'dial', 'model', 'audio', 'fonts', 'render', 'measuring']) {
   const go = `http://localhost:5199/?speed=40&with=scan&k=${Date.now()}`
-  const media = scenario === 'calm' ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : []
-  const size = scenario === 'disabled' ? [1084, 692] : [1100, 700]
+  const media = ['calm', 'dial'].includes(scenario) ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : []
+  const size = ['disabled', 'dial'].includes(scenario) ? [1084, 692] : [1100, 700]
   const input = JSON.stringify([{ size, media, go, before: fail[scenario], wait: 1050 }, { eval: `(${check})('${scenario}')` }, { media: [], go: 'about:blank' }])
   const log = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 35000 }).trim()
   console.log(log)
