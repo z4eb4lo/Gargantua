@@ -43,7 +43,10 @@ for (const s of steps) {
   if (s.click) for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x: s.click[0], y: s.click[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 })
   if (s.press) await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: s.press[0], y: s.press[1], button: 'left', clickCount: 1 })
   if (s.release) await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: s.release[0], y: s.release[1], button: 'left', clickCount: 1 })
-  if (s.key) for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: s.key, code: s.code ?? s.key, windowsVirtualKeyCode: s.vk ?? 0 })
+  if (s.key) for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', {
+    type, key: s.key, code: s.code ?? s.key, windowsVirtualKeyCode: s.vk ?? 0,
+    text: type === 'keyDown' && s.key === 'Enter' ? '\r' : undefined,
+  })
   if (s.eval) {
     const r = await call('Runtime.evaluate', { expression: s.eval, awaitPromise: true, returnByValue: true })
     if (r.result?.exceptionDetails) console.log('[ошибка eval]', r.result.exceptionDetails.exception?.description ?? r.result.exceptionDetails.text)

@@ -19,17 +19,23 @@ const ask = (cmd, args = '{}') => {
 }
 // Строки-перечисления сужаются до литералов, длинные списки до первых сотен элементов.
 const trim = x => Array.isArray(x) ? x.slice(0, 300).map(trim) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, trim(v)])) : x
-const lines = ["import type { Batch, Game, Hello, Latency, Machine, Measurement, Program, Pulse, Session, Verdict } from '../../src/lib/types'", 'type Flight = { session: Session; verdict: Verdict; revision: string } | null']
+const lines = ["import type { Batch, Game, Hello, Latency, Machine, Measurement, Program, Pulse, Session, Target, Verdict } from '../../src/lib/types'", 'type Flight = { session: Session; verdict: Verdict; revision: string } | null']
 let n = 0, all = {}
-for (const [cmd, type] of ASK) {
-  const data = all[cmd] = ask(cmd)
+function check(cmd, type, args) {
+  const data = all[cmd] = ask(cmd, JSON.stringify(args))
   lines.push(`export const x${n++}: ${type} = ${JSON.stringify(trim(data))}`)
 }
-if (all.sessions[0]) lines.push(`export const flight: Flight = ${JSON.stringify(trim(ask('session', JSON.stringify({ id: all.sessions[0].id }))))}`)
+for (const [cmd, type] of ASK) check(cmd, type)
+if (all.sessions[0]) check('session', 'Flight', { id: all.sessions[0].id })
+const batch = all.quarantine.find(b => b.count > b.items.length) ?? all.quarantine.find(b => b.count)
+if (batch) check('batchItems', 'string[]', { id: batch.id, revision: batch.revision, offset: batch.count > batch.items.length ? batch.items.length : 0 })
+const scan = all.hello.scan
+const finding = scan?.findings.find(f => f.targetCount > f.targets.length) ?? scan?.findings.find(f => f.targetCount)
+if (finding) check('targets', 'Target[]', { id: finding.id, scanAt: scan.at, offset: finding.targetCount > finding.targets.length ? finding.targets.length : 0 })
 writeFileSync(join(folder, 'contract.ts'), lines.join('\n'))
 writeFileSync(join(folder, 'tsconfig.json'), JSON.stringify({ extends: '../../tsconfig.json', compilerOptions: { noUnusedLocals: false }, contentMappers: [], include: ['contract.ts'] }))
 try {
   execFileSync(process.execPath, [join(ui, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', folder], { stdio: 'pipe' })
-  console.log(`Контракт сходится: ${ASK.map(a => a[0]).join(', ')}${all.sessions[0] ? ', session' : ''}`)
+  console.log(`Контракт сходится: ${Object.keys(all).join(', ')}`)
 } catch (e) { console.log(String(e.stdout).split('\n').map(l => l.slice(0, 600)).slice(0, 20).join('\n')); process.exitCode = 1 }
 rmSync(folder, { recursive: true, force: true })
