@@ -36,6 +36,8 @@ function flight(id: string, days: number, seconds: number, boosted: boolean): Se
 const start = (async () => {
   hello = await load<Hello>('hello'); scan = await load<Scan>('scan')
   settings = structuredClone(hello.settings); quasar = structuredClone(hello.quasar)
+  // В старых снимках стенда есть ступени, больше не поддерживаемые движком.
+  quasar.stages = quasar.stages.filter(s => Object.hasOwn(REPORT, s.id))
   if (seeded.includes('sessions')) sessions = [flight('s1', 0.1, 2460, true), flight('s2', 1.2, 3380, true), flight('s3', 2.1, 1900, false), flight('s4', 4.3, 5200, false)]
   if (seeded.includes('quarantine')) batches = scan.findings.filter(f => f.method === 'quarantine').slice(0, 6).map((f, i) => batch(f, i * 1.3))
   if (seeded.includes('quasar')) { settings.quasar.off = []; await shine() }

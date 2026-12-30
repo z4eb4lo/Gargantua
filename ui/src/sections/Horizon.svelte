@@ -9,18 +9,24 @@
   const now = $derived(app.selection.filter(f => f.method !== 'quarantine').reduce((s, f) => s + f.gain, 0))
   const later = $derived(app.gain - now)
 
-  // Одна фраза о главном. Порядок важности: игра, найденный мусор, тесный диск.
+  // Подсказка на главной соответствует действию в центре экрана.
   const word = $derived.by((): { head: string; text: string } => {
     if (app.settingsError) return { head: 'Проверьте настройки.', text: app.settingsError }
+    if (app.job === 'scan') return { head: 'Идёт поиск.', text: 'Нажмите на чёрную дыру, чтобы увидеть ход поиска по дискам или остановить его.' }
+    if (app.job === 'devour') return { head: 'Идёт очистка.', text: `Обработано ${size(app.eaten)}. В «Аккреции» можно остановить оставшиеся действия.` }
     if (app.burning) return { head: app.quasar.game ? `Квазар для ${app.quasar.game.name}.` : 'Квазар горит.', text: app.quasar.byHand
       ? 'Вы включили игровой профиль вручную. Погасите квазар, чтобы вернуть настройки железа.'
       : 'Профиль действует до выхода из игры. В «Квазаре» видно, какие настройки железа изменились.' }
     if (app.quarantineIncomplete) return { head: 'Проверьте карантин.', text: 'Часть описей недоступна. Подробности в разделе «Излучение».' }
+    if (app.meal) return { head: 'Итог очистки.', text: 'В «Аккреции» можно проверить, что удалось обработать и какие файлы остались на месте.' }
     if (app.scan && app.gain) return { head: `Выбрано ${size(app.gain)}.`, text: [
       now ? `Сразу можно освободить около ${size(now)}.` : '',
       later ? `В карантин уйдёт ${size(later)}. Эти файлы займут место до удаления вручную.` : 'Проверьте список в «Аккреции» перед очисткой.',
     ].filter(Boolean).join(' ') }
     if (app.scan?.findings.length) return { head: 'Поиск завершён.', text: 'Ничего не выбрано. Посмотрите находки и советы в «Аккреции».' }
+    if (app.quasar.game) return { head: 'Игра запущена.', text: 'Поиск и очистка станут доступны после выхода из игры.' }
+    if (app.measuring) return { head: 'Идёт замер.', text: app.job === 'tune' ? 'Проверяю видеокарту. Прервать калибровку можно в «Квазар → Разгон».' : 'Сцена на паузе. Результат появится в разделе «Железо».' }
+    if (app.job) return { head: 'Завершаю операцию.', text: 'Сразу после этого можно будет запустить поиск.' }
     if (app.scan) return { head: 'Чисто.', text: `По итогам поиска за ${day(app.scan.at)} в списке ничего не осталось.` }
     if (tight) return { head: `Диск ${tight.letter} задыхается.`, text: `Свободно ${size(tight.free)} из ${size(tight.total)}. Нажмите на дыру: она прочитает диски напрямую и найдёт, чем их разгрузить.` }
     return { head: 'Всё спокойно.', text: 'Нажмите на дыру, чтобы найти мусор.' }

@@ -84,7 +84,7 @@
   {#if app.settings.ignored.length}
     <div class="excluded">
       <span>{count(app.settings.ignored.length, 'исключение', 'исключения', 'исключений')}. {app.preview ? 'Режим просмотра' : 'Удерживайте, чтобы сбросить'}</span>
-      <HoldButton text="Вернуть всё в поиск" disabled={app.preview || !!app.job || !app.visible || app.section !== 'accretion' || app.reviewing} done={() => app.forgive()} />
+      <HoldButton text="Вернуть всё в поиск" target={app.settings.ignored} disabled={app.preview || !!app.job || !app.visible || app.section !== 'accretion' || app.reviewing} done={() => app.forgive()} />
     </div>
   {/if}
 {/snippet}
@@ -103,7 +103,7 @@
     {const s = $derived(app.scanStep)}
     <div class="scan" in:fade={{ duration: 500, delay: 300 }}>
       <h2>{s?.stage}</h2>
-      <p class="mono"><Digits value={num(s?.files ?? 0)} /> файлов{#if app.found.length}, проверяю находки: {num(app.found.length)}{/if}</p>
+      <p class="mono"><Digits value={files(s?.files ?? 0)} />{#if app.found.length}, проверяю находки: {num(app.found.length)}{/if}</p>
       <div class="tracks">
         {#each app.drives as d (d.letter)}<div><b>{d.letter}</b><i><u style:scale="{s?.drives[d.letter] ?? 0} 1"></u></i></div>{/each}
       </div>

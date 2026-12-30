@@ -2,7 +2,7 @@ import { tick } from 'svelte'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { ask, on } from './bridge'
 import { director } from './director'
-import { files, trail } from './format'
+import { clamp, files, trail } from './format'
 import { sound } from './sound'
 import type { Rank } from '../scene/comet'
 import type { PartId } from '../scene/twin'
@@ -50,8 +50,10 @@ class App {
   readonly gpuPower = $derived.by(() => {
     const p = this.machine?.gpuPower
     if (!this.machine?.gpu || !p || p.minWatts <= 0) return null
-    return [p.defaultWatts, p.currentWatts].every(v => v >= p.minWatts && v <= p.maxWatts) ? p : null
+    if (![p.defaultWatts, p.currentWatts].every(v => v >= p.minWatts && v <= p.maxWatts)) return null
+    return { ...p, targetWatts: clamp(this.settings.quasar.gpuWatts || p.maxWatts, p.minWatts, p.maxWatts) }
   })
+  readonly ignition = $derived({ state: this.quasar, profile: this.settings.quasar, power: this.gpuPower })
   programs = $state.raw<Program[] | null>(null)
   pulse = $state.raw<Pulse | null>(null)
   /** Последние полторы минуты датчиков: рисуются на холсте, поэтому без реактивности. */

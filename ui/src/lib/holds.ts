@@ -15,7 +15,7 @@ export const eat = new Hold({
 export const light = new Hold({
   seconds: 1.6,
   able: () => app.section === 'quasar' && app.visible && app.canToggleQuasar,
-  target: () => app.quasar,
+  target: () => app.quasar.mood === 'on' ? app.quasar : app.ignition,
   move: share => director.charge(share),
   done: () => { void (app.quasar.mood === 'on' ? app.extinguish() : app.ignite()) },
 })

@@ -25,6 +25,7 @@ async function check() {
   expect(!/Удерживайте чёрную дыру|держите/i.test(document.querySelector('.hole').innerText + document.querySelector('.panel .top').innerText), 'В просмотре предлагается зажечь квазар')
   expect(!active('button[aria-label="Звук"]:enabled'), 'Можно менять настройки в режиме просмотра')
   const initial = app.quasar
+  expect(initial.stages.map(s => s.id).join() === 'power,gpu-power,gpu-clocks,screen', 'На стенде есть ступени, которых нет в аппаратном профиле')
   app.quasar = { ...initial, mood: 'off', report: initial.stages.map(s => ({ ...s, status: 'skipped', detail: 'уже 130 Вт' })) }
   await delay(500)
   expect(/без изменений|не изменил|пропущен/i.test(document.querySelector('.panel .top').innerText), 'Ни одна ступень не применилась, но об этом не сказано')
@@ -45,6 +46,17 @@ async function check() {
   const normal = app.machine
   const saved = app.settings
   const setProfile = part => { app.settings = { ...saved, quasar: { ...saved.quasar, ...part } } }
+  await Promise.resolve()
+  const tune = document.querySelector('.acts button:enabled')
+  tune.focus()
+  tune.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
+  await delay(160)
+  expect(tune.innerText === 'Держите…', 'Не началось подтверждение калибровки')
+  setProfile({ coreOffset: 160, memoryOffset: 1200 })
+  await delay(160)
+  expect(/заново/.test(tune.innerText), 'Удержание калибровки сохранилось при смене частот')
+  tune.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }))
+  app.settings = saved
   for (const [asked, effective] of [[250, normal.gpuPower.maxWatts], [1, normal.gpuPower.minWatts]]) {
     setProfile({ gpuWatts: asked })
     await delay(80)
@@ -71,8 +83,24 @@ async function check() {
   setProfile({ off: [] })
   await delay(90)
   expect(controls().every(el => !el.disabled), 'Выключение выбранных ступеней должно оставаться доступным')
-  app.settings = saved
   app.machine = normal
+  const stage = i => controls()[i]?.closest('li')?.innerText.replaceAll(/\s/g, '') ?? ''
+  setProfile({ off: [], gpuWatts: 118, coreOffset: 315, memoryOffset: 2100 })
+  await delay(100)
+  expect(/118Вт/.test(stage(0)) && !/максимумватт/.test(stage(0)), 'При ограничении мощности до 118 Вт описание предлагает максимум')
+  expect(/\+315МГц/.test(stage(1)) && /\+2100МГц/.test(stage(1)), 'Перед запуском не видны обе прибавки в игровом профиле')
+  setProfile({ off: [], gpuWatts: 0, coreOffset: 0, memoryOffset: 0 })
+  await delay(100)
+  expect(/140Вт/.test(stage(0)), 'Автоматический лимит не показывает цель карты')
+  expect(/нетприбавки|безприбавки|невыбран|неподобран|незадан|пропущен/i.test(stage(1)) && !/\+0МГц/.test(stage(1)), 'При нулевых частотах ступень обещает разгон')
+  setProfile({ off: ['gpu-power', 'gpu-clocks'], gpuWatts: 118, coreOffset: 315, memoryOffset: 2100 })
+  await delay(100)
+  expect(!/118Вт|\+315МГц|\+2100МГц/.test(stage(0) + stage(1)), 'Выключенная ступень обещает применить частоты или лимит')
+  setProfile({ off: [], gpuWatts: 500, coreOffset: 0, memoryOffset: 750 })
+  await delay(100)
+  expect(/140Вт/.test(stage(0)) && !/500Вт/.test(stage(0)), 'Лимит, сохранённый для другой карты, показан без поправки на доступный диапазон')
+  expect(/ядро.*безприбавки/i.test(stage(1)) && /\+750МГц/.test(stage(1)), 'При разгоне только памяти непонятно, какая частота меняется')
+  app.settings = saved
   await tab('Разгон')
   app.job = 'tune'
   const zero = { errors: 0, compute: 0, bandwidth: 0, temperature: 0, watts: 0, mhz: 0 }

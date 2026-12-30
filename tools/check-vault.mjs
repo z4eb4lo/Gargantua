@@ -153,6 +153,9 @@ async function check() {
   // В одной реальной порции оказалось 538 корней, в первом ответе только 120.
   app.quarantineIncomplete = false
   app.preview = true
+  show(row(2), row(1))
+  await wait(450)
+  expect(!/держите/i.test(document.querySelector('main .foot')?.innerText) && !document.querySelector('main button:disabled[title="Держите"]'), 'Окно просмотра предлагает удержание недоступной команды')
   const paths = host.paths = Array.from({ length: 242 }, (_, i) => ({
     path: `D:\\Копия\\${'Папка'.repeat(21)}\\файл-${i}.dat`, bytes: 42, isDir: false, twin: `E:\\Игра\\файл-${i}.dat`,
   }))
@@ -165,6 +168,9 @@ async function check() {
   const wide = () => [...document.querySelectorAll('main .scroll')].some(s => s.scrollWidth > s.clientWidth + 1)
   show(many)
   await wait(450)
+  expect(/просмотр/i.test(document.querySelector('main .top')?.innerText) && !/удерживайте|верните их/i.test(document.querySelector('main .top')?.innerText), 'Подсказка в режиме просмотра предлагает недоступное удаление или восстановление')
+  const blockedRestore = document.querySelector('main .acts button.act:disabled')
+  expect(blockedRestore && Number(getComputedStyle(blockedRestore).opacity) < 1, 'Недоступный возврат выглядит как действующая кнопка')
   document.querySelector('main button.title').click()
   await wait(360)
   await expand()

@@ -2,7 +2,7 @@
   import { fade } from 'svelte/transition'
   import Slider from '../../parts/Slider.svelte'
   import HoldButton from '../../parts/HoldButton.svelte'
-  import { clamp, num, span } from '../../lib/format'
+  import { num, span } from '../../lib/format'
   import { app } from '../../lib/state.svelte'
   import type { TuneStep } from '../../lib/types'
 
@@ -40,7 +40,7 @@
 
 {#if power}
   <div class="group">
-    <Slider disabled={blocked || power.minWatts >= power.maxWatts} label="Лимит мощности карты в игре" value={clamp(q.gpuWatts || power.maxWatts, power.minWatts, power.maxWatts)} min={power.minWatts} max={power.maxWatts} home={power.defaultWatts} show={v => `${num(v)} Вт`} onset={v => app.change({ quasar: { gpuWatts: v === power.maxWatts ? 0 : v } })} />
+    <Slider disabled={blocked || power.minWatts >= power.maxWatts} label="Лимит мощности карты в игре" value={power.targetWatts} min={power.minWatts} max={power.maxWatts} home={power.defaultWatts} show={v => `${num(v)} Вт`} onset={v => app.change({ quasar: { gpuWatts: v === power.maxWatts ? 0 : v } })} />
     <p>Метка на шкале — заводские {num(power.defaultWatts)} Вт. Верхний предел карты — {num(power.maxWatts)} Вт.</p>
   </div>
 {/if}
@@ -83,7 +83,7 @@
   {/if}
   <div class="acts">
     {#if app.job === 'tune'}<button class="pill" onclick={() => app.stop()}>Прервать</button>
-    {:else}<HoldButton seconds={2} danger text={q.coreOffset || q.memoryOffset ? 'Откалибровать заново' : 'Откалибровать карту'} disabled={blocked || !!app.job || !!app.saving || app.quasar.mood !== 'off' || !!app.quasar.game || !app.visible || app.section !== 'quasar'} done={() => app.tune()} />{/if}
+    {:else}<HoldButton seconds={2} danger target={app.ignition} text={q.coreOffset || q.memoryOffset ? 'Откалибровать заново' : 'Откалибровать карту'} disabled={blocked || !!app.job || !!app.saving || app.quasar.mood !== 'off' || !!app.quasar.game || !app.visible || app.section !== 'quasar'} done={() => app.tune()} />{/if}
     <span>{app.preview ? 'Режим просмотра' : !power ? 'Управление видеокартой недоступно.' : app.job === 'tune' ? 'После остановки верну исходные частоты.' : app.quasar.mood !== 'off' || app.quasar.game ? 'Сначала закройте игру и погасите квазар.' : 'Сохраните работу. Возможны сбой драйвера и зависание компьютера. Для запуска удерживайте кнопку 2 секунды.'}</span>
   </div>
 </div>

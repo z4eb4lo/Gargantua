@@ -63,6 +63,18 @@ async function check() {
   await wait(120)
   expect(!/сейчас.*0\s*Б/i.test(el('.meal')?.innerText) && /опи[сш]/i.test(el('.meal')?.innerText), 'Нечитаемая опись показана как пустая')
   app.quarantineIncomplete = false
+  const saved = app.scan
+  app.scan = { ...saved, findings: [] }
+  app.go('horizon')
+  await wait(600)
+  const center = () => el('.hole .face:not([inert]) button:enabled')
+  expect(/итог|отчёт/i.test(center()?.innerText) && /итог|очистк/i.test(el('main h1')?.innerText), 'Пустой остаток скрыл сохранённый отчёт на главной')
+  if (/итог|отчёт/i.test(center()?.innerText)) center().click()
+  await wait(450)
+  expect(el('.meal') && app.meal?.eaten === 12345678 && !sent('scan').length, 'Переход к отчёту запустил повторный поиск или потерял итог')
+  app.scan = saved
+  app.go('accretion')
+  await wait(450)
   el('.meal .acts button')?.click()
   await until(() => el('.group'))
   const by = method => app.scan.findings.filter(f => f.method === method)
@@ -161,6 +173,14 @@ async function check() {
   expect(requests.length === 1 && requests[0].args.scanAt === at, 'Нет связи с единственным конкретным сканом')
   expect(equal(requests[0]?.args.ids, chosen) && equal(requests[0]?.args.deleteIds, [del.id]), 'Неверный список подтверждённых действий')
   expect(equal(app.meal?.outcomes.map(o => o.findingId), chosen), 'Не совпал итог')
+  app.meal = null
+  app.job = 'devour'
+  app.go('horizon')
+  await wait(600)
+  expect(/очистк/i.test(el('main h1')?.innerText) && /очистк|обработано/i.test(center()?.innerText), 'Во время очистки главный экран сообщает о завершении поиска')
+  center()?.click()
+  await wait(500)
+  expect(app.section === 'accretion' && /остановить/i.test(el('.foot')?.innerText) && sent('devour').length === 1, 'Нельзя вернуться к остановке уже начатой очистки')
   return done()
 }
 

@@ -162,6 +162,15 @@ async function check(broken) {
   expect(!light.held, 'Удержание включения продолжилось после смены игры')
   lamp?.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }))
   emit('quasar', previous)
+  const unchanged = app.settings
+  hold(lamp)
+  await wait(120)
+  expect(light.held, 'Не удалось начать подтверждение перед сменой мощности')
+  app.settings = { ...unchanged, quasar: { ...unchanged.quasar, gpuWatts: 118 } }
+  await wait(150)
+  expect(!light.held, 'Подтверждение профиля продолжилось при смене лимита мощности')
+  lamp?.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }))
+  app.settings = unchanged
 
   // Сохранение других настроек может завершиться и до, и после ответа калибровки.
   const slowTune = delayNext('tune')
@@ -271,6 +280,38 @@ async function check(broken) {
   app.scan = null
   await wait(300)
   expect(visible(reset()) && /2\s+исключения/i.test(el('main').innerText), 'Исключения нельзя вернуть перед поиском')
+  const search = () => el('.hole .face:not([inert]) button:enabled')
+  expect(/без удаления|только чтение/i.test(search()?.innerText) && !/полминуты|три диска/i.test(search()?.innerText), 'Поиск обещает фиксированное время и число дисков')
+  const exclusions = app.settings
+  hold(reset())
+  await wait(180)
+  expect(el('.excluded button')?.innerText === 'Держите…', 'Не началось удержание сброса')
+  app.settings = { ...exclusions, ignored: ['новое', 'другое'] }
+  await wait(200)
+  expect(el('.excluded button')?.innerText !== 'Держите…', 'Удержание сброса продолжилось при изменившихся исключениях')
+  el('.excluded button')?.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }))
+  app.settings = exclusions
+  app.job = 'scan'
+  const progress = (fraction, files) => emit('scan', { fraction, stage: 'Проверяю копии', files, drives: { C: 1, E: 1 }, found: null })
+  progress(0.209, 12001)
+  await wait(550)
+  const during = () => el('.hole .face:not([inert])')?.innerText.replaceAll(/\s/g, '')
+  expect(/21(процент$|%)/i.test(during()) && /12\s*001\s+файл(?:$|,)/.test(el('main .scan p')?.innerText), 'Неверная подпись для 21 % и 12 001 файла')
+  progress(0.42, 12002)
+  await wait(100)
+  expect(/42(процента$|%)/i.test(during()) && /12\s*002\s+файла(?:$|,)/.test(el('main .scan p')?.innerText), 'Неверная подпись для 42 % и 12 002 файлов')
+  app.go('horizon')
+  await wait(750)
+  expect(/поиск/i.test(el('main h1')?.innerText) && /42/.test(search()?.innerText), 'Главный экран предлагает новый поиск и скрывает ход текущего')
+  progress(0.71, 12011)
+  await wait(120)
+  expect(/71/.test(search()?.innerText), 'На главной остановился счётчик поиска')
+  search()?.click()
+  await wait(700)
+  expect(app.section === 'accretion' && app.job === 'scan' && !sent('scan').length && /12\s*011\s+файлов/.test(el('main .scan p')?.innerText), 'Не удалось вернуться к текущему поиску одним нажатием')
+  app.job = app.scanStep = null
+  app.go('accretion')
+  await wait(550)
   const inGame = { ...app.quasar, game: { id: 'test', name: 'Проверка' } }
   const afterGame = { ...app.quasar, game: null }
   emit('quasar', inGame)
@@ -391,6 +432,16 @@ async function check(broken) {
   row?.click()
   await wait(120)
   expect(!!el('li.open .acts button:enabled') && !card().canUndo, 'Нет доступной починки перед проверкой сбоя')
+  const action = el('li.open .acts button:enabled')
+  const oldReport = app.machine
+  hold(action)
+  await wait(180)
+  expect(action?.innerText === 'Держите…', 'Не началось подтверждение починки')
+  app.machine = { ...oldReport, checks: oldReport.checks.map(c => c.id === 'gpu-idle' ? { ...c, warning: 'Профиль устройства сменился' } : c) }
+  await wait(200)
+  expect(el('li.open .warning')?.innerText.includes('сменился') && action?.innerText !== 'Держите…', 'Удержание продолжилось с новым предупреждением о починке')
+  action?.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }))
+  app.machine = oldReport
   host.failure = 'Драйвер не подтвердил новые параметры питания'
   host.measure = m => { m.checks.find(c => c.id === 'gpu-idle').canUndo = true }
   const before = sent('machine').length

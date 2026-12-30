@@ -37,7 +37,9 @@
   <div class="top">
     <h1>{app.quarantineIncomplete ? 'Опись неполна.' : list.length ? 'Ещё можно передумать.' : 'Карантин пуст.'}</h1>
     {#if app.quarantineIncomplete}
-      <p class="warning" role="alert">Часть описей недоступна или копии расходятся. Сохраните все копии журнала. Очистка приостановлена, доступные файлы можно вернуть.</p>
+      <p class="warning" role="alert">Часть описей недоступна или копии расходятся. Сохраните все копии журнала. {app.preview ? 'В режиме просмотра возврат и удаление недоступны.' : 'Очистка приостановлена, доступные файлы можно вернуть.'}</p>
+    {:else if list.length && app.preview}
+      <p>Режим просмотра. Нажмите на название, чтобы увидеть исходные пути. Возврат и удаление недоступны.</p>
     {:else if list.length && app.quasar.game}
       <p>Перед удалением закройте игру. Файлы можно вернуть и сейчас.</p>
     {:else if list.length}
@@ -70,7 +72,7 @@
       {/each}
     </ul>
   </div>
-  {#if list.length > 1 && !app.interrupted && !app.quarantineIncomplete}
+  {#if list.length > 1 && !app.preview && !app.interrupted && !app.quarantineIncomplete}
     <div class="foot"><HoldButton wide danger seconds={2} target={app.batches} text="Держите, чтобы удалить всё навсегда: {size(app.held)}" disabled={noPurge} done={everything} /></div>
   {/if}
 </section>
@@ -93,6 +95,7 @@
   .acts > :global(.danger) { margin-left: auto; min-height: 34px; font-size: 13px; }
   .act { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; }
   .act:hover:not(:disabled) { color: var(--accent); }
+  .act:disabled { opacity: .4; }
   .act :global(svg) { color: var(--accent); }
   .items { grid-column: 1 / -1; min-width: 0; }
   .foot { padding: 14px 0 26px; }

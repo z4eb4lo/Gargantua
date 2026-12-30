@@ -58,6 +58,17 @@ async function check() {
   await delay(80)
   expect(!/фон прижат|двум потокам|когда игра закроется/i.test(screen()), 'Ложное обещание игрового режима')
   app.quasar = { ...app.quasar, byHand: false, mood: 'off' }
+  const before = app.scan
+  app.scan = null
+  app.quasar = { ...app.quasar, game: { id: 'demo', name: 'Тестовая игра' } }
+  await delay(500)
+  expect(!/нажмите на дыру/i.test(screen()) && /игр/i.test(document.querySelector('main .word')?.innerText), 'Главная предлагает искать мусор во время игры')
+  app.quasar = { ...app.quasar, game: null }
+  app.job = 'bench'
+  await delay(100)
+  expect(!/нажмите на дыру/i.test(screen()) && /замер/i.test(document.querySelector('main .word')?.innerText), 'Главная во время замера предлагает поиск, который нельзя запустить')
+  app.job = null
+  app.scan = before
   const held = app.scan.findings.find(f => f.method === 'quarantine')
   app.toggle(held, true)
   app.go('accretion')

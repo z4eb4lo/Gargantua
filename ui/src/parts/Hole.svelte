@@ -3,7 +3,7 @@
   import { onMount } from 'svelte'
   import { fade } from 'svelte/transition'
   import { director } from '../lib/director'
-  import { num, span, split } from '../lib/format'
+  import { num, plural, span, split } from '../lib/format'
   import { eat, light } from '../lib/holds'
   import { sound } from '../lib/sound'
   import { app } from '../lib/state.svelte'
@@ -19,7 +19,10 @@
   }))
 
   const mode = $derived.by(() => {
-    if (app.section === 'horizon') return app.burning ? 'lit' : app.scan?.findings.length ? 'summary' : 'ask'
+    if (app.section === 'horizon') {
+      if (app.job === 'scan' || app.job === 'devour') return 'summary'
+      return app.burning ? 'lit' : app.meal || app.scan?.findings.length ? 'summary' : 'ask'
+    }
     if (app.section === 'accretion') return app.job === 'scan' ? 'scan' : app.job === 'devour' ? (app.flying ? 'none' : 'eating') : app.meal ? 'meal' : app.scan ? 'hold' : 'ask'
     if (app.section === 'hawking') return app.batches.length ? 'held' : 'none'
     return app.section === 'quasar' ? 'light' : 'none'
@@ -27,7 +30,9 @@
   const gain = $derived(split(app.gain)), eaten = $derived(split(app.eaten)), held = $derived(split(app.held))
   const heldOnly = $derived(!!app.meal?.held && app.meal.eaten === app.meal.held)
   const freed = $derived(split(app.meal?.eaten ? heldOnly ? app.meal.held : Math.max(0, app.meal.freed) : 0))
-  const share = $derived(mode === 'hold' ? eat.share : mode === 'light' ? light.share : mode === 'scan' ? app.scanStep?.fraction ?? 0 : 0)
+  const scanning = $derived(mode === 'scan' || (mode === 'summary' && app.job === 'scan'))
+  const share = $derived(mode === 'hold' ? eat.share : mode === 'light' ? light.share : scanning ? app.scanStep?.fraction ?? 0 : 0)
+  const percent = $derived(Math.round(share * 100))
 
   let now = $state(Date.now())
   $effect(() => { if (!app.quasar.since) return; const t = setInterval(() => { now = Date.now() }, 1000); return () => clearInterval(t) })
@@ -47,15 +52,18 @@
       {#if mode === 'ask'}
         <button disabled={!app.canScan} onclick={() => app.startScan()} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)}>
           <b class="call">Найти мусор</b>
-          <small class="mono">{app.quasar.game ? 'закройте игру' : 'три диска, полминуты'}</small>
+          <small class="mono">{app.quasar.game ? 'закройте игру' : app.job ? 'занят' : 'без удаления'}</small>
         </button>
       {:else if mode === 'summary'}
         <button onclick={() => app.go('accretion')} onpointerenter={() => hot(true)} onpointerleave={() => hot(false)}>
-          {#if app.gain}<b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit} выбрано</small>
+          {#if scanning}<b class="big thin"><Digits value={num(percent)} /></b><small class="mono">% · к поиску</small>
+          {:else if app.job === 'devour'}<b class="call">К очистке</b>
+          {:else if app.meal}<b class="call">К отчёту</b>
+          {:else if app.gain}<b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit} выбрано</small>
           {:else}<b class="call">К находкам</b>{/if}
         </button>
       {:else if mode === 'scan'}
-        <div role="status"><b class="big thin"><Digits value={num((app.scanStep?.fraction ?? 0) * 100)} /></b><small class="mono">процентов</small></div>
+        <div role="status"><b class="big thin"><Digits value={num(percent)} /></b><small class="mono">{plural(percent, 'процент', 'процента', 'процентов')}</small></div>
       {:else if mode === 'hold'}
         {#if app.quarantineIncomplete}<button onclick={() => app.go('hawking')}><b class="call">К карантину</b></button>
         {:else if app.preview}<div><b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit} выбрано</small></div>
