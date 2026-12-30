@@ -30,6 +30,8 @@ public sealed class Tally
 /// Удаляет насовсем. Живое не трогает: занятое, изменившееся после скана и всё, что лежит за ссылками.
 public sealed class Remover(DateTime scannedAt, Action<string, long>? onGone = null, CancellationToken stop = default)
 {
+    internal bool RemovedDirectory { get; private set; }
+
     public Tally Delete(Target target, Tally? tally = null)
     {
         tally ??= new();
@@ -75,7 +77,8 @@ public sealed class Remover(DateTime scannedAt, Action<string, long>? onGone = n
                     }
                     FileTree.Unlink(h);
                 }
-                if (!dir)
+                if (dir) RemovedDirectory = true;
+                else
                 {
                     tally.Gone(expected.Size);
                     onGone?.Invoke(path, expected.Size);

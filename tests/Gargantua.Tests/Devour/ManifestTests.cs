@@ -227,6 +227,58 @@ public class ManifestTests : OnDisk
         Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
     }
 
+    [Theory]
+    [InlineData("folders", false)]
+    [InlineData("folders", true)]
+    [InlineData("none", false)]
+    [InlineData("none", true)]
+    [InlineData("zero", false)]
+    [InlineData("zero", true)]
+    public void Purge_records_actual_losses_even_when_no_bytes_were_removed(string extra, bool restore)
+    {
+        if (!restore && extra != "none")
+            Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
+        Put(@"tree\held", "x");
+        if (extra == "folders") Directory.CreateDirectory(At(@"tree\empty\nested"));
+        if (extra == "zero") Put(@"tree\zero", "");
+        var b = Q.Swallow(Of(Method.Quarantine, Aim("tree")), out _, stop: Stop);
+        var root = Assert.Single(b.Items).At;
+        var held = Path.Combine(root, "held");
+        var callbacks = new List<(string, long)>();
+        using (File.Open(held, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var first = Q.Purge(b.Id, (path, bytes) => callbacks.Add((path, bytes)), Stop);
+            Assert.Equal((extra == "zero" ? 1 : 0, 0L, 1), (first.Files, first.Bytes, first.SkippedCount));
+            Assert.Equal(held, Assert.Single(first.Skipped).Path);
+            if (extra == "zero") Assert.Equal((Path.Combine(root, "zero"), 0L), Assert.Single(callbacks));
+            else Assert.Empty(callbacks);
+        }
+        Assert.Equal(held, Assert.Single(Directory.GetFileSystemEntries(root)));
+        Assert.Equal("x", File.ReadAllText(held));
+        Assert.Equal(File.ReadAllBytes(Record(b)), File.ReadAllBytes(Record(b) + ".bak"));
+        var saved = Assert.Single(Q.List());
+        Assert.Equal(root, Assert.Single(saved.Items).At);
+        var partial = extra != "none";
+        if (restore)
+        {
+            var back = Q.Restore(b.Id, saved.Revision);
+            Assert.Equal(1, back.Returned);
+            Assert.Equal("x", File.ReadAllText(At(@"tree\held")));
+            Assert.Equal((partial, partial ? 1 : 0), (saved.Partial, back.Failed.Count));
+            if (partial) Assert.Contains("прервано", Assert.Single(back.Failed).Reason);
+        }
+        else
+        {
+            callbacks.Clear();
+            var done = Q.Purge(b.Id, (path, bytes) => callbacks.Add((path, bytes)), Stop, saved.Revision);
+            Assert.Equal((partial, 1, 1L, 0), (saved.Partial, done.Files, done.Bytes, done.SkippedCount));
+            Assert.Equal((held, 1L), Assert.Single(callbacks));
+        }
+        Assert.False(Directory.Exists(root));
+        Assert.Empty(Q.List());
+        Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
+    }
+
     (Batch Batch, string Folder, string[] Left) InterruptTree()
     {
         Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");

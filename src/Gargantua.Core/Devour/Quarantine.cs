@@ -395,7 +395,8 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             finally
             {
                 var left = batch.Items.Where(i => !gone.Contains(i.At)).ToArray();
-                if (Finish(marked, Remaining(batch, left) with { Partial = batch.Partial || total.Files > 0 }) is null) total.Skip(id, Changed);
+                var partial = batch.Partial || total.Files > 0 || remover.RemovedDirectory;
+                if (Finish(marked, Remaining(batch, left) with { Partial = partial }) is null) total.Skip(id, Changed);
             }
             return total;
         }
@@ -408,6 +409,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         if (!partial && snapshot.Count != current.Count) throw FileTree.Changed();
         foreach (var (path, now) in current)
         {
+            stop.ThrowIfCancellationRequested();
             if (!snapshot.TryGetValue(path, out var was)) throw FileTree.Changed();
             // При частичном удалении метаданные каталогов меняются вместе с их содержимым.
             if (partial && now.Size < 0) was = was with { Changed = now.Changed };
