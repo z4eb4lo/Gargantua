@@ -19,6 +19,7 @@ function Refuses([scriptblock]$action) {
     throw 'Вместо отказа операция завершилась успешно'
 }
 function Setup { Install-GargantuaFiles $source $target $links }
+function Get-GargantuaVaults { "$base\`$Gargantua" }
 function Uninstall { Remove-GargantuaFiles $state $target $links $tasks }
 function Fingerprint {
     foreach ($path in @($exe, $loader) + $links) { (Get-FileHash -LiteralPath $path -ErrorAction Stop).Hash }
@@ -134,6 +135,41 @@ try {
         [IO.Directory]::Delete("$state\quarantine")
         Uninstall
         Assert (-not (Test-Path -LiteralPath $target)) 'Нельзя удалить без карантина'
+    }
+    Check 'Без папки состояния и с пустым хранилищем' {
+        [void][IO.Directory]::CreateDirectory((Get-GargantuaVaults))
+        [IO.Directory]::Move($state, "$base\saved")
+        try {
+            Uninstall
+            Assert (-not (Test-Path -LiteralPath $target)) 'Нельзя удалить без состояния'
+        } finally { [IO.Directory]::Move("$base\saved", $state) }
+    }
+    foreach ($missing in 'state', 'quarantine') {
+        Check "Скрытые остатки без $missing" {
+            $vault = Get-GargantuaVaults
+            [void][IO.Directory]::CreateDirectory("$vault\batch\000")
+            [IO.File]::SetAttributes("$vault\batch", 'Hidden')
+            [IO.File]::WriteAllText("$vault\batch\000\000", 'saved')
+            $tasks.Current = $ours
+            $folder = if ($missing -eq 'state') { $state } else { "$state\quarantine" }
+            [IO.Directory]::Move($folder, "$base\saved")
+            try {
+                Refuses { Uninstall }
+                Unchanged
+                Assert ($tasks.Current -eq $ours) 'Изменилась задача'
+                Assert ([IO.File]::ReadAllText("$vault\batch\000\000") -eq 'saved') 'Потеряны данные'
+            } finally { [IO.Directory]::Move("$base\saved", $folder) }
+        }
+    }
+    Check 'Переход вместо хранилища' {
+        $vault = Get-GargantuaVaults
+        [void][IO.Directory]::CreateDirectory("$base\empty")
+        [void](New-Item -ItemType Junction -Path $vault -Target "$base\empty")
+        try {
+            Refuses { Uninstall }
+            Unchanged
+            Assert ([IO.Directory]::Exists("$base\empty")) 'Потеряна цель перехода'
+        } finally { [IO.Directory]::Delete($vault) }
     }
     Check 'Планировщик не отвечает' {
         $tasks.ErrorOnRead = $true

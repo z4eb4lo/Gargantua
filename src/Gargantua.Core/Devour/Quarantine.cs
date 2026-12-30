@@ -114,7 +114,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             using var parents = FileTree.PinParents(Record("list"));
             names = Directory.GetFileSystemEntries(Records, "*", FileTree.Everything);
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return []; }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { names = []; }
         catch (Exception e) when (!strict && e is IOException or UnauthorizedAccessException) { Log.Write(e.Message); incomplete?.Invoke(); return []; }
         var result = new List<Batch>();
         var records = names.Select(p => (Path: p, Suffix: Suffixes.FirstOrDefault(s => p.EndsWith(s, StringComparison.OrdinalIgnoreCase))))
@@ -147,14 +147,47 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                     Log.Write($"Опись карантина {copy.Path} не читается: {e.Message}");
                 }
             }
-            if (!complete || batch is null || batch.Items[0].Snapshot is null)
-            {
-                if (strict) throw new InvalidOperationException("Описи карантина неполны или расходятся. Сохраните их и верните доступные файлы.");
-                incomplete?.Invoke();
-            }
+            if (!complete || batch is null || batch.Items[0].Snapshot is null) MarkIncomplete();
             if (batch is not null) result.Add(batch with { Revision = readable ? string.Join(':', hashes) : "" });
         }
+        if (!AllTargetsRecorded(result)) MarkIncomplete();
         return [.. result.OrderByDescending(b => b.At)];
+
+        void MarkIncomplete()
+        {
+            if (strict) throw new InvalidOperationException("Описи карантина неполны или расходятся. Сохраните их и верните доступные файлы.");
+            incomplete?.Invoke();
+            incomplete = null;
+        }
+    }
+
+    bool AllTargetsRecorded(List<Batch> batches)
+    {
+        var known = batches.SelectMany(b => b.Items).Select(i => i.At).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            IEnumerable<string> roots = vault is not null ? [vault.TrimEnd('\\')] :
+                DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true, DriveFormat: "NTFS" })
+                    .Select(d => Path.Combine(d.Name, VaultName));
+            foreach (var root in roots)
+            {
+                using var parents = FileTree.PinParents(root);
+                try { _ = File.GetAttributes(root); }
+                catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { continue; }
+                if (!Check(root, 2)) return false;
+            }
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+
+        // Закрепляем только служебные папки: корень, порцию и группу. У целей сверяем лишь адрес.
+        bool Check(string folder, int levels)
+        {
+            using var pin = FileTree.PinParents(Path.Combine(folder, "list"));
+            foreach (var entry in Directory.EnumerateFileSystemEntries(folder, "*", FileTree.Everything))
+                if (levels == 0 ? !known.Contains(entry) : !Check(entry, levels - 1)) return false;
+            return true;
+        }
     }
 
     static Batch? ForReturn(Batch a, Batch b)

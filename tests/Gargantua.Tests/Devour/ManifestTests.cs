@@ -18,6 +18,94 @@ public class ManifestTests : OnDisk
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void Losing_all_copies_blocks_cleanup_until_the_records_return(bool wholeFolder)
+    {
+        var lost = Store("lost");
+        var known = wholeFolder ? null : Store("known");
+        var records = At(@"state\quarantine");
+        if (wholeFolder) Directory.Move(records, At("copies"));
+        else
+        {
+            File.Move(Record(lost), At("copy"));
+            File.Move(Record(lost) + ".bak", At("backup"));
+        }
+
+        var incomplete = false;
+        var shown = Q.List(() => incomplete = true);
+        Assert.True(incomplete);
+        Assert.Throws<InvalidOperationException>(() => Q.Reserved());
+        Assert.Throws<InvalidOperationException>(() => Store("next"));
+        Assert.Equal("draft", File.ReadAllText(At("next")));
+        if (known is null)
+        {
+            Assert.Empty(shown);
+            Assert.False(Directory.Exists(records));
+            Directory.Move(At("copies"), records);
+        }
+        else
+        {
+            Assert.Equal(known.Id, Assert.Single(shown).Id);
+            Assert.NotEmpty(Q.Purge(known.Id, stop: Stop).Skipped);
+            Assert.Equal(1, Q.Restore(known.Id).Returned);
+            Assert.Equal("draft", File.ReadAllText(At("known")));
+            File.Move(At("copy"), Record(lost));
+            File.Move(At("backup"), Record(lost) + ".bak");
+        }
+        Assert.Equal("draft", File.ReadAllText(Assert.Single(lost.Items).At));
+        Assert.Equal(lost.Revision, Assert.Single(Q.List(() => Assert.Fail())).Revision);
+        Q.Reserved();
+        Assert.Equal(1, Q.Restore(lost.Id).Returned);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Matching_copies_do_not_cover_an_extra_hidden_target(bool folder)
+    {
+        var b = Store();
+        var extra = At($@"vault\{b.Id}\000\001");
+        if (folder) Directory.CreateDirectory(extra);
+        else File.WriteAllText(extra, "hidden");
+        File.SetAttributes(extra, File.GetAttributes(extra) | FileAttributes.Hidden);
+        var incomplete = false;
+        var q = new Quarantine(At("state"), Scanned, vault: At(@"vault\"));
+        Assert.Equal(b.Revision, Assert.Single(q.List(() => incomplete = true)).Revision);
+        Assert.True(incomplete);
+        Assert.NotEmpty(q.Purge(b.Id, stop: Stop).Skipped);
+        Assert.Equal("draft", File.ReadAllText(Assert.Single(b.Items).At));
+        if (folder) Assert.Empty(Directory.GetFileSystemEntries(extra));
+        else Assert.Equal("hidden", File.ReadAllText(extra));
+    }
+
+    [Fact]
+    public void Empty_service_folders_are_harmless_but_an_unrecorded_legacy_file_is_not()
+    {
+        Assert.Empty(Q.List(() => Assert.Fail()));
+        Assert.False(Directory.Exists(At("vault")));
+        const string group = @"vault\20251102-120000-abcdef-1234\000";
+        Directory.CreateDirectory(At(group));
+        Q.Reserved();
+        var saved = Put(group + @"\000-project.txt", "project");
+        Assert.Throws<InvalidOperationException>(() => Q.Reserved());
+        Assert.Equal("project", File.ReadAllText(saved));
+    }
+
+    [Fact]
+    public void A_junction_to_an_empty_group_cannot_prove_completeness()
+    {
+        var parent = Directory.CreateDirectory(At(@"vault\batch"));
+        var target = Directory.CreateDirectory(At("elsewhere"));
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
+            $"/d /c mklink /J \"{parent.FullName}\\000\" \"{target.FullName}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
+        p.WaitForExit();
+        Assert.Equal(0, p.ExitCode);
+        Assert.Throws<InvalidOperationException>(() => Q.Reserved());
+        Assert.Empty(target.GetFileSystemInfos());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void An_interrupted_purge_can_finish_after_the_first_item_is_already_gone(bool restore)
     {
         Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");

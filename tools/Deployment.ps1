@@ -126,6 +126,14 @@ function Remove-GargantuaTask($tasks, [string]$exe) {
     $tasks.DeleteTask('Gargantua', 0)
 }
 
+function Get-GargantuaVaults {
+    foreach ($drive in [IO.DriveInfo]::GetDrives()) {
+        if ($drive.DriveType -eq 'Fixed' -and $drive.IsReady -and $drive.DriveFormat -eq 'NTFS') {
+            [IO.Path]::Combine($drive.Name, '$Gargantua')
+        }
+    }
+}
+
 function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links, $tasks) {
     if (Test-InstallPath $state -Directory) {
         $records = Join-Path $state 'quarantine'
@@ -134,6 +142,11 @@ function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links
         }
         foreach ($journal in 'quasar.json', 'quasar.json.new', 'quasar.json.new.new') {
             if (Test-InstallPath (Join-Path $state $journal)) { throw 'Остался журнал квазара. Запустите программу и дождитесь возврата настроек.' }
+        }
+    }
+    foreach ($vault in Get-GargantuaVaults) {
+        if ((Test-InstallPath $vault -Directory) -and [IO.Directory]::GetFileSystemEntries($vault).Length) {
+            throw 'Хранилище карантина не пусто. Сохраните уцелевшие данные и копии описей перед удалением программы.'
         }
     }
     $exe = Join-Path $target 'Gargantua.exe'
