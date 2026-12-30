@@ -55,6 +55,23 @@ public sealed class Bridge : IDisposable
             }),
             ["reveal"] = x => { Reveal(Text(x, "path")); return null; },
             ["quarantine"] = _ => agent.Quarantine.List().Select(Show),
+            ["targets"] = x =>
+            {
+                var at = x.GetProperty("scanAt").GetDateTime();
+                var id = Text(x, "id");
+                if (agent.Scan is not { } scan || at.Kind != DateTimeKind.Utc || scan.At != at ||
+                    scan.Findings.SingleOrDefault(f => f.Id == id) is not { } finding)
+                    throw new InvalidOperationException("Список обновился. Откройте находку заново.");
+                return Targets(finding, Offset(x, finding.Targets.Count));
+            },
+            ["batchItems"] = x =>
+            {
+                var id = Text(x, "id");
+                var revision = Revision(x);
+                if (revision.Length == 0 || agent.Quarantine.List().SingleOrDefault(b => b.Id == id) is not { } batch || batch.Revision != revision)
+                    throw new InvalidOperationException("Опись изменилась или недоступна. Проверьте карантин заново.");
+                return Items(batch, Offset(x, batch.Items.Count));
+            },
             ["restore"] = x =>
             {
                 var r = agent.Alone("возврат из карантина", _ => agent.Quarantine.Restore(Text(x, "id"), Revision(x)));
@@ -119,7 +136,7 @@ public sealed class Bridge : IDisposable
         var args = doc.RootElement.TryGetProperty("args", out var a) ? a.Clone() : default;
         if (!_commands.TryGetValue(name, out var run)) { Reply(id, null, $"Неизвестная команда {name}"); return; }
         // Даже при прямом обращении из отладчика доступны только просмотр, поиск и замеры.
-        var changes = name is not ("hello" or "scan" or "stop" or "quarantine" or "machine" or "games" or "background"
+        var changes = name is not ("hello" or "scan" or "stop" or "quarantine" or "targets" or "batchItems" or "machine" or "games" or "background"
             or "sessions" or "session" or "bench" or "xray" or "window");
         Task.Factory.StartNew(() =>
         {
@@ -144,6 +161,8 @@ public sealed class Bridge : IDisposable
     static string Text(JsonElement x, string name) => x.GetProperty(name).GetString() ?? "";
     static string Revision(JsonElement x) => x.TryGetProperty("revision", out var value) && value.ValueKind == JsonValueKind.String
         ? value.GetString() ?? "" : "";
+    static int Offset(JsonElement x, int count) => x.TryGetProperty("offset", out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt32(out var n) && n >= 0 && n < count ? n : throw new InvalidOperationException("В списке нет такой страницы.");
 
     object Hello()
     {
@@ -219,10 +238,15 @@ public sealed class Bridge : IDisposable
         r.At, r.Seconds, r.Files, r.Folders, r.Selected, r.Everything, Drives = r.Drives.Select(d => new { Letter = d.Letter.ToString(), d.Total, d.Free, d.Files }), Findings = r.Findings.Select(Show),
     };
 
+    // У hello и продолжения списка одинаковая сортировка, в том числе при равных размерах.
+    static object Targets(Finding f, int offset) => f.Targets.OrderByDescending(t => t.Bytes).Skip(offset).Take(TargetsShown)
+        .Select(t => new { t.Path, t.IsDir, t.Bytes, t.Twin });
+    static object Items(Batch b, int offset) => b.Items.Skip(offset).Take(TargetsShown).Select(i => i.From);
+
     static object Show(Finding f) => new
     {
         f.Id, f.Kind, f.Family, f.Title, f.Why, f.After, f.Facts, f.Tier, f.Confidence, f.Bytes, Gain = ScanResult.Gain(f), f.Files, f.Touched, f.Method, f.Selected, f.BytesAfter, f.Anchor,
-        Recipe = f.Recipe?.Path, TargetCount = f.Targets.Count, Targets = f.Targets.OrderByDescending(t => t.Bytes).Take(TargetsShown).Select(t => new { t.Path, t.IsDir, t.Bytes, t.Twin }),
+        Recipe = f.Recipe?.Path, TargetCount = f.Targets.Count, Targets = Targets(f, 0),
     };
 
     static object Show(DevourReport r) => new
@@ -231,7 +255,7 @@ public sealed class Bridge : IDisposable
         Drives = r.Drives.Select(d => new { Letter = d.Key.ToString(), d.Value.Before, d.Value.After, d.Value.Total }),
     };
 
-    static object Show(Batch b) => new { b.Id, b.Revision, b.Kind, b.Title, b.At, b.Pending, b.Partial, b.Bytes, b.Files, Items = b.Items.Take(TargetsShown).Select(i => i.From), Count = b.Items.Count };
+    static object Show(Batch b) => new { b.Id, b.Revision, b.Kind, b.Title, b.At, b.Pending, b.Partial, b.Bytes, b.Files, Items = Items(b, 0), Count = b.Items.Count };
 
     static object Show(LatencyReport r) => new { r.Seconds, r.Calls, r.Worst, Drivers = r.Drivers.Take(14) };
 

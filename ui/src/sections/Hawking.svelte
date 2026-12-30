@@ -3,7 +3,8 @@
   import { flip } from 'svelte/animate'
   import HoldButton from '../parts/HoldButton.svelte'
   import Icon from '../parts/Icon.svelte'
-  import { count, day, files, num, size, trail } from '../lib/format'
+  import Paths from '../parts/Paths.svelte'
+  import { count, day, files, size } from '../lib/format'
   import { app } from '../lib/state.svelte'
   import { sound } from '../lib/sound'
 
@@ -61,10 +62,9 @@
             {#if !b.pending}<HoldButton text="Удалить навсегда" label="Удалить навсегда: {b.title}" target={app.batches} danger disabled={noPurge || !b.revision} done={() => act(b.id, () => app.purge(b))} />{/if}
           </div>
           {#if open === b.id}
-            <ul class="items mono" transition:slide={{ duration: app.calm ? 0 : 260 }}>
-              {#each b.items as p (p)}<li title={p}>{trail(p, 64)}</li>{/each}
-              {#if b.items.length < b.count}<li>и ещё {num(b.count - b.items.length)}</li>{/if}
-            </ul>
+            <div class="items" transition:slide={{ duration: app.calm ? 0 : 260 }}>
+              {#key b.revision}<Paths source={b} />{/key}
+            </div>
           {/if}
         </li>
       {/each}
@@ -94,7 +94,6 @@
   .act { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; }
   .act:hover:not(:disabled) { color: var(--accent); }
   .act :global(svg) { color: var(--accent); }
-  .items { grid-column: 1 / -1; color: var(--soft); font-size: 11.5px; padding-top: 8px; user-select: text; }
-  .items li { padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .items { grid-column: 1 / -1; min-width: 0; }
   .foot { padding: 14px 0 26px; }
 </style>

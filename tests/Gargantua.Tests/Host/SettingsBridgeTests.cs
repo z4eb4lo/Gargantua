@@ -40,6 +40,68 @@ public class SettingsBridgeTests : OnDisk
         return await reply.Task.WaitAsync(TimeSpan.FromSeconds(10), Stop);
     }
 
+    [Fact]
+    public async Task Every_quarantined_root_can_be_read_in_preview_only_for_the_version_on_screen()
+    {
+        var names = Enumerable.Range(1, 123).Select(i => $"Копия {i}.bin").ToArray();
+        foreach (var name in names) Put(name);
+        var q = new Quarantine(At("state"), Scanned, At("vault"));
+        var batch = q.Swallow(Of(Method.Quarantine, [.. names.Select(n => Aim(n))]), out var tally, stop: Stop);
+        Assert.Empty(tally.Skipped);
+        Assert.Equal(123, batch.Items.Count);
+        await Isolated(async agent =>
+        {
+            var shown = (await Ask(agent, "quarantine", true)).GetProperty("data")[0];
+            var first = shown.GetProperty("items").EnumerateArray().Select(p => p.GetString()).ToArray();
+            Assert.Equal(120, first.Length);
+            Assert.Equal(123, shown.GetProperty("count").GetInt32());
+            var id = batch.Id;
+            var revision = shown.GetProperty("revision").GetString();
+            var more = await Ask(agent, "batchItems", true, new { id, revision, offset = 120 });
+            Assert.Null(more.GetProperty("error").GetString());
+            Assert.Equal(batch.Items.Select(i => i.From), first.Concat(more.GetProperty("data").EnumerateArray().Select(p => p.GetString())));
+            foreach (var invalid in new object[] { new { id, offset = 120 }, new { id, revision = "old", offset = 120 },
+                         new { id, revision, offset = -1 }, new { id, revision, offset = 123 } })
+                Assert.NotNull((await Ask(agent, "batchItems", true, invalid)).GetProperty("error").GetString());
+            Assert.Equal(revision, Assert.Single(agent.Quarantine.List()).Revision);
+            Assert.All(batch.Items, i => Assert.True(File.Exists(i.At)));
+        });
+    }
+
+    [Fact]
+    public async Task Finding_pages_preserve_the_size_order_ties_and_twin_of_the_exact_scan()
+    {
+        await Isolated(async agent =>
+        {
+            var targets = Enumerable.Range(0, 242).Select(i =>
+                new Target(At($"файл-{i}"), false, i / 2, 1, i / 2, 0) { Twin = At($"оригинал-{i}") }).ToArray();
+            var f = Of(Method.Quarantine, targets);
+            var scan = new ScanResult(Scanned, 1, 242, 0, [], [f]);
+            // Снимок выдачи без индексации дисков пользователя.
+            typeof(Agent).GetProperty(nameof(Agent.Scan))!.SetValue(agent, scan);
+            var hello = (await Ask(agent, "hello", true)).GetProperty("data").GetProperty("scan");
+            var first = hello.GetProperty("findings")[0].GetProperty("targets");
+            Assert.Equal(120, first.GetArrayLength());
+            Assert.Equal(At("файл-123"), first[119].GetProperty("path").GetString());
+            var scanAt = hello.GetProperty("at").GetString();
+            var id = f.Id;
+            var second = await Ask(agent, "targets", true, new { id, scanAt, offset = 120 });
+            Assert.Null(second.GetProperty("error").GetString());
+            var page = second.GetProperty("data");
+            Assert.Equal(120, page.GetArrayLength());
+            Assert.Equal(At("файл-120"), page[0].GetProperty("path").GetString());
+            Assert.Equal(At("файл-121"), page[1].GetProperty("path").GetString());
+            var last = (await Ask(agent, "targets", false, new { id, scanAt, offset = 240 })).GetProperty("data");
+            Assert.Equal(2, last.GetArrayLength());
+            Assert.Equal(At("оригинал-1"), last[1].GetProperty("twin").GetString());
+            foreach (var invalid in new object[] { new { id, scanAt = Scanned.AddTicks(1), offset = 120 },
+                         new { id = "other", scanAt, offset = 120 }, new { id, scanAt, offset = -1 },
+                         new { id, scanAt = DateTime.SpecifyKind(Scanned, DateTimeKind.Unspecified), offset = 120 } })
+                Assert.NotNull((await Ask(agent, "targets", true, invalid)).GetProperty("error").GetString());
+            Assert.Same(scan, agent.Scan);
+        });
+    }
+
     [Theory]
     [InlineData("purge", false)]
     [InlineData("purge", true)]

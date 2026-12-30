@@ -1,22 +1,20 @@
 <script lang="ts">
   // Одна находка: строка списка, которая разворачивается в доказательства.
   import { slide } from 'svelte/transition'
-  import { ago, count, num, size, split, trail } from '../lib/format'
+  import { ago, count, num, split, trail } from '../lib/format'
   import { sound } from '../lib/sound'
   import { app } from '../lib/state.svelte'
   import type { Finding } from '../lib/types'
   import Icon from './Icon.svelte'
+  import Paths from './Paths.svelte'
 
   let { f }: { f: Finding } = $props()
   let li: HTMLElement
-  let all = $state(false)
   const isPath = (s: string) => /^[A-Z]:\\/.test(s)
   const picked = $derived(app.picked.has(f.id)), open = $derived(app.opened === f.id), course = $derived(app.courses.get(f.id))
   const gain = $derived(split(f.gain))
   const place = $derived(isPath(f.anchor) ? trail(f.anchor, 58) : f.targetCount > 1 ? count(f.targetCount, 'место', 'места', 'мест') : f.targets[0] ? trail(f.targets[0].path, 58) : '')
   const facts = $derived(f.facts.filter(x => x !== f.anchor))
-  const FEW = 5
-  const shown = $derived(all ? f.targets : f.targets.slice(0, f.targets.length === FEW + 1 ? FEW + 1 : FEW))
 
   $effect(() => {
     if (!open) return
@@ -51,13 +49,8 @@
       <p>{f.why}</p>
       {#if facts.length}<ul class="facts">{#each facts as x}<li>{x}</li>{/each}</ul>{/if}
       <p class="after"><b>{f.method === 'delete' ? 'Удалю безвозвратно.' : f.method === 'quarantine' ? 'В карантин до вашего решения.' : f.method === 'squeeze' ? 'Сожму на месте.' : 'Только совет.'}</b> {f.after}</p>
-      {#if f.targets.length > 1 || f.targets[0]?.twin}
-        <ul class="paths mono">
-          {#each shown as t (t.path)}
-            <li><button disabled={app.preview} onclick={() => app.reveal(t.path)} title={t.path}>{trail(t.path, 62)}</button><span>{size(t.bytes)}</span>{#if t.twin}<small>живая копия: {trail(t.twin, 52)}</small>{/if}</li>
-          {/each}
-        </ul>
-        {#if shown.length < f.targetCount}<button class="link small" onclick={() => { all = true }} disabled={all}>{all ? `и ещё ${num(f.targetCount - shown.length)}` : `Показать ещё ${num(f.targetCount - shown.length)}`}</button>{/if}
+      {#if f.targets.length}
+        {#key app.scan?.at}<Paths source={f} />{/key}
       {/if}
       <div class="acts">
         <button class="act" disabled={app.preview} onclick={() => app.reveal(f.targets[0]?.path ?? f.anchor)}><Icon name="folder" size={17} />Показать в папке</button>
@@ -93,17 +86,9 @@
   .more { padding: 2px 4px 18px 32px; font-size: 14px; color: var(--soft); user-select: text; }
   .more p { max-width: 62ch; }
   .facts { margin: 10px 0; }
-  .facts li, .paths li { position: relative; }
-  .facts li { padding-left: 16px; }
+  .facts li { position: relative; padding-left: 16px; }
   .facts li::before { content: ''; position: absolute; left: 2px; top: .68em; width: 4px; height: 4px; border-radius: 50%; background: var(--faint); inset-inline-end: auto; bottom: auto; opacity: 1; z-index: 0; }
-  .paths li::before { display: none; }
   .after b { font-weight: 500; color: var(--paper); }
-  .paths { margin-top: 12px; font-size: 11.5px; }
-  .paths li { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; padding: 3px 0; }
-  .paths button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .paths button:hover:not(:disabled) { color: var(--paper); text-decoration: underline; text-underline-offset: 3px; }
-  .paths small { grid-column: 1 / -1; color: var(--faint); font-size: 11px; padding-left: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .small { font-size: 13px; margin-top: 6px; display: inline-block; }
   .acts { display: flex; align-items: center; gap: 22px; margin-top: 14px; }
   .act { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13.5px; color: var(--soft); }
   .act:hover:not(:disabled) { color: var(--paper); }

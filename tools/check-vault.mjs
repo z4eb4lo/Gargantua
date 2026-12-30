@@ -14,9 +14,17 @@ function install(flat) {
   }
   let reply
   const host = {
-    sent: [], rows: [], after: null,
+    sent: [], rows: [], after: null, reads: [],
     addEventListener(name, callback) { if (name === 'message') reply = callback },
     async postMessage({ id, cmd, args }) {
+      if (cmd === 'batchItems' || cmd === 'targets') {
+        host.reads.push({ cmd, ...args })
+        const page = host.paths.slice(args.offset, args.offset + 120)
+        const data = cmd === 'targets' ? page : page.map(t => t.path)
+        if (host.slow) await new Promise(resolve => { host.release = resolve })
+        reply({ data: { reply: id, data, error: host.failure } })
+        return
+      }
       if (cmd === 'purge' || cmd === 'restore') {
         host.sent.push({ cmd, ...args })
         host.rows = host.rows.filter(row => row.id !== args.id)
@@ -141,13 +149,90 @@ async function check() {
   show(row(1))
   await wait(250)
   expect(undo() && !one() && !all(), 'Возврат по читаемой описи заблокирован')
+
+  // В одной реальной порции оказалось 538 корней, в первом ответе только 120.
+  app.quarantineIncomplete = false
+  app.preview = true
+  const paths = host.paths = Array.from({ length: 242 }, (_, i) => ({
+    path: `D:\\Копия\\${'Папка'.repeat(21)}\\файл-${i}.dat`, bytes: 42, isDir: false, twin: `E:\\Игра\\файл-${i}.dat`,
+  }))
+  const many = { ...row(1), files: paths.length, count: paths.length, items: paths.slice(0, 120).map(t => t.path) }
+  const button = pattern => [...document.querySelectorAll('main button:enabled')].find(b => pattern.test(b.innerText))
+  const text = () => document.querySelector('main').textContent
+  const next = () => button(/^Далее$/)
+  const back = () => button(/^Назад$/)
+  const expand = async () => { button(/все пути|показать ещё/i)?.click(); await wait(100) }
+  const wide = () => [...document.querySelectorAll('main .scroll')].some(s => s.scrollWidth > s.clientWidth + 1)
+  show(many)
+  await wait(450)
+  document.querySelector('main button.title').click()
+  await wait(360)
+  await expand()
+  expect(next() && text().includes(paths[119].path), 'Нельзя прочитать первую страницу описи целиком')
+  host.failure = 'Опись изменилась'
+  next()?.click()
+  await wait(100)
+  expect(text().includes(host.failure) && text().includes('файл-119.dat'), 'Ошибка чтения скрыла причины или прежние пути')
+  host.failure = null
+  const area = () => document.querySelector('main [role=region][aria-label^="Пути:"]')
+  expect(area()?.tabIndex === 0 && area()?.scrollHeight > area()?.clientHeight, 'Длинную опись нельзя прокрутить с клавиатуры')
+  if (area()) area().scrollTop = 320
+  next()?.focus()
+  next()?.click()
+  await wait(100)
+  const read = host.reads.at(-1)
+  expect(read?.cmd === 'batchItems' && read.id === many.id && read.revision === many.revision && read.offset === 120, 'Дочитывание описи не привязано к её версии')
+  expect(text().includes(paths[120].path) && !text().includes(paths[119].path) && !wide(), 'Не видны полные пути со второй страницы описи')
+  expect(document.activeElement === area() && area()?.scrollTop === 0, 'Чтение новой страницы не начинается сверху или потерян фокус')
+  next()?.click()
+  await wait(100)
+  expect(text().includes(paths[241].path) && !next() && back(), 'Не видно конца описи или нельзя вернуться')
+  back()?.click()
+  await wait(100)
+  expect(text().includes(paths[120].path) && !text().includes(paths[241].path), 'Возврат пропустил вторую страницу')
+  host.slow = true
+  next()?.click()
+  next()?.click()
+  await wait(80)
+  expect(host.reads.filter(r => r.offset === 240).length === 2, 'Повторный ввод отправил лишний запрос')
+  show(row(1, 'v2'))
+  await wait(150)
+  host.release?.()
+  host.slow = false
+  await wait(350)
+  expect(text().includes('1-v2.tmp') && !text().includes('файл-241.dat'), 'К новой описи подмешан ответ для старой')
+  const source = app.scan
+  const f = { ...source.findings[0], targets: paths.slice(0, 120), targetCount: paths.length, method: 'quarantine' }
+  app.scan = { ...source, findings: [f] }
+  app.go('accretion')
+  app.opened = f.id
+  await wait(900)
+  await expand()
+  next()?.click()
+  await wait(140)
+  const targets = host.reads.at(-1)
+  expect(targets?.cmd === 'targets' && targets.id === f.id && targets.scanAt === source.at && targets.offset === 120, 'Продолжение списка не связано с открытым сканом')
+  expect(text().includes(paths[120].path) && text().includes(paths[120].twin) && !wide(), 'Не видны оба пути двойников после первых 120 мест')
+  next()?.click()
+  await wait(140)
+  expect(text().includes(paths[241].path) && !next() && back(), 'Нельзя проверить последнюю цель очистки')
+  expect(!app.picked.size && !one() && !all(), 'Просмотр списка изменил выбор или разрешил удаление')
+  host.slow = true
+  back()?.click()
+  await wait(100)
+  const only = { ...paths[0], path: 'D:\\Пример\\' + 'Место'.repeat(35) + '\\новый.txt', twin: null }
+  app.scan = { ...source, at: '2026-01-02T10:00:00.0000001Z', findings: [{ ...f, targets: [only], targetCount: 1 }] }
+  await wait(150)
+  host.release?.()
+  await wait(150)
+  expect(text().includes(only.path) && !text().includes('файл-120.dat') && !wide(), 'При смене скана подмешался прежний ответ или одиночный путь обрезан')
   return { width: innerWidth, height: innerHeight, total, problems }
 }
 
 const port = process.argv[2] ?? '9333'
 const flat = process.argv.includes('--flat')
 for (const size of flat ? [[1100, 700]] : [[1100, 700], [1704, 1032], [2560, 1440]]) {
-  const go = `http://localhost:5199/?k=${Date.now()}#hawking`
+  const go = `http://localhost:5199/?with=scan&k=${Date.now()}#hawking`
   const input = JSON.stringify([{ size, go, before: `(${install})(${flat})`, wait: 1400 }, { eval: `(${check})()` }, { go: 'about:blank' }])
   const log = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 42000 }).trim()
   console.log(log)
