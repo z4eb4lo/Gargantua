@@ -66,6 +66,21 @@ public class FrameStatsTests
     public void Nothing_recorded_gives_zeros() => Assert.Equal(new FrameSummary(0, 0, 0, 0, 0, 0), FrameStats.Of([]));
 }
 
+public class MemoryStateTests
+{
+    [Theory]
+    [InlineData(0, 0, null)]
+    [InlineData(-1, 0, null)]
+    [InlineData(1, -1, null)]
+    [InlineData(1, 2, null)]
+    [InlineData(1, 0, 0)]
+    [InlineData(2097152, 2097151, 1)]
+    [InlineData(2097152, 2097152, 2)]
+    [InlineData(long.MaxValue, long.MaxValue, null)]
+    public void Only_valid_memory_readings_yield_available_megabytes(long total, long available, int? expected) =>
+        Assert.Equal(expected, new MemoryState(total, available, null).AvailableMb);
+}
+
 public class VerdictTests
 {
     /// Ровная сессия, в которой меняем только то, что важно тесту.
@@ -250,6 +265,19 @@ public class VerdictTests
 
     [Fact] public void Low_ram_is_reported() => Assert.Contains(Verdict.Of(Play(freeGb: 1)).Notes, n => n.Kind == "ram");
 
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(5, 0, false)]
+    [InlineData(6, 0, true)]
+    [InlineData(6, 2047, true)]
+    [InlineData(6, 2048, false)]
+    public void Low_ram_requires_more_than_five_percent_of_all_active_seconds(int measured, int mb, bool expected)
+    {
+        var s = Play(seconds: 100);
+        var samples = s.Samples.Select(x => x with { FreeRam = x.T < measured ? mb : null });
+        Assert.Equal(expected, Verdict.Of(s with { Samples = [.. samples] }).Notes.Any(n => n.Kind == "ram"));
+    }
+
     [Fact]
     public void Healthy_session_has_only_good_news() => Assert.Equal(["calm"], Verdict.Of(Play()).Notes.Select(n => n.Kind));
 
@@ -276,6 +304,36 @@ public class VerdictTests
     [Fact]
     public void Hitches_with_nothing_busy_point_at_loading() =>
         Assert.Contains("подгрузк", Assert.Single(Verdict.Of(Hitchy(60)).Notes, n => n.Kind == "hitch").Text);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Missing_or_low_ram_during_hitches_cannot_rule_out_memory_pressure(bool missing)
+    {
+        var s = Hitchy(60);
+        var samples = s.Samples.Select(x => x.Worst <= 40 ? x : x with { FreeRam = missing ? null : 1024 });
+        var note = Assert.Single(Verdict.Of(s with { Samples = [.. samples] }).Notes, n => n.Kind == "hitch");
+        Assert.DoesNotContain("подгрузк", note.Text);
+        Assert.DoesNotContain("не упирались", note.Text);
+    }
+
+    [Theory]
+    [InlineData(7, false)]
+    [InlineData(8, true)]
+    public void Loading_requires_simultaneous_headroom_at_most_hitches(int clear, bool loading)
+    {
+        var s = Hitchy(60);
+        var samples = s.Samples.Select(x => x.Worst <= 40 || x.T / 50 < clear ? x with { FreeRam = 2048 }
+            : (x.T / 50 % 3) switch
+            {
+                0 => x with { CpuPeak = 95 },
+                1 => x with { Vram = 8000 },
+                _ => x with { FreeRam = 2047 },
+            });
+        var note = Assert.Single(Verdict.Of(s with { Samples = [.. samples] }).Notes, n => n.Kind == "hitch");
+        Assert.Equal(loading, note.Text.Contains("подгрузк"));
+        Assert.DoesNotContain("Мало данных", note.Text);
+    }
 
     [Theory]
     [InlineData(true)]
@@ -347,6 +405,25 @@ public class SessionStoreTests : IDisposable
         Assert.NotEqual(points[0].CpuPeak, points[1].CpuPeak);
         Assert.Equal(0, points[1].CpuLoad);
         Assert.Equal(0, points[1].CpuPeak);
+    }
+
+    [Fact]
+    public void Archive_distinguishes_missing_ram_from_measured_zero()
+    {
+        var store = new SessionStore(_folder);
+        var s = Recording("ram");
+        store.Save(s with { Samples = [s.Samples[0], s.Samples[1] with { FreeRam = 0 }] });
+        var samples = store.Load(s.Id)!.Samples;
+        Assert.Equal(new int?[] { null, 0 }, samples.Select(x => x.FreeRam));
+    }
+
+    [Fact]
+    public void Legacy_ram_readings_keep_gaps_and_known_values()
+    {
+        Archive("ram", """{"Id":"ram","GameId":"test","GameName":"Проба","Seconds":2,"Summary":{"Frames":200,"Fps":200}}""",
+            """[{"T":1,"Front":true,"Fps":200},{"T":2,"Fps":20,"FreeRam":4096}]""");
+        var samples = new SessionStore(_folder).Load("ram")!.Samples;
+        Assert.Equal(new int?[] { null, 4096 }, samples.Select(x => x.FreeRam));
     }
 
     static Session Recording(string id) => new()

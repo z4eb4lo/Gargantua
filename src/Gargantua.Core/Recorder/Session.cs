@@ -79,7 +79,7 @@ public sealed record Sample
     public int? CpuLoad { get; init; }
     public int? CpuPeak { get; init; }
     public int CpuMhz { get; init; }
-    public int FreeRam { get; init; }
+    public int? FreeRam { get; init; }
     public bool Front { get; init; }
     /// В старых записях известен только режим всей сессии.
     public bool? Quasar { get; init; }
@@ -147,7 +147,7 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
             notes.Add(new("power", $"Видеокарта упиралась в лимит мощности{(!s.Mixed && s.GpuLimit > 0 ? $" {s.GpuLimit} Вт" : "")} в течение {Percent(power)} времени."));
         if (s.VramTotal > 0 && Share(x => x.Vram > s.VramTotal * 0.94) is > 0.05 and var full)
             notes.Add(new("vram", $"Видеопамять была заполнена почти целиком {Percent(full)} времени. Помогут текстуры на ступень ниже."));
-        if (Share(x => x.FreeRam < 2048) is > 0.05 and var tight)
+        if (Share(x => x.FreeRam is >= 0 and < 2048) is > 0.05 and var tight)
             notes.Add(new("ram", $"Свободной ОЗУ оставалось меньше 2 ГБ {Percent(tight)} времени."));
 
         if (Hitches(s, play) is { } hitches) notes.Add(hitches);
@@ -178,7 +178,10 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
             : s.VramTotal > 0 && Mostly(x => x.Vram > s.VramTotal * 0.94) ? "Почти всегда в этот миг была заполнена видеопамять."
             : s.VramTotal <= 0 || !Mostly(x => x.Vram.HasValue) ? "Мало данных о видеопамяти, чтобы судить о причине."
             : !Mostly(x => x.CpuPeak is >= 0 and <= 100) ? "Мало данных о процессоре, чтобы судить о причине."
-            : "Ни процессор, ни память в этот миг не упирались: похоже на подгрузку мира или сборку шейдеров.";
+            : !Mostly(x => x.FreeRam.HasValue) ? "Мало данных о свободной ОЗУ, чтобы судить о причине."
+            : Mostly(x => x.FreeRam >= 2048 && x.CpuPeak is >= 0 and < 95 && x.Vram >= 0 && x.Vram <= s.VramTotal * 0.94)
+                ? "Возможна подгрузка мира или сборка шейдеров."
+            : "По одномоментным показаниям причину рывков однозначно определить нельзя.";
         return new("hitch", $"Секунд с рывком дольше {visible} мс: {bad.Length} из {play.Length}. {cause}");
     }
 }

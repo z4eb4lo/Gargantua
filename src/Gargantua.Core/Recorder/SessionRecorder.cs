@@ -105,7 +105,7 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
                 T = (int)(p.At - tape.Started).TotalSeconds, Fps = Math.Round(fps, 1), Worst = Math.Round(worst, 2), Front = front, Quasar = tape.Quasar,
                 GpuLoad = g?.Load, GpuWatts = Math.Round(g?.Watts ?? 0, 1), GpuTemp = g?.Temperature ?? 0, GpuMhz = g?.CoreMhz ?? 0,
                 Vram = g is { VramTotal: > 0 } ? (int)(g.VramUsed >> 20) : null, Brakes = g?.Brakes ?? 0,
-                CpuLoad = p.Cpu.Load, CpuPeak = p.Cpu.Peak, CpuMhz = p.Cpu.Mhz, FreeRam = (int)(p.Memory.Available >> 20),
+                CpuLoad = p.Cpu.Load, CpuPeak = p.Cpu.Peak, CpuMhz = p.Cpu.Mhz, FreeRam = p.Memory.AvailableMb,
             });
             Live = new(front ? fps : 0, front ? worst : 0, tape.Samples.Count);
         }
