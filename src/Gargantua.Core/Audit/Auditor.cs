@@ -55,7 +55,7 @@ public static class Auditor
         var pinned = m.GlobalPowerMode is { Value: NvProfiles.PowerMax };
         const int restWatts = 30;
         if (pinned)
-            return new("gpu-idle", "gpu", "Видеокарта не отдыхает", Grade.Bad, resting ? $"{m.GpuWatts:0} Вт в простое" : "включён максимум для всех программ",
+            return new("gpu-idle", "gpu", "Видеокарта не отдыхает", Grade.Bad, resting ? $"{m.GpuWatts:0} Вт в простое" : "максимум для всех программ",
                 "В общем профиле драйвера стоит «Максимальная производительность» для всех программ сразу. Поэтому карта держит полную частоту даже на пустом рабочем столе: греется, шумит и тратит электричество впустую. Режим переедет в профиль Genshin: в игре останется максимум, вне её карта будет спать.")
             { Fix = "Дать карте отдыхать", Restart = true };
         return resting && m.GpuWatts > restWatts

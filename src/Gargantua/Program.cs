@@ -25,9 +25,6 @@ static partial class Program
     [LibraryImport("kernel32", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int RegisterApplicationRestart(string arguments, uint flags);
 
-    [LibraryImport("shell32", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int SetCurrentProcessExplicitAppUserModelID(string id);
-
     [LibraryImport("user32")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool AllowSetForegroundWindow(int process);
@@ -48,7 +45,6 @@ static partial class Program
         Application.ThreadException += (_, e) => Log.Write($"Ошибка окна: {e.Exception}");
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         ApplicationConfiguration.Initialize();
-        SetCurrentProcessExplicitAppUserModelID("Gargantua");
         // Если упадём с зажжённым квазаром, Windows поднимет нас заново, и журнал вернёт всё на место.
         RegisterApplicationRestart("--tray", 0);
         Seal(Home.Folder);
