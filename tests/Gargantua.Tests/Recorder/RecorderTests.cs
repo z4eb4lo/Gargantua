@@ -21,6 +21,16 @@ public class FrameStatsTests
     }
 
     [Fact]
+    public void Long_stream_keeps_correct_stats_when_frame_count_times_1000_exceeds_int_range()
+    {
+        const int count = 2_147_484;
+        // При 4 мс на кадр за секунду проходит ровно 250 кадров.
+        var s = FrameStats.Of(Frames(count, 4f));
+
+        Assert.Equal(new FrameSummary(count, 250, 250, 250, 4, 0), s);
+    }
+
+    [Fact]
     public void Average_is_frames_over_time_and_not_an_average_of_fps()
     {
         // Половина кадров по 5 мс, половина по 15 мс: 2000 кадров за 20 секунд = 100 к/с, а не 133.

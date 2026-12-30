@@ -26,7 +26,7 @@ public static class FrameStats
         }
         var sorted = ms.ToArray();
         Array.Sort(sorted);
-        return new(ms.Length, ms.Length * 1000 / total, Slowest(sorted, 0.01), Slowest(sorted, 0.001), sorted[^1], Stutters(ms));
+        return new(ms.Length, ms.Length * 1000.0 / total, Slowest(sorted, 0.01), Slowest(sorted, 0.001), sorted[^1], Stutters(ms));
     }
 
     static double Slowest(float[] sorted, double share)
@@ -34,7 +34,7 @@ public static class FrameStats
         var count = Math.Max(1, (int)(sorted.Length * share));
         double sum = 0;
         for (var i = sorted.Length - count; i < sorted.Length; i++) sum += sorted[i];
-        return count * 1000 / sum;
+        return count * 1000.0 / sum;
     }
 
     /// Рывок: кадр в 2,5 раза дольше соседей и заметный глазу. Просто тяжёлая сцена рывком не считается.
