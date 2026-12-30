@@ -222,6 +222,8 @@ public class RemoverTests : OnDisk
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
         using var reader = Process.Start(start)!;
+        bool exitedNormally;
+        bool exited;
         try
         {
             Assert.Equal("ready", await reader.StandardOutput.ReadLineAsync(Stop).AsTask().WaitAsync(TimeSpan.FromSeconds(15), Stop));
@@ -237,14 +239,18 @@ public class RemoverTests : OnDisk
         }
         finally
         {
-            reader.StandardInput.Close();
-            if (!reader.WaitForExit(5000))
+            try { reader.StandardInput.Close(); }
+            finally
             {
-                reader.Kill();
-                Assert.True(reader.WaitForExit(5000));
+                exitedNormally = reader.WaitForExit(5000);
+                if (!exitedNormally)
+                    reader.Kill();
+                exited = exitedNormally || reader.WaitForExit(5000);
             }
-            Assert.Equal(0, reader.ExitCode);
         }
+        Assert.True(exited, "Reader did not exit after Kill.");
+        Assert.True(exitedNormally, "Reader required forced termination.");
+        Assert.Equal(0, reader.ExitCode);
     }
 
     [Fact]
