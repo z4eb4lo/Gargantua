@@ -134,20 +134,80 @@ function Get-GargantuaVaults {
     }
 }
 
-function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links, $tasks) {
-    if (Test-InstallPath $state -Directory) {
-        $records = Join-Path $state 'quarantine'
-        if ((Test-InstallPath $records -Directory) -and [IO.Directory]::GetFileSystemEntries($records).Length) {
-            throw 'В карантине остались описи. Проверьте раздел «Излучение» и верните нужные файлы перед удалением программы.'
+# Проверяем тип по тому же дескриптору, который запрещает переименование до конца чтения.
+function Open-GargantuaDirectory([string]$path) {
+    if (-not ('Gargantua.DeploymentDirectory' -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace Gargantua {
+    public static class DeploymentDirectory {
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        struct Info {
+            public FileAttributes Attributes;
+            public long Created, Accessed, Written;
+            public uint Volume, High, Low, Links, IdHigh, IdLow;
         }
-        foreach ($journal in 'quasar.json', 'quasar.json.new', 'quasar.json.new.new') {
-            if (Test-InstallPath (Join-Path $state $journal)) { throw 'Остался журнал квазара. Запустите программу и дождитесь возврата настроек.' }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern SafeFileHandle CreateFile(string path, uint access, FileShare share,
+            IntPtr security, FileMode mode, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetFileInformationByHandle(SafeFileHandle handle, out Info info);
+
+        public static SafeFileHandle Open(string path) {
+            const uint listAndReadAttributes = 0x81, backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
+            var h = CreateFile(path, listAndReadAttributes, FileShare.Read, IntPtr.Zero,
+                FileMode.Open, backupSemantics | openReparsePoint, IntPtr.Zero);
+            if (h.IsInvalid) {
+                int error = Marshal.GetLastWin32Error();
+                h.Dispose();
+                if (error == 2 || error == 3) return null;
+                throw new Win32Exception(error);
+            }
+            try {
+                Info info;
+                if (!GetFileInformationByHandle(h, out info)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                if ((info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                    throw new IOException("Ожидалась обычная папка без перехода.");
+                return h;
+            } catch { h.Dispose(); throw; }
         }
     }
+}
+'@
+    }
+    return [Gargantua.DeploymentDirectory]::Open($path)
+}
+
+function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links, $tasks) {
+    $statePin = Open-GargantuaDirectory $state
+    if ($statePin) {
+        try {
+            $records = [IO.Path]::Combine($state, 'quarantine')
+            $recordsPin = Open-GargantuaDirectory $records
+            try {
+                if ($recordsPin -and [IO.Directory]::GetFileSystemEntries($records).Length) {
+                    throw 'В карантине остались описи. Проверьте раздел «Излучение» и верните нужные файлы перед удалением программы.'
+                }
+            } finally { if ($recordsPin) { $recordsPin.Dispose() } }
+            foreach ($journal in 'quasar.json', 'quasar.json.new', 'quasar.json.new.new') {
+                if (Test-InstallPath (Join-Path $state $journal)) { throw 'Остался журнал квазара. Запустите программу и дождитесь возврата настроек.' }
+            }
+        } finally { $statePin.Dispose() }
+    }
     foreach ($vault in Get-GargantuaVaults) {
-        if ((Test-InstallPath $vault -Directory) -and [IO.Directory]::GetFileSystemEntries($vault).Length) {
-            throw 'Хранилище карантина не пусто. Сохраните уцелевшие данные и копии описей перед удалением программы.'
-        }
+        $vaultPin = Open-GargantuaDirectory $vault
+        if (-not $vaultPin) { continue }
+        try {
+            if ([IO.Directory]::GetFileSystemEntries($vault).Length) {
+                throw 'Хранилище карантина не пусто. Сохраните уцелевшие данные и копии описей перед удалением программы.'
+            }
+        } finally { $vaultPin.Dispose() }
     }
     $exe = Join-Path $target 'Gargantua.exe'
     $items = @()

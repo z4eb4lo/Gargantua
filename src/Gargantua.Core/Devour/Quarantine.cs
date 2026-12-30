@@ -270,13 +270,20 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             if (batch.Partial) failed.Add(new(batch.Title, "удаление было прервано: можно вернуть только уцелевшие файлы"));
             foreach (var item in batch.Items)
             {
+                IDisposable? saved = null;
+                var missing = true;
                 try
                 {
                     if (!PathGuard.Allows(item.From)) throw new IOException("место восстановления защищено");
+                    saved = FileTree.PinExistingParents(item.At, out missing);
+                    if (missing)
+                    {
+                        if (!batch.Partial && StillAtSource(item)) continue;
+                        throw new IOException("папка карантина недоступна");
+                    }
                     if (AlreadyPurged(batch, item)) continue;
                     // Сбой мог произойти и после возврата, до обновления обеих описей.
-                    if (!Exists(item.At) && StillAtSource(item)) continue;
-                    using var saved = FileTree.PinParents(item.At);
+                    if (MissingTarget(item.At) && StillAtSource(item)) continue;
                     using var destination = FileTree.PinParents(item.From, create: true);
                     var place = Exists(item.From) ? FreeName(item.From) : item.From;
                     using var h = FileTree.Open(item.At);
@@ -288,9 +295,10 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    failed.Add(new(item.From, Remover.Reason(e, item.At)));
+                    failed.Add(new(item.From, saved is null || missing ? e.Message : Remover.Reason(e, item.At)));
                     left.Add(item);
                 }
+                finally { saved?.Dispose(); }
             }
             if (left.Count != batch.Items.Count && Finish(batch, Remaining(batch, left)) is null) failed.Add(new(id, Changed));
             return new(back, renamed, failed, firstRename);
@@ -317,8 +325,14 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
 
     static bool SameObject(FileStamp was, FileStamp now) => was.Volume == now.Volume && was.Id == now.Id && was.Link == now.Link;
 
+    static bool MissingTarget(string path)
+    {
+        try { using var h = FileTree.Open(path); return false; }
+        catch (IOException e) when (e.HResult == unchecked((int)0x80070002)) { return true; }
+    }
+
     static bool AlreadyPurged(Batch batch, Held item) =>
-        batch.Partial && item.Snapshot is { } snapshot && !Exists(item.At) && FileTree.ConfirmGone(item.At, snapshot[""]);
+        batch.Partial && item.Snapshot is { } snapshot && FileTree.ConfirmGone(item.At, snapshot[""]);
 
     public Tally Purge(string id, Action<string, long>? onGone = null, CancellationToken stop = default, string? revision = null)
     {
@@ -342,10 +356,11 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                 foreach (var item in batch.Items)
                 {
                     stop.ThrowIfCancellationRequested();
+                    IDisposable? saved = null;
                     try
                     {
+                        saved = FileTree.PinParents(item.At);
                         if (AlreadyPurged(batch, item)) { gone.Add(item.At); continue; }
-                        using var saved = FileTree.PinParents(item.At);
                         var current = FileTree.Inspect(item.At, stop, verifyStreams: true);
                         CheckStored(item, current, batch.Partial);
                         var t = new Target(item.At, item.IsDir, item.Bytes, item.Files, 0, 0)
@@ -354,7 +369,11 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                         remover.EraseRecorded(t, total, new PathGuard.Portion(VaultFor(item.From), id));
                         if (total.SkippedCount == skipped) gone.Add(item.At);
                     }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { total.Skip(item.From, Remover.Reason(e, item.At)); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        total.Skip(item.From, saved is null ? e.Message : Remover.Reason(e, item.At));
+                    }
+                    finally { saved?.Dispose(); }
                 }
             }
             finally

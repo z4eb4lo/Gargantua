@@ -104,6 +104,50 @@ public class ManifestTests : OnDisk
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Restore_keeps_both_records_when_a_returned_items_parent_is_a_junction(int level)
+    {
+        var b = Store();
+        var item = Assert.Single(b.Items);
+        File.Move(item.At, item.From);
+        var folder = new[] { At("vault"), At($@"vault\{b.Id}"), Path.GetDirectoryName(item.At)! }[level];
+        Directory.Move(folder, At("original"));
+        var target = Directory.CreateDirectory(At("empty"));
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
+            $"/d /c mklink /J \"{folder}\" \"{target.FullName}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
+        p.WaitForExit();
+        Assert.Equal(0, p.ExitCode);
+        try
+        {
+            Assert.NotEmpty(Q.Restore(b.Id).Failed);
+            Assert.Equal(b.Revision, Assert.Single(Q.List()).Revision);
+            Assert.Empty(target.GetFileSystemInfos());
+            Assert.Equal("draft", File.ReadAllText(item.From));
+        }
+        finally { Directory.Delete(folder); }
+        Directory.Move(At("original"), folder);
+        Assert.Empty(Q.Restore(b.Id).Failed);
+        Assert.Empty(Q.List());
+        Assert.Equal("draft", File.ReadAllText(item.From));
+    }
+
+    [Fact]
+    public void Restore_recognizes_the_original_before_creation_of_the_group()
+    {
+        var b = Store();
+        var item = Assert.Single(b.Items);
+        File.Move(item.At, item.From);
+        Directory.Delete(Path.GetDirectoryName(item.At)!);
+        var text = JsonSerializer.Serialize(b with { Pending = true });
+        foreach (var path in new[] { Record(b), Record(b) + ".bak" }) File.WriteAllText(path, text);
+        Assert.Empty(Q.Restore(b.Id).Failed);
+        Assert.Empty(Q.List());
+        Assert.Equal("draft", File.ReadAllText(item.From));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void An_interrupted_purge_can_finish_after_the_first_item_is_already_gone(bool restore)

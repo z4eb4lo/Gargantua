@@ -142,8 +142,16 @@ internal static partial class FileTree
     }
 
     /// Пока идёт операция, ни один родительский каталог нельзя переставить на место другого.
-    internal static IDisposable PinParents(string path, bool create = false)
+    internal static IDisposable PinParents(string path, bool create = false) =>
+        PinParents(path, out _, create, allowMissing: false);
+
+    // При прерванном переносе группы ещё может не быть. Держим весь существующий префикс.
+    internal static IDisposable PinExistingParents(string path, out bool missing) =>
+        PinParents(path, out missing, create: false, allowMissing: true);
+
+    static IDisposable PinParents(string path, out bool missing, bool create, bool allowMissing)
     {
+        missing = false;
         if (!PathGuard.Local(path)) throw new IOException("некорректный путь");
         var chain = new Chain();
         try
@@ -152,7 +160,13 @@ internal static partial class FileTree
             {
                 var name = path[..end];
                 if (create && !Directory.Exists(name)) Directory.CreateDirectory(name);
-                var h = Open(name, pin: true);
+                SafeFileHandle h;
+                try { h = Open(name, pin: true); }
+                catch (IOException e) when (allowMissing && e.HResult == unchecked((int)0x80070002))
+                {
+                    missing = true;
+                    break;
+                }
                 chain.Parents.Push(h);
                 if (Read(h, out _) is not { Size: -1, Link: false }) throw new IOException("путь проходит через ссылку");
             }

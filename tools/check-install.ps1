@@ -161,6 +161,50 @@ try {
             } finally { [IO.Directory]::Move("$base\saved", $folder) }
         }
     }
+    Check 'Корень закреплён при перечислении и освобождён после отказа' {
+        $vault = Get-GargantuaVaults
+        [void][IO.Directory]::CreateDirectory($vault)
+        [IO.File]::WriteAllText("$vault\saved", 'saved')
+        $tasks.Current = $ours
+        $probe = @{ Blocked = $false; Moved = $false }
+        function Try-Rename([string]$folder) {
+            try {
+                [IO.Directory]::Move($folder, "$base\moved")
+                $probe.Moved = $true
+                [IO.Directory]::Move("$base\moved", $folder)
+            } catch [IO.IOException], [UnauthorizedAccessException] { $probe.Blocked = $true }
+            return $folder
+        }
+        # Попытка переименования в момент вычисления аргумента настоящего перечисления.
+        $body = ${function:Remove-GargantuaFiles}.ToString().Replace('GetFileSystemEntries($vault)', 'GetFileSystemEntries((Try-Rename $vault))')
+        $instrumented = [scriptblock]::Create($body)
+        Refuses { & $instrumented $state $target $links $tasks }
+        Assert (-not $probe.Moved) 'Корень удалось переименовать перед чтением'
+        Assert $probe.Blocked 'Проверка переименования не сработала'
+        [IO.Directory]::Move($vault, "$base\moved")
+        Assert ([IO.File]::ReadAllText("$base\moved\saved") -eq 'saved') 'Потеряны данные'
+        Assert ($tasks.Current -eq $ours) 'Изменилась задача'
+        Unchanged
+    }
+    Check 'Запрет чтения хранилища не равен отсутствию' {
+        $folder = [IO.Directory]::CreateDirectory((Get-GargantuaVaults))
+        $rights = $folder.GetAccessControl()
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $deny = [Security.AccessControl.FileSystemAccessRule]::new($user, 'ListDirectory', 'Deny')
+        $rights.AddAccessRule($deny)
+        $tasks.Current = $ours
+        try {
+            $folder.SetAccessControl($rights)
+            Refuses { Uninstall }
+            Unchanged
+            Assert ($tasks.Current -eq $ours) 'Изменилась задача'
+        } finally {
+            $rights.RemoveAccessRuleSpecific($deny)
+            $folder.SetAccessControl($rights)
+        }
+        Uninstall
+        Assert (-not $tasks.Current) 'После возврата прав удаление не завершилось'
+    }
     Check 'Переход вместо хранилища' {
         $vault = Get-GargantuaVaults
         [void][IO.Directory]::CreateDirectory("$base\empty")
