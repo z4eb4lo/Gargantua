@@ -16,6 +16,53 @@ public class ManifestTests : OnDisk
     }
 
     [Theory]
+    [InlineData("parent", true)]
+    [InlineData("parent", false)]
+    [InlineData(@"parent\state", true)]
+    [InlineData(@"parent\state", false)]
+    [InlineData(@"parent\state\quarantine", true)]
+    [InlineData(@"parent\state\quarantine", false)]
+    public void Missing_records_require_ordinary_existing_directories(string part, bool junction)
+    {
+        var q = new Quarantine(At(@"parent\state"), Scanned, vault: At("vault"));
+        var path = At(part);
+        var parent = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Assert.Empty(q.List(() => Assert.Fail()));
+        q.Reserved();
+        Assert.Empty(parent.GetFileSystemInfos());
+
+        var target = Directory.CreateDirectory(At("empty"));
+        if (junction)
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
+                $"/d /c mklink /J \"{path}\" \"{target.FullName}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
+            p.WaitForExit();
+            Assert.Equal(0, p.ExitCode);
+        }
+        else File.WriteAllText(path, "keep");
+        try
+        {
+            var signals = 0;
+            Assert.Empty(q.List(() => signals++));
+            Assert.Equal(1, signals);
+            Assert.ThrowsAny<IOException>(() => q.Reserved());
+            Assert.Empty(target.GetFileSystemInfos());
+            if (!junction) Assert.Equal("keep", File.ReadAllText(path));
+        }
+        finally
+        {
+            if (junction) Directory.Delete(path);
+            else File.Delete(path);
+        }
+        var restored = Directory.CreateDirectory(path);
+        Assert.Empty(q.List(() => Assert.Fail()));
+        q.Reserved();
+        Assert.Empty(restored.GetFileSystemInfos());
+        Assert.False(Directory.Exists(At("vault")));
+        Directory.Move(At("parent"), At("released"));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Losing_all_copies_blocks_cleanup_until_the_records_return(bool wholeFolder)

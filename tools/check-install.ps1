@@ -131,6 +131,37 @@ try {
             Unchanged
         } finally { [IO.Directory]::Delete($jump) }
     }
+    foreach ($where in 'state', 'vault') {
+        foreach ($kind in 'junction', 'file') {
+            Check "Недоступный предок $where ($kind)" {
+                $tasks.Current = $ours
+                $parent = "$base\prefix"
+                $part = "$parent\part"
+                [void][IO.Directory]::CreateDirectory($parent)
+                [void][IO.Directory]::CreateDirectory("$base\empty")
+                if ($where -eq 'state') { $state = "$part\state" }
+                else { function Get-GargantuaVaults { "$part\vault" } }
+                if ($kind -eq 'junction') {
+                    [void](New-Item -ItemType Junction -Path $part -Target "$base\empty")
+                } else { [IO.File]::WriteAllText($part, 'keep') }
+                try {
+                    Refuses { Uninstall }
+                    Unchanged
+                    Assert ($tasks.Current -eq $ours) 'Изменилась задача'
+                    Assert (-not [IO.Directory]::GetFileSystemEntries("$base\empty").Length) 'Изменилась цель перехода'
+                    if ($kind -eq 'file') { Assert ([IO.File]::ReadAllText($part) -eq 'keep') 'Изменился файл' }
+                } finally {
+                    if ($kind -eq 'junction') { [IO.Directory]::Delete($part) }
+                    else { [IO.File]::Delete($part) }
+                }
+                [IO.Directory]::Move($parent, "$base\released")
+                Uninstall
+                Assert (-not $tasks.Current -and -not [IO.Directory]::Exists($target)) 'Отказ без предка'
+                foreach ($link in $links) { Assert (-not [IO.File]::Exists($link)) 'Остался ярлык' }
+                Assert (-not [IO.Directory]::Exists($parent)) 'Создан отсутствующий предок'
+            }
+        }
+    }
     Check 'Без папки карантина' {
         [IO.Directory]::Delete("$state\quarantine")
         Uninstall

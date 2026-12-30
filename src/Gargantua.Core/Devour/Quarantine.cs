@@ -109,12 +109,9 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         string[] names;
         try
         {
-            if ((File.GetAttributes(Records) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
-                throw new IOException("каталог описей карантина недоступен");
-            using var parents = FileTree.PinParents(Record("list"));
-            names = Directory.GetFileSystemEntries(Records, "*", FileTree.Everything);
+            using var parents = FileTree.PinExistingParents(Record("list"), out var missing);
+            names = missing ? [] : Directory.GetFileSystemEntries(Records, "*", FileTree.Everything);
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { names = []; }
         catch (Exception e) when (!strict && e is IOException or UnauthorizedAccessException) { Log.Write(e.Message); incomplete?.Invoke(); return []; }
         var result = new List<Batch>();
         var records = names.Select(p => (Path: p, Suffix: Suffixes.FirstOrDefault(s => p.EndsWith(s, StringComparison.OrdinalIgnoreCase))))
