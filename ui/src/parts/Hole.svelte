@@ -72,7 +72,7 @@
       {:else if mode === 'eating'}
         <div role="status"><b class="big thin"><Digits value={eaten.n} /></b><small class="mono">{eaten.unit}<span class="rest">обработано</span></small></div>
       {:else if mode === 'meal'}
-        <div><b class="big thin"><Digits value={freed.n} /></b><small class="mono">{freed.unit}<span class="rest">{heldOnly ? 'в карантине' : 'освобождено'}</span></small></div>
+        <div class="result"><b class="big thin"><Digits value={freed.n} /></b><small class="mono">{freed.unit}<span class="rest">{heldOnly ? 'перенесено' : 'освобождено'}</span></small></div>
       {:else if mode === 'held'}
         <div><b class="big thin"><Digits value={held.n} /></b><small class="mono">{held.unit}<span class="rest">{app.interrupted || app.quarantineIncomplete ? 'по описи' : 'в карантине'}</span></small></div>
       {:else if mode === 'light' || mode === 'lit'}
@@ -119,6 +119,9 @@
   .rest { display: block; }
   /* В маленьком круге вторая строка легла бы на диск. */
   .hole:global([data-tiny]) .rest { display: none; }
+  .hole:global([data-tiny]) .result .rest { display: block; }
+  .hole:global([data-tiny]) .result { gap: 0; padding-bottom: 15%; }
+  .hole:global([data-tiny]) .result small { line-height: 1.15; }
   button b { transition: text-shadow .5s; }
   button:hover b { text-shadow: 0 0 32px color-mix(in srgb, var(--accent) 75%, transparent); }
   .arc { position: absolute; width: calc(var(--r) * 2.4); height: calc(var(--r) * 2.4); translate: -50% -50%; rotate: -90deg; pointer-events: none; overflow: visible; }

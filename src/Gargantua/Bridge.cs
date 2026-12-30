@@ -34,7 +34,7 @@ public sealed class Bridge : IDisposable
     public Bridge(Agent agent, Action<string> send, Action<string> window, bool preview)
     {
         (_agent, _send, _window) = (agent, send, window);
-        _preview = preview;
+        _preview = preview || agent.Settings.Error is not null;
         _commands = new()
         {
             ["hello"] = _ => Hello(),
@@ -47,7 +47,11 @@ public sealed class Bridge : IDisposable
             },
             ["stop"] = _ => { agent.StopCurrent(); return null; },
             ["ignore"] = x => { agent.Ignore(Text(x, "id")); return agent.Settings; },
-            ["forgive"] = _ => { agent.Change(s => s with { Ignored = [] }); return agent.Settings; },
+            ["forgive"] = _ => agent.Alone("сброс исключений", _ =>
+            {
+                agent.Change(s => s with { Ignored = [] });
+                return agent.Settings;
+            }),
             ["reveal"] = x => { Reveal(Text(x, "path")); return null; },
             ["quarantine"] = _ => agent.Quarantine.List().Select(Show),
             ["restore"] = x =>
@@ -108,7 +112,7 @@ public sealed class Bridge : IDisposable
         if (_preview && name is not ("hello" or "scan" or "stop" or "quarantine" or "machine" or "games" or "background"
             or "sessions" or "session" or "bench" or "xray" or "window"))
         {
-            Reply(id, null, "Режим просмотра. Для изменений откройте программу без отладки.");
+            Reply(id, null, _agent.Settings.Error ?? "Режим просмотра. Для изменений откройте программу без отладки.");
             return;
         }
         Task.Factory.StartNew(() =>
@@ -129,7 +133,8 @@ public sealed class Bridge : IDisposable
 
     object Hello() => new
     {
-        Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), Preview = _preview, _agent.Settings, Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
+        Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), Preview = _preview, _agent.Settings, SettingsError = _agent.Settings.Error,
+        Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
         Sessions = _agent.Sessions.List(), Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Games = Games(), Bench = _agent.Measurements.List(),
         Drives = Drives(), LastMeal = _agent.LastMeal is { } meal ? Show(meal) : null,
     };
@@ -147,7 +152,7 @@ public sealed class Bridge : IDisposable
     object Machine()
     {
         var f = _agent.Facts();
-        return new { f.CpuName, f.Cores, f.Threads, f.Firmware, f.Gpu, f.GpuPower, f.Screen, f.BestHz, f.Disks, Checks = Auditor.Judge(f).Select(c => c with { CanUndo = _agent.Repairs.CanUndo(c.Id) }) };
+        return new { f.CpuName, f.Cores, f.Threads, f.Firmware, f.Gpu, f.GpuPower, f.Screen, f.BestHz, f.Disks, f.GameDrive, Checks = Auditor.Judge(f).Select(c => c with { CanUndo = _agent.Repairs.CanUndo(c.Id) }) };
     }
 
     object Quasar()

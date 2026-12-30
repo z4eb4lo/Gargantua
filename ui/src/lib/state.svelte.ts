@@ -25,6 +25,7 @@ const PAST = 90
 class App {
   ready = $state(false)
   preview = $state(false)
+  settingsError = $state<string | null>(null)
   systemCalm = $state(matchMedia('(prefers-reduced-motion: reduce)').matches)
   section = $state<Section>('horizon')
   visible = $state(true)
@@ -100,6 +101,8 @@ class App {
     const h = await ask<Hello>('hello')
     Object.assign(this, { version: h.version, preview: h.preview, settings: h.settings, autostart: h.autostart, games: h.games, sessions: h.sessions, bench: h.bench })
     sound.on = h.settings.sound
+    this.settingsError = h.settingsError ?? null
+    if (this.settingsError && this.section !== 'horizon' && this.section !== 'quasar') this.say(this.settingsError, true)
     this.quasar = h.quasar
     // После выгрузки окна нет сведений о снятых галочках. Рекомендации отмечаем лишь при новом поиске.
     if (h.scan) this.adopt(h.scan, true)
@@ -192,7 +195,15 @@ class App {
       if (this.opened === f.id) this.opened = null
       this.picked.delete(f.id)
       this.scan = { ...scan, findings: scan.findings.filter(x => x.id !== f.id) }
-      this.say(`Запомнил: «${f.title}» больше не предлагаю`)
+      this.say(`«${f.title}» в исключениях. Вернуть можно в конце списка.`)
+    })
+  }
+
+  async forgive() {
+    if (this.preview || !this.visible || this.section !== 'accretion' || this.reviewing || !this.settings.ignored.length) return
+    await this.run('ignore', async () => {
+      this.settings = await ask<Settings>('forgive')
+      this.say('Исключения сброшены. Эти находки снова проверю при следующем поиске.')
     })
   }
 

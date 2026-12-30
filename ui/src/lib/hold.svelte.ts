@@ -14,22 +14,23 @@ export class Hold {
 
   constructor(private readonly o: Options) {}
 
-  private down() {
-    if (this.held || this.spent || document.hidden || this.o.able?.() === false) return
+  private down(el: HTMLElement) {
+    if (this.held || this.spent || document.hidden || el.closest('[inert]') || this.o.able?.() === false) return
     this.share = 0
     this.target = this.o.target?.()
     this.held = true
     this.last = performance.now()
     cancelAnimationFrame(this.frame)
-    this.frame = requestAnimationFrame(t => this.step(t))
+    this.frame = requestAnimationFrame(t => this.step(t, el))
   }
   private up() {
     this.held = false
     this.spent = false
   }
 
-  private step(now: number) {
-    if (this.held && (document.hidden || this.o.able?.() === false || this.o.target?.() !== this.target)) this.up()
+  private step(now: number, el: HTMLElement) {
+    // Уходящая панель ещё видна, но её вычисления уже остановлены. Не читаем даже disabled.
+    if (this.held && (document.hidden || el.closest('[inert]') || this.o.able?.() === false || this.o.target?.() !== this.target)) this.up()
     const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000))
     this.last = now
     this.share = Math.min(1, Math.max(0, this.share + (this.held ? dt / this.o.seconds : -dt * 2.6)))
@@ -43,19 +44,19 @@ export class Hold {
       return
     }
     if (this.held) sound.hold(this.share); else sound.letgo()
-    if (this.share > 0 || this.held) this.frame = requestAnimationFrame(t => this.step(t))
+    if (this.share > 0 || this.held) this.frame = requestAnimationFrame(t => this.step(t, el))
   }
 
   /** Вешается на кнопку: мышь, палец, пробел и Enter работают одинаково. */
   readonly on = (el: HTMLElement) => {
-    const down = (e: PointerEvent) => { if (e.button === 0) { el.setPointerCapture(e.pointerId); this.down() } }
+    const down = (e: PointerEvent) => { if (e.button === 0) { el.setPointerCapture(e.pointerId); this.down(el) } }
     const up = () => this.up()
     // Кнопка может исчезнуть прямо под пальцем: браузер сообщит об этом посреди перерисовки, когда менять состояние нельзя.
     const lost = () => queueMicrotask(up)
     const key = (e: KeyboardEvent) => {
       if (!plainKey(e) || e.key !== ' ' && e.key !== 'Enter') return
       e.preventDefault()
-      if (!e.repeat) this.down()
+      if (!e.repeat) this.down(el)
     }
     const unkey = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') this.up() }
     const pairs = [['pointerdown', down], ['pointerup', up], ['pointercancel', up], ['lostpointercapture', lost], ['keydown', key], ['keyup', unkey], ['blur', lost]] as [string, EventListener][]

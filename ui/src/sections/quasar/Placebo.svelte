@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { num } from '../../lib/format'
+  import { num, size } from '../../lib/format'
   import { app } from '../../lib/state.svelte'
 
-  const nvme = $derived(app.bench[0]?.disks.reduce((a, b) => a.sequential > b.sequential ? a : b))
-  const free = $derived(app.pulse ? num(app.pulse.memory.available / 1024 ** 3) : '20')
+  const disk = $derived(app.bench[0]?.disks.find(d => d.letter === app.machine?.gameDrive))
+  const read = $derived(disk ? `Genshin на ${disk.letter}: последний замер чтения — ${disk.sequential >= 1000 ? `${num(disk.sequential / 1000, 1)} ГБ/с` : `${num(disk.sequential)} МБ/с`}, отклик ${num(disk.random / 1000, 2)} мс. ` : '')
+  const free = $derived(app.pulse ? `Сейчас доступно ${size(app.pulse.memory.available)}. ` : '')
   const list = $derived([
-    ['Очистка оперативной памяти', `Свободно и так ${free} ГБ. «Занятое» кэшем Windows отдаёт игре мгновенно, а после очистки те же файлы придётся читать с диска заново.`],
-    ['Прогрев файлов игры в память', nvme ? `Genshin лежит на NVMe: я намерил ${num(nvme.sequential / 1000, 1)} ГБ/с и ${num(nvme.random / 1000, 2)} мс задержки. Диск здесь не узкое место, греть нечего.` : 'Genshin лежит на NVMe. Диск здесь не узкое место, греть нечего.'],
+    ['Очистка оперативной памяти', `${free}Windows может отдать память кэша игре. После принудительной очистки часть файлов придётся читать с диска заново.`],
+    ['Прогрев файлов игры в память', `${read}Чтение всей игры заранее нагружает диск и может вытеснить из памяти нужные файлы.`],
     ['Таймер на 0,5 мс', 'С 2020 года Windows меняет точность таймера только для той программы, которая попросила. Чужая утилита игре ничего не ускорит.'],
     ['bcdedit, HPET и «правильные» счётчики', 'Windows уже берёт самый быстрый счётчик процессора. Эти команды переключают на медленный.'],
     ['Приоритет реального времени', 'Слишком высокий приоритет может мешать обработке звука и ввода. Квазар оставляет приоритеты всех программ без изменений.'],

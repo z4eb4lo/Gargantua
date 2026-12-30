@@ -131,14 +131,15 @@ const verdict: Verdict = {
 }
 
 const commands: Record<string, (x: any) => unknown> = {
-  hello: () => ({ ...hello, preview: false, settings, quasar, sessions: sessions.map(s => ({ ...s, samples: [] })), quarantine: batches, quarantineIncomplete: false, scan: seeded.includes('scan') ? scan : null, bench: hello.bench }),
+  hello: () => ({ ...hello, preview: false, settings, settingsError: null, quasar, sessions: sessions.map(s => ({ ...s, samples: [] })), quarantine: batches, quarantineIncomplete: false, scan: seeded.includes('scan') ? scan : null, bench: hello.bench }),
   machine: () => load<Machine>('machine'),
   background: () => load<Program[]>('background'),
   games: () => load<Game[]>('games'),
   scan: runScan,
   devour: x => devour(x.ids),
   stop: () => { stopped = true },
-  ignore: () => settings,
+  ignore: x => settings = { ...settings, ignored: [...settings.ignored, x.id] },
+  forgive: () => settings = { ...settings, ignored: [] },
   restore: x => { batches = batches.filter(b => b.id !== x.id); return { returned: 1, renamed: 0, firstRename: null, failed: [], quarantine: batches, quarantineIncomplete: false, drives: scan.drives } },
   purge: async x => { await sleep(500); const files = batches.find(b => b.id === x.id)?.files ?? 0; batches = batches.filter(b => b.id !== x.id); return { files, skippedCount: 0, skipped: [], quarantine: batches, quarantineIncomplete: false, drives: scan.drives } },
   ignite: () => shine(),

@@ -28,6 +28,7 @@
     {#if mark}<span class="mark" style:translate="{mark.x}px 0" style:width="{mark.w}px"></span>{/if}
   </nav>
   <div class="tools">
+    <button class="motion" disabled={app.preview || app.systemCalm} onclick={() => app.change({ reducedMotion: !app.settings.reducedMotion })} aria-pressed={app.calm} aria-label="Уменьшить движение" title={app.systemCalm ? 'Движение ограничено в Windows' : app.preview ? 'Режим просмотра' : app.calm ? 'Вернуть движение' : 'Уменьшить движение'}><Icon name={app.calm ? 'still' : 'motion'} /></button>
     <button disabled={app.preview} onclick={toggleSound} aria-pressed={app.settings.sound} aria-label="Звук" title={app.preview ? 'Режим просмотра' : app.settings.sound ? 'Выключить звук' : 'Включить звук'}><Icon name={app.settings.sound ? 'sound' : 'mute'} /></button>
     <button onclick={() => app.window('minimize')} aria-label="Свернуть"><Icon name="min" /></button>
     <button onclick={() => app.window('maximize')} aria-label={app.maximized ? 'Восстановить' : 'Развернуть'}><Icon name={app.maximized ? 'restore' : 'max'} /></button>
@@ -50,8 +51,10 @@
   .mark::before { content: ''; position: absolute; left: 12px; right: 12px; bottom: 3px; height: 1.5px; border-radius: 2px; background: linear-gradient(to right, transparent, var(--accent) 30% 70%, transparent); filter: drop-shadow(0 0 5px var(--accent)) drop-shadow(0 0 9px var(--accent)); }
   .tools { justify-self: end; align-self: start; display: flex; height: 44px; }
   .tools button { width: 46px; height: 44px; display: grid; place-items: center; color: var(--soft); transition: background .2s, color .2s; }
-  .tools button:hover { background: rgb(244 239 230 / .09); color: var(--paper); }
-  .tools .close:hover { background: #c42b1c; color: #fff; }
+  .tools button:hover:not(:disabled) { background: rgb(244 239 230 / .09); color: var(--paper); }
+  .tools button:disabled { opacity: .6; }
+  .tools .motion[aria-pressed='true'] { color: var(--accent); }
+  .tools .close:hover:not(:disabled) { background: #c42b1c; color: #fff; }
   .tools button:focus-visible { outline-offset: -4px; }
-  @media (max-width: 1240px) { nav button { padding: 10px 8px; font-size: 13.5px; } .mark::before { left: 8px; right: 8px; } }
+  @media (max-width: 1240px) { nav button { padding: 10px 8px; font-size: 13.5px; } .mark::before { left: 8px; right: 8px; } .tools button { width: 42px; } }
 </style>

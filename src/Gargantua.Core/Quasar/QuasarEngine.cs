@@ -127,7 +127,8 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
                 Stage?.Invoke(r);
             }
             Last = done;
-            if (done.Any(r => r.Status == StageStatus.Failed) && !done.Any(r => r.Status == StageStatus.Applied))
+            // Сессия с одними пропусками не должна попасть в сравнение как игра с квазаром.
+            if (!done.Any(r => r.Status == StageStatus.Applied))
             {
                 _now = null;
                 Log.Write("Квазар не зажёгся: ни одна ступень не применилась");

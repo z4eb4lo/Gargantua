@@ -55,6 +55,14 @@ async function check() {
   if (!await until(() => el('main') && app.scan)) throw Error('Нет загрузки со стенда')
   expect(app.meal?.eaten === 12345678 && el('.meal'), 'После выгрузки потерян итог')
   expect(app.picked.size === 0 && !sent('devour').length, 'Повторена прошлая очистка или вернулись галочки')
+  expect(/\d\d:\d\d/.test(el('.meal')?.innerText), 'У сохранённого отчёта нет времени очистки')
+  expect(/перенесено в карантин/i.test(el('.meal')?.innerText) && /сейчас.*0\s*Б/i.test(el('.meal')?.innerText), 'После возврата файлы из старого отчёта якобы ещё в карантине')
+  expect(!el('.meal .acts .link'), 'Итог направляет в пустой карантин')
+  expect(/перенесено/i.test(el('.hole')?.innerText), 'Сумма переноса не подписана: ' + JSON.stringify([el('.hole')?.innerText, el('.hole')?.textContent]))
+  app.quarantineIncomplete = true
+  await wait(120)
+  expect(!/сейчас.*0\s*Б/i.test(el('.meal')?.innerText) && /опи[сш]/i.test(el('.meal')?.innerText), 'Нечитаемая опись показана как пустая')
+  app.quarantineIncomplete = false
   el('.meal .acts button')?.click()
   await until(() => el('.group'))
   const by = method => app.scan.findings.filter(f => f.method === method)

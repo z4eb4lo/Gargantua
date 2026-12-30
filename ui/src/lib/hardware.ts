@@ -18,7 +18,7 @@ export const slot = (s: string) => { const m = /Channel(\w).*DIMM(\d)/i.exec(s);
 function disk(d: Disk): Omit<Part, 'grade'> {
   const drive = app.drives.find(x => x.letter === d.letters), score = app.bench[0]?.disks.find(x => x.letter === d.letters), h = d.health
   const specs: Spec[] = []
-  if (drive) { const s = split(drive.free); specs.push({ name: 'Свободно', value: s.n, unit: `${s.unit} из ${split(drive.total).n}` }) }
+  if (drive) { const s = split(drive.free); specs.push({ name: 'Свободно', value: s.n, unit: `${s.unit} из ${size(drive.total)}` }) }
   if (h?.temperature != null) specs.push({ name: 'Нагрев', value: `${h.temperature}°` })
   if (h?.powerOnHours != null) specs.push({ name: 'Отработал', ...age(h.powerOnHours) })
   if (h?.lifeLeft != null) specs.push({ name: 'Ресурс', value: num(h.lifeLeft), unit: '%' })
@@ -38,7 +38,7 @@ export function parts(): Part[] {
   if (g) list.push({
     id: 'gpu', tab: 'Карта', label: g.name.replace(/^NVIDIA GeForce /, ''), brief: live ? `${num(live.watts)} Вт, ${live.temperature}°` : size(g.vram), full: g.name.replace(/^NVIDIA /, ''), note: `драйвер ${g.driver}, PCIe ${g.pcieGen}.0 ×${g.pcieWidth}`,
     specs: live ? [
-      { name: 'Мощность', value: num(live.watts), unit: `из ${m.gpuPower?.currentWatts ?? 130} Вт` }, { name: 'Нагрев', value: `${live.temperature}°` }, { name: 'Загрузка', value: num(live.load), unit: '%' },
+      { name: 'Мощность', value: num(live.watts), unit: m.gpuPower?.currentWatts ? `из ${m.gpuPower.currentWatts} Вт` : 'Вт' }, { name: 'Нагрев', value: `${live.temperature}°` }, { name: 'Загрузка', value: num(live.load), unit: '%' },
       { name: 'Ядро', value: num(live.coreMhz), unit: 'МГц' }, { name: 'Видеопамять', value: num(live.vramUsed / GIB, 1), unit: `из ${num(live.vramTotal / GIB)} ГБ` }, { name: 'Вентиляторы', value: num(live.fan), unit: '%' },
     ] : [],
   })
@@ -47,18 +47,23 @@ export function parts(): Part[] {
     id: 'cpu', tab: 'Процессор', label: cpu, brief: p ? `${num(p.cpu.mhz / 1000, 1)} ГГц, ${num(p.cpu.load)} %` : `${m.cores} ядер`, full: `Core ${cpu}`, note: `${m.cores} ядер, ${m.threads} потоков, множитель заперт`,
     specs: p ? [{ name: 'Частота', value: num(p.cpu.mhz), unit: 'МГц' }, { name: 'Загрузка', value: num(p.cpu.load), unit: '%' }, { name: 'Самый занятый поток', value: num(p.cpu.peak), unit: '%' }] : [],
   })
-  const total = m.firmware.memory.reduce((s, x) => s + x.bytes, 0), speed = m.firmware.memory[0]?.actualMts, test = app.bench[0]?.memory
+  const total = m.firmware.memory.reduce((s, x) => s + x.bytes, 0) || p?.memory.total, speed = m.firmware.memory[0]?.actualMts, test = app.bench[0]?.memory
+  const capacity = total ? `${num(total / GIB)} ГБ` : 'Память'
+  const amount = (name: string, bytes: number) => { const { n, unit } = split(bytes); return { name, value: n, unit } }
   list.push({
-    id: 'ram', tab: 'Память', label: `${num(total / GIB)} ГБ`, brief: p ? `занято ${size(p.memory.total - p.memory.available)}` : `${speed} МТ/с`, full: `${num(total / GIB)} ГБ DDR4`, note: m.firmware.memory.map(x => `${slot(x.slot)} ${x.maker}`).join(', '),
+    id: 'ram', tab: 'Память', label: capacity, brief: p ? `занято ${size(p.memory.total - p.memory.available)}` : speed ? `${speed} МТ/с` : 'нет данных', full: `${capacity} DDR4`, note: m.firmware.memory.map(x => `${slot(x.slot)} ${x.maker}`).join(', '),
     specs: [
-      ...(p ? [{ name: 'Занято', value: split(p.memory.total - p.memory.available).n, unit: 'ГБ' }, { name: 'Под кэшем', value: split(p.memory.standby).n, unit: 'ГБ' }] : []),
-      { name: 'Скорость', value: num(speed ?? 0), unit: 'МТ/с' }, ...(test ? [{ name: 'Задержка', value: num(test.ram), unit: 'нс' }, { name: 'Полоса', value: num(test.bandwidth), unit: 'ГБ/с' }] : []),
+      ...(p ? [amount('Занято', p.memory.total - p.memory.available), amount('Под кэшем', p.memory.standby)] : []),
+      ...(speed ? [{ name: 'Скорость', value: num(speed), unit: 'МТ/с' }] : []), ...(test ? [{ name: 'Задержка', value: num(test.ram), unit: 'нс' }, { name: 'Полоса', value: num(test.bandwidth), unit: 'ГБ/с' }] : []),
     ],
   })
   const f = m.firmware, board = f.board.replace(/\s*\(.*\)/, '')
   list.push({
-    id: 'board', tab: 'Плата', label: board.replace(/^MAG |\s+WIFI$/g, ''), brief: `BIOS ${f.biosVersion}`, full: `MSI ${board}`, note: 'LGA1200, чипсет B560',
-    specs: [{ name: 'BIOS', value: f.biosVersion, unit: `от ${day(f.biosDate)}` }, { name: 'Видеокарте отдано', value: `×${g?.pcieWidth ?? 16}`, unit: `PCIe ${g?.pcieGen ?? 4}.0` }],
+    id: 'board', tab: 'Плата', label: board.replace(/^MAG |\s+WIFI$/g, '') || 'Плата', brief: f.biosVersion ? `BIOS ${f.biosVersion}` : 'нет данных BIOS', full: board ? `MSI ${board}` : 'Материнская плата', note: 'LGA1200, чипсет B560',
+    specs: [
+      ...(f.biosVersion ? [{ name: 'BIOS', value: f.biosVersion, unit: f.biosDate && f.biosDate !== '0001-01-01' ? `от ${day(f.biosDate)}` : '' }] : []),
+      ...(g?.pcieWidth && g.pcieGen ? [{ name: 'Видеокарте отдано', value: `×${g.pcieWidth}`, unit: `PCIe ${g.pcieGen}.0` }] : []),
+    ],
   })
   list.push(...m.disks.filter(d => d.letters.length === 1).map(disk))
   const { remote, hz, width, height } = m.screen, measured = !remote && hz > 1

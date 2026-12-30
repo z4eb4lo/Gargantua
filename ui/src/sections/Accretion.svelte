@@ -2,11 +2,12 @@
   import { onMount } from 'svelte'
   import { fade } from 'svelte/transition'
   import { director } from '../lib/director'
-  import { count, files, num, size, span, split, trail } from '../lib/format'
+  import { clock, count, day, files, num, size, span, split, trail } from '../lib/format'
   import { eat } from '../lib/holds'
   import { app, rankOf } from '../lib/state.svelte'
   import { sound } from '../lib/sound'
   import Digits from '../parts/Digits.svelte'
+  import HoldButton from '../parts/HoldButton.svelte'
   import Row from '../parts/Finding.svelte'
 
   const GROUPS = [
@@ -79,6 +80,15 @@
   const skipped = $derived((app.meal?.outcomes ?? []).filter(o => o.skippedCount))
 </script>
 
+{#snippet exclusions()}
+  {#if app.settings.ignored.length}
+    <div class="excluded">
+      <span>{count(app.settings.ignored.length, 'исключение', 'исключения', 'исключений')}. {app.preview ? 'Режим просмотра' : 'Удерживайте, чтобы сбросить'}</span>
+      <HoldButton text="Вернуть всё в поиск" disabled={app.preview || !!app.job || !app.visible || app.section !== 'accretion' || app.reviewing} done={() => app.forgive()} />
+    </div>
+  {/if}
+{/snippet}
+
 <section>
   <svg class="thread" aria-hidden="true"><path bind:this={line} /><circle bind:this={halo} /></svg>
   <div class="tag" bind:this={tag} aria-hidden="true">{#if tagged}<span>{tagged.title}</span><b>{size(tagged.gain)}</b>{/if}</div>
@@ -87,6 +97,7 @@
     <div class="intro">
       <h1 class="rise">У каждой находки есть причина.</h1>
       <p class="rise" style:--i={2}>Прочитаю оглавления дисков, найду копии и оценю, что можно сжать. Для каждой находки покажу, что с ней произойдёт. До вашего подтверждения файлы останутся на месте.</p>
+      {@render exclusions()}
     </div>
   {:else if mode === 'scan'}
     {const s = $derived(app.scanStep)}
@@ -130,6 +141,7 @@
           <div class="group"><div class="cap"><h2>Чисто</h2></div><p>Ничего стоящего не нашлось.</p></div>
         {/each}
         {#if !app.reviewing}<button class="link again" disabled={!!app.job} onclick={() => app.startScan()}>Искать заново</button>{/if}
+        {#if !app.reviewing && app.job !== 'devour'}{@render exclusions()}{/if}
       </div>
 
       <div class="foot">
@@ -152,18 +164,24 @@
     {const m = $derived(app.meal)}
     <div class="meal">
       <div>
+        {#if m.at}<div class="when mono">Итог очистки · {day(m.at)}, {clock(m.at)}</div>{/if}
         <h1 class="rise">{m.eaten > 0 ? RANKS[rankOf(m.eaten)] : 'Ничего не изменилось'}.</h1>
         <p class="rise" style:--i={1}>
           {#if m.eaten > m.held}
             {#if m.freed > 0}На дисках прибавилось {size(m.freed)}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.
             {:else}За время очистки свободного места не прибавилось. Windows учитывает запись из всех программ.{/if}
           {/if}
-          {#if m.held}В карантине: {size(m.held)}. Место освободится после удаления вручную.{/if}
+          {#if m.held}
+            Перенесено в карантин: {size(m.held)}.
+            {#if app.quarantineIncomplete}Часть описей сейчас недоступна.
+            {:else if app.interrupted}Сейчас по описи: {size(app.held)}. Проверьте незавершённые операции.
+            {:else}Всего в карантине сейчас: {size(app.held)}.{/if}
+          {/if}
           {#if !m.eaten}{skipped.length ? 'Проверьте причины пропусков перед повторным поиском.' : 'Операцию остановили до обработки файлов.'}{/if}
         </p>
         <div class="acts rise" style:--i={3}>
           <button class="pill" onclick={() => { app.meal = null }}>К списку</button>
-          {#if m.held}<button class="link" onclick={() => { app.meal = null; app.go('hawking') }}>Открыть карантин</button>{/if}
+          {#if m.held && (app.batches.length || app.quarantineIncomplete)}<button class="link" onclick={() => { app.meal = null; app.go('hawking') }}>Открыть карантин</button>{/if}
         </div>
       </div>
       <ul class="drives">
@@ -235,6 +253,8 @@
   .cap .link { margin-left: auto; font-size: 13px; }
   .group > p { color: var(--faint); font-size: 13.5px; max-width: 58ch; margin: 3px 0 8px; }
   .again { display: inline-block; margin: 26px 0 8px; font-size: 14px; }
+  .excluded { display: flex; align-items: center; gap: 18px; padding: 18px 0; color: var(--soft); font-size: 14px; pointer-events: auto; }
+  .excluded span { flex: 1; text-wrap: pretty; }
 
   .foot { padding: 14px 0 26px; }
   .foot p { color: var(--soft); font-size: 12px; text-align: center; margin-top: 11px; }
@@ -250,6 +270,7 @@
 
   .meal { position: absolute; inset: auto var(--edge) 48px; display: grid; grid-template-columns: 1fr minmax(380px, 40%); gap: 60px; align-items: end; }
   .meal p { color: var(--soft); margin-top: 14px; max-width: 52ch; }
+  .when { margin-bottom: 12px; color: var(--soft); }
   .meal::before { content: ''; position: absolute; inset: -120px calc(var(--edge) * -1) -48px; z-index: -1; background: linear-gradient(to top, rgb(5 5 6 / .9), rgb(5 5 6 / .6) 55%, transparent); }
   .meal button, .meal details { pointer-events: auto; }
   .acts { display: flex; align-items: center; gap: 24px; margin-top: 26px; }

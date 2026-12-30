@@ -11,6 +11,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Gargantua.Core\Gargantua.Core.csproj" />
+    <Compile Include="..\..\src\Gargantua\Agent.cs" Link="Host\Agent.cs" />
     <Compile Include="..\..\src\Gargantua\Autostart.cs" Link="Host\Autostart.cs" />
+    <Compile Include="..\..\src\Gargantua\Bridge.cs" Link="Host\Bridge.cs" />
   </ItemGroup>
 </Project>

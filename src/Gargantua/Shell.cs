@@ -21,7 +21,7 @@ public sealed class Shell : ApplicationContext
         (_agent, _options) = (agent, options);
         _ = _thread.Handle; // привязывает к потоку окна, чтобы события агента приходили сюда
 
-        _quasarItem = new("Зажечь квазар", null, (_, _) => Task.Run(ToggleQuasar));
+        _quasarItem = new("Зажечь квазар", null, (_, _) => Task.Run(ToggleQuasar)) { Enabled = agent.Settings.Error is null };
         var menu = new ContextMenuStrip { ShowImageMargin = false, Renderer = new NightRenderer(), Font = new("Segoe UI", 9.5f) };
         menu.Items.AddRange([new ToolStripMenuItem("Открыть Гаргантюа", null, (_, _) => ShowWindow()) { Font = new(menu.Font, FontStyle.Bold) }, _quasarItem, new ToolStripSeparator(), new ToolStripMenuItem("Выход", null, (_, _) => Quit())]);
         _icon = new() { Icon = _calm, Text = "Гаргантюа", ContextMenuStrip = menu, Visible = true };

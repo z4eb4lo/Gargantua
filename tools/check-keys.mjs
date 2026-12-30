@@ -40,6 +40,19 @@ async function check() {
     detach()
     expect(fired === (Object.keys(flags).length ? 0 : 1), `Удержание Enter: ${Object.keys(flags)[0] ?? 'обычное'}`)
   }
+  const outgoing = document.createElement('div')
+  const action = outgoing.appendChild(document.createElement('button'))
+  document.body.append(outgoing)
+  let stale = 0, committed = false
+  const release = new Hold({
+    seconds: .14, able: () => { if (outgoing.inert) stale++; return true }, done: () => { committed = true },
+  }).on(action)
+  send(action, 'Enter')
+  outgoing.inert = true
+  await wait(340)
+  release()
+  outgoing.remove()
+  expect(!committed && !stale, 'Действие продолжается на исчезающей панели')
   app.go('horizon')
   app.part = 'cpu'
   app.opened = app.scan.findings[0].id

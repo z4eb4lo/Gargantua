@@ -89,7 +89,7 @@ async function check() {
   app.meal = { freed: 0, eaten: 2 ** 30, held: 2 ** 30, outcomes: [], drives: [], seconds: 2 }
   await delay(650)
   expect(!old() && /карантин/i.test(screen()) && !/прибавилось/i.test(screen()), 'Перенос обещает освободить место')
-  expect(/освобождено|в карантине/i.test(document.querySelector('.hole').innerText), 'У итоговой цифры нет назначения')
+  expect(/перенесено/i.test(document.querySelector('.hole').innerText), 'Цифра переноса выдана за освобождённое место или текущий остаток')
   app.meal = { ...app.meal, eaten: 0, held: 0, outcomes: [{ files: 0, skippedCount: 1, skipped: [{ path: 'example', reason: 'занят' }] }] }
   await delay(80)
   expect(!/комета|ни одного отказа/i.test(screen()), 'Отказ оформлен как успех')
@@ -138,6 +138,22 @@ async function check() {
   app.part = null
   app.machine = machine
   const { parts } = await load('hardware')
+  const part = id => parts().find(p => p.id === id)
+  const pulse = app.pulse, drives = app.drives
+  app.machine = { ...machine, gpuPower: null }
+  app.pulse = { ...pulse, gpu: { ...pulse.gpu, watts: 51 } }
+  expect(!JSON.stringify(part('gpu').specs).includes('130 Вт'), 'Неизвестный лимит мощности заменён заводским')
+  app.pulse = null
+  app.machine = { ...machine, gpu: null, firmware: { board: '', memory: [], biosVersion: '', biosDate: '0001-01-01' } }
+  expect(!/×16|PCIe 4\.0|января/.test(JSON.stringify(part('board'))), 'Плата показывает несуществующие линии и дату BIOS')
+  expect(!/undefined|0 ГБ/.test(part('ram').label + part('ram').brief) && !part('ram').specs.some(x => x.unit === 'МТ/с' && x.value === '0'), 'Без SMBIOS показана выдуманная память')
+  app.machine = machine
+  app.pulse = { ...pulse, memory: { total: 32 * 2 ** 30, available: 30 * 2 ** 30, standby: 512 * 2 ** 20 } }
+  expect(part('ram').specs.some(x => x.value === '512' && x.unit === 'МБ'), '512 МБ кэша названы гигабайтами')
+  app.drives = [{ letter: 'D', total: 930 * 2 ** 30, free: 500 * 2 ** 20 }]
+  expect(/500.*МБ.*930.*ГБ/.test(JSON.stringify(part('disk-D').specs[0])), 'Не различаются единицы свободного и полного объёма')
+  app.drives = drives
+  app.pulse = pulse
   const display = () => parts().find(p => p.id === 'screen')
   const mode = (hz, remote) => {
     app.machine = { ...app.machine, screen: { width: 2560, height: 1440, hz, remote }, bestHz: hz }

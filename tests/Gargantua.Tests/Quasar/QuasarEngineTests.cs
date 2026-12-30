@@ -191,9 +191,12 @@ public sealed class QuasarEngineTests : IDisposable
     [Fact]
     public void Switched_off_and_unneeded_stages_explain_themselves()
     {
-        var report = Engine(new Knob("a", this), new Knob("b", this, skip: "уже 260 Гц")).Ignite(On("a"));
+        var q = Engine(new Knob("a", this), new Knob("b", this, skip: "уже 260 Гц"));
+        var report = q.Ignite(On("a"));
 
         Assert.All(report, r => Assert.Equal(StageStatus.Skipped, r.Status));
+        Assert.False(q.IsOn);
+        Assert.Null(q.Now);
         Assert.Equal("выключена в настройках", report[0].Detail);
         Assert.Equal("уже 260 Гц", report[1].Detail);
         Assert.Empty(_log);

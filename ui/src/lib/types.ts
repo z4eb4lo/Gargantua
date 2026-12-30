@@ -47,7 +47,7 @@ export interface Machine {
   firmware: { biosVersion: string; biosDate: string; boardMaker: string; board: string; memory: MemoryModule[] }
   gpu: { name: string; driver: string; bios: string; pcieGen: number; pcieWidth: number; pcieMaxGen: number; pcieMaxWidth: number; bar1: number; vram: number; maxCoreMhz: number; maxMemoryMhz: number } | null
   gpuPower: { minWatts: number; maxWatts: number; defaultWatts: number; currentWatts: number } | null
-  screen: { width: number; height: number; hz: number; remote: boolean }; bestHz: number; disks: Disk[]; checks: Check[]
+  screen: { width: number; height: number; hz: number; remote: boolean }; bestHz: number; disks: Disk[]; gameDrive: string | null; checks: Check[]
 }
 
 export interface Measurement {
@@ -76,5 +76,5 @@ export interface Session {
 export interface Verdict { bottleneck: 'unknown' | 'gpu' | 'cpu' | 'cap' | 'mixed'; headline: string; detail: string; notes: { kind: string; text: string }[] }
 
 export interface Hello extends Vault {
-  version: string; preview: boolean; settings: Settings; autostart: boolean; quasar: Quasar; scan: Scan | null; lastMeal: Meal | null; sessions: Session[]; games: Game[]; bench: Measurement[]; drives: Drive[]
+  version: string; preview: boolean; settings: Settings; settingsError: string | null; autostart: boolean; quasar: Quasar; scan: Scan | null; lastMeal: Meal | null; sessions: Session[]; games: Game[]; bench: Measurement[]; drives: Drive[]
 }

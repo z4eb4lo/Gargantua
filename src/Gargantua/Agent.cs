@@ -112,6 +112,7 @@ public sealed class Agent : IDisposable
 
     public void Ignite() => Alone("включение квазара", stop =>
     {
+        if (Settings.Error is { } error) throw new InvalidOperationException(error);
         stop.ThrowIfCancellationRequested();
         Quasar.IgniteByHand();
         return true;

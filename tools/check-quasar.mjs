@@ -24,6 +24,12 @@ async function check() {
   expect(!active('button[role=switch]:enabled, .auto button:enabled, .hole button:enabled'), 'Окно просмотра позволяет менять профиль')
   expect(!/Удерживайте чёрную дыру|держите/i.test(document.querySelector('.hole').innerText + document.querySelector('.panel .top').innerText), 'В просмотре предлагается зажечь квазар')
   expect(!active('button[aria-label="Звук"]:enabled'), 'Можно менять настройки в режиме просмотра')
+  const initial = app.quasar
+  app.quasar = { ...initial, mood: 'off', report: initial.stages.map(s => ({ ...s, status: 'skipped', detail: 'уже 130 Вт' })) }
+  await delay(500)
+  expect(/без изменений|не изменил|пропущен/i.test(document.querySelector('.panel .top').innerText), 'Ни одна ступень не применилась, но об этом не сказано')
+  expect(/уже 130 Вт/.test(document.querySelector('[role=tabpanel]').innerText), 'Нет причин пропуска всех ступеней')
+  app.quasar = initial
   await tab('Игры')
   expect(!active('button[role=switch]:enabled'), 'В режиме просмотра доступны автозапуск и игры')
   await tab('Разгон')
@@ -70,6 +76,18 @@ async function check() {
   app.machine = { ...app.machine, gpuPower: null }
   await delay(100)
   expect(!inputs(), 'При недоступной видеокарте остались регулировки частот')
+  app.machine = { ...app.machine, gameDrive: 'D' }
+  app.bench = [{ disks: [{ letter: 'E', sequential: 6900, random: 111 }, { letter: 'D', sequential: 103, random: 15000 }] }]
+  await tab('Плацебо')
+  const explanation = () => document.querySelector('[role=tabpanel]').innerText
+  expect(/D:/.test(explanation()) && /103\s*МБ\/с/.test(explanation()) && !/6,9\s*ГБ\/с/.test(explanation()), 'За замер диска игры выдан самый быстрый накопитель')
+  app.machine = { ...app.machine, gameDrive: null }
+  app.pulse = null
+  await Promise.resolve()
+  expect(!/20\s*ГБ|лежит на NVMe|6,9\s*ГБ\/с/i.test(explanation()), 'Без датчиков и пути игры показаны вымышленные значения')
+  app.bench = [{ disks: [] }]
+  await delay(250)
+  expect(/Прогрев файлов/.test(explanation()) && !/\bNaN\b|undefined|Infinity/.test(explanation()), 'Замер без дисков сломал объяснение')
   return { total, problems }
 }
 

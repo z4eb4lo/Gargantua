@@ -11,6 +11,7 @@
 
   // Одна фраза о главном. Порядок важности: игра, найденный мусор, тесный диск.
   const word = $derived.by((): { head: string; text: string } => {
+    if (app.settingsError) return { head: 'Проверьте настройки.', text: app.settingsError }
     if (app.burning) return { head: app.quasar.game ? `Квазар для ${app.quasar.game.name}.` : 'Квазар горит.', text: app.quasar.byHand
       ? 'Вы включили игровой профиль вручную. Погасите квазар, чтобы вернуть настройки железа.'
       : 'Профиль действует до выхода из игры. В «Квазаре» видно, какие настройки железа изменились.' }
@@ -30,7 +31,7 @@
     const list: Line[] = []
     const genshin = app.games.find(g => g.id === 'genshin'), auto = app.settings.quasar.auto.includes('genshin')
     for (const c of app.machine?.checks ?? []) if ((c.grade === 'bad' || c.grade === 'warn') && c.goto !== 'accretion' && list.length < 2) list.push({ title: c.title, value: c.value, go: 'iron', tone: c.grade })
-    if (genshin) list.push({ title: 'Квазар для Genshin', value: auto ? (app.autostart ? 'зажжётся сам' : 'сам, пока я в трее') : 'только вручную', go: 'quasar', tone: auto ? 'good' : 'plain' })
+    if (genshin) list.push({ title: 'Квазар для Genshin', value: app.settingsError ? 'недоступен' : auto ? (app.autostart ? 'зажжётся сам' : 'сам, пока я в трее') : 'только вручную', go: 'quasar', tone: auto ? 'good' : 'plain' })
     const last = app.sessions[0]
     if (last) list.push({ title: 'Последний полёт', value: `${num(last.summary.fps)} FPS, 1 % ${num(last.summary.low1)}`, go: 'blackbox', tone: 'plain' })
     if (app.batches.length || app.quarantineIncomplete) list.push({ title: 'Карантин', value: app.quarantineIncomplete ? 'опись неполна' : app.interrupted ? 'проверьте остаток' : size(app.held), go: 'hawking', tone: app.interrupted || app.quarantineIncomplete ? 'warn' : 'plain' })
@@ -42,7 +43,7 @@
 <section>
   <div class="word">
     <h1 class="rise" style:--i={0}>{word.head}</h1>
-    <p class="rise" style:--i={2}>{word.text}</p>
+    <p class="rise" style:--i={2} role={app.settingsError ? 'alert' : undefined}>{word.text}</p>
   </div>
 
   <ul class="lines">
