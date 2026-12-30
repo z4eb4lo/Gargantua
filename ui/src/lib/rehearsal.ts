@@ -35,12 +35,12 @@ const start = (async () => {
   hello = await load<Hello>('hello'); scan = await load<Scan>('scan')
   settings = structuredClone(hello.settings); quasar = structuredClone(hello.quasar)
   if (seeded.includes('sessions')) sessions = [flight('s1', 0.1, 2460, true), flight('s2', 1.2, 3380, true), flight('s3', 2.1, 1900, false), flight('s4', 4.3, 5200, false)]
-  if (seeded.includes('quarantine')) batches = scan.findings.filter(f => f.method === 'quarantine' && f.selected).slice(0, 6).map((f, i) => batch(f, i * 1.3))
+  if (seeded.includes('quarantine')) batches = scan.findings.filter(f => f.method === 'quarantine').slice(0, 6).map((f, i) => batch(f, i * 1.3))
   if (seeded.includes('quasar')) { settings.quasar.off = []; await shine() }
   setInterval(pulse, 1000)
 })()
 
-const batch = (f: Finding, days = 0): Batch => ({ id: 'b' + f.id, kind: f.kind, title: f.title, at: new Date(Date.now() - days * 864e5).toISOString(), expires: new Date(Date.now() + (7 - days) * 864e5).toISOString(), bytes: f.gain, files: f.files, items: f.targets.map(t => t.path), count: f.targetCount })
+const batch = (f: Finding, days = 0): Batch => ({ id: 'b' + f.id, kind: f.kind, title: f.title, at: new Date(Date.now() - days * 864e5).toISOString(), pending: false, partial: false, bytes: f.gain, files: f.files, items: f.targets.map(t => t.path), count: f.targetCount })
 
 let beat = 0
 function pulse() {
@@ -108,7 +108,7 @@ async function devour(ids: string[]) {
   const report: Meal = { at: new Date().toISOString(), seconds: 184, freed, held, eaten: freed + held, outcomes, drives: scan.drives.map(d => ({ letter: d.letter, before: d.free, after: d.free + freed * ({ C: 0.2, D: 0.55, E: 0.25 }[d.letter] ?? 0), total: d.total })) }
   const done = new Set(outcomes.map(o => o.findingId))
   scan = { ...scan, findings: scan.findings.filter(f => !done.has(f.id)), drives: scan.drives.map(d => ({ ...d, free: report.drives.find(x => x.letter === d.letter)!.after })) }
-  return { report, scan, quarantine: batches }
+  return { report, scan, quarantine: batches, quarantineIncomplete: false }
 }
 
 async function tune() {
@@ -129,7 +129,7 @@ const verdict: Verdict = {
 }
 
 const commands: Record<string, (x: any) => unknown> = {
-  hello: () => ({ ...hello, settings, quasar, sessions: sessions.map(s => ({ ...s, samples: [] })), quarantine: batches, scan: seeded.includes('scan') ? scan : null, bench: seeded.includes('bench') ? hello.bench : hello.bench }),
+  hello: () => ({ ...hello, settings, quasar, sessions: sessions.map(s => ({ ...s, samples: [] })), quarantine: batches, quarantineIncomplete: false, scan: seeded.includes('scan') ? scan : null, bench: hello.bench }),
   machine: () => load<Machine>('machine'),
   background: () => load<Program[]>('background'),
   games: () => load<Game[]>('games'),
@@ -137,8 +137,8 @@ const commands: Record<string, (x: any) => unknown> = {
   devour: x => devour(x.ids),
   stop: () => { stopped = true },
   ignore: () => settings,
-  restore: x => { batches = batches.filter(b => b.id !== x.id); return { returned: 1, renamed: 0, failed: [], quarantine: batches } },
-  purge: async x => { await sleep(500); batches = batches.filter(b => b.id !== x.id); return { bytes: 0, files: 0, skippedCount: 0, quarantine: batches } },
+  restore: x => { batches = batches.filter(b => b.id !== x.id); return { returned: 1, renamed: 0, failed: [], quarantine: batches, quarantineIncomplete: false, drives: scan.drives } },
+  purge: async x => { await sleep(500); const files = batches.find(b => b.id === x.id)?.files ?? 0; batches = batches.filter(b => b.id !== x.id); return { files, skippedCount: 0, skipped: [], quarantine: batches, quarantineIncomplete: false, drives: scan.drives } },
   ignite: () => shine(),
   extinguish: async () => { quasar = { ...quasar, mood: 'extinguishing' }; emit('quasar', quasar); await sleep(700); return quasar = { ...quasar, mood: 'off', byHand: false, since: null, report: [] } },
   settings: x => settings = { ...settings, ...x, quasar: { ...settings.quasar, ...x.quasar } },

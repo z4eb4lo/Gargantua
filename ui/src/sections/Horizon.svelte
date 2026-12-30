@@ -1,7 +1,7 @@
 <script lang="ts">
   import Spark from '../parts/Spark.svelte'
   import Icon from '../parts/Icon.svelte'
-  import { day, left, num, size, split } from '../lib/format'
+  import { day, num, size, split } from '../lib/format'
   import { app } from '../lib/state.svelte'
   import type { Section } from '../lib/types'
 
@@ -11,9 +11,16 @@
 
   // Одна фраза о главном. Порядок важности: игра, найденный мусор, тесный диск.
   const word = $derived.by((): { head: string; text: string } => {
-    if (app.burning) return { head: app.quasar.game ? `${app.quasar.game.name} получает всё.` : 'Квазар горит.', text: 'Фон прижат к двум потокам, видеокарта на максимуме. Когда игра закроется, каждая настройка вернётся на своё место.' }
-    if (app.scan && app.gain > 5e8) return { head: `${size(app.gain)} уже никому не нужны.`, text: later > 1e8 ? `${size(now)} исчезнут сразу, ещё ${size(later)} неделю полежат в карантине: вдруг пригодятся.` : 'Всё это пересоздаётся само, поэтому исчезнет сразу.' }
-    if (app.scan) return { head: 'Чисто.', text: `Последний раз искал ${day(app.scan.at)}. Ничего стоящего не нашлось.` }
+    if (app.burning) return { head: app.quasar.game ? `Квазар для ${app.quasar.game.name}.` : 'Квазар горит.', text: app.quasar.byHand
+      ? 'Вы включили игровой профиль вручную. Погасите квазар, чтобы вернуть настройки железа.'
+      : 'Профиль действует до выхода из игры. В «Квазаре» видно, какие настройки железа изменились.' }
+    if (app.quarantineIncomplete) return { head: 'Проверьте карантин.', text: 'Часть описей недоступна. Подробности в разделе «Излучение».' }
+    if (app.scan && app.gain) return { head: `Выбрано ${size(app.gain)}.`, text: [
+      now ? `Сразу можно освободить около ${size(now)}.` : '',
+      later ? `В карантин уйдёт ${size(later)}. Эти файлы займут место до удаления вручную.` : 'Проверьте список в «Аккреции» перед очисткой.',
+    ].filter(Boolean).join(' ') }
+    if (app.scan?.findings.length) return { head: 'Поиск завершён.', text: 'Ничего не выбрано. Посмотрите находки и советы в «Аккреции».' }
+    if (app.scan) return { head: 'Чисто.', text: `По итогам поиска за ${day(app.scan.at)} в списке ничего не осталось.` }
     if (tight) return { head: `Диск ${tight.letter} задыхается.`, text: `Свободно ${size(tight.free)} из ${size(tight.total)}. Нажмите на дыру: она прочитает диски напрямую и найдёт, чем их разгрузить.` }
     return { head: 'Всё спокойно.', text: 'Нажмите на дыру, чтобы найти мусор.' }
   })
@@ -26,8 +33,7 @@
     if (genshin) list.push({ title: 'Квазар для Genshin', value: auto ? (app.autostart ? 'зажжётся сам' : 'сам, пока я в трее') : 'только вручную', go: 'quasar', tone: auto ? 'good' : 'plain' })
     const last = app.sessions[0]
     if (last) list.push({ title: 'Последний полёт', value: `${num(last.summary.fps)} FPS, 1 % ${num(last.summary.low1)}`, go: 'blackbox', tone: 'plain' })
-    const soon = [...app.batches].sort((a, b) => a.expires.localeCompare(b.expires))[0]
-    if (soon) list.push({ title: 'Карантин', value: `${size(app.batches.reduce((s, b) => s + b.bytes, 0))}, распад через ${left(soon.expires)}`, go: 'hawking', tone: 'plain' })
+    if (app.batches.length || app.quarantineIncomplete) list.push({ title: 'Карантин', value: app.quarantineIncomplete ? 'опись неполна' : app.interrupted ? 'проверьте остаток' : size(app.held), go: 'hawking', tone: app.interrupted || app.quarantineIncomplete ? 'warn' : 'plain' })
     return list
   })
   const gpu = $derived(app.pulse?.gpu), cpu = $derived(app.pulse?.cpu), memory = $derived(app.pulse?.memory)

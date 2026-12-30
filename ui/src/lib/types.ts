@@ -20,7 +20,8 @@ export interface DevourStep { findingId: string; stage: string; path: string | n
 export interface Skip { path: string; reason: string }
 export interface Outcome { findingId: string; title: string; method: Method; bytes: number; files: number; skippedCount: number; skipped: Skip[]; quarantineId: string | null }
 export interface Meal { at: string; seconds: number; freed: number; held: number; eaten: number; outcomes: Outcome[]; drives: { letter: string; before: number; after: number; total: number }[] }
-export interface Batch { id: string; kind: string; title: string; at: string; expires: string; bytes: number; files: number; items: string[]; count: number }
+export interface Batch { id: string; kind: string; title: string; at: string; pending: boolean; partial: boolean; bytes: number; files: number; items: string[]; count: number }
+export interface Vault { quarantine: Batch[]; quarantineIncomplete: boolean }
 
 export interface StageInfo { id: string; title: string; about: string }
 export interface StageReport { id: string; title: string; status: 'applied' | 'skipped' | 'failed' | 'reverted'; detail: string }
@@ -74,6 +75,6 @@ export interface Session {
 }
 export interface Verdict { bottleneck: 'unknown' | 'gpu' | 'cpu' | 'cap' | 'mixed'; headline: string; detail: string; notes: { kind: string; text: string }[] }
 
-export interface Hello {
-  version: string; settings: Settings; autostart: boolean; quasar: Quasar; scan: Scan | null; sessions: Session[]; quarantine: Batch[]; games: Game[]; bench: Measurement[]; drives: Drive[]
+export interface Hello extends Vault {
+  version: string; settings: Settings; autostart: boolean; quasar: Quasar; scan: Scan | null; sessions: Session[]; games: Game[]; bench: Measurement[]; drives: Drive[]
 }

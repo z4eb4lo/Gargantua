@@ -10,8 +10,8 @@
   import Row from '../parts/Finding.svelte'
 
   const GROUPS = [
-    { method: 'delete', name: 'Падает само', note: 'Пересоздаётся само или уже никому не принадлежит. Удалю сразу.' },
-    { method: 'quarantine', name: 'На орбите', note: 'Улики говорят, что это лишнее. Неделю полежит в карантине, вернуть можно одним нажатием.' },
+    { method: 'delete', name: 'Удалить сразу', note: 'Кэши и скачанные установщики. Удаление необратимо, файлы можно будет загрузить заново.' },
+    { method: 'quarantine', name: 'На орбите', note: 'Перенесу в карантин на том же диске. Файлы останутся там, пока вы не вернёте или не удалите их.' },
     { method: 'squeeze', name: 'Сжать, не удаляя', note: 'Файлы останутся на месте и будут открываться как раньше, только займут меньше.' },
     { method: 'advice', name: 'Далёкие', note: 'Большие и давно забытые. Сам не трогаю, решать вам.' },
   ] as const
@@ -23,7 +23,8 @@
   const gain = $derived(split(app.gain))
   const parts = $derived.by(() => {
     const by = (m: string) => app.selection.filter(f => f.method === m).reduce((s, f) => s + f.gain, 0)
-    return [[by('delete'), 'исчезнут сразу'], [by('quarantine'), 'в карантин на неделю'], [by('squeeze'), 'сожмутся']].filter(p => p[0] as number > 0).map(p => `${size(p[0] as number)} ${p[1]}`).join(', ')
+    return ([[by('delete'), 'удалить навсегда'], [by('quarantine'), 'в карантин'], [by('squeeze'), 'сэкономить сжатием']] as const)
+      .filter(([bytes]) => bytes > 0).map(([bytes, action]) => `${action}: ${size(bytes)}`).join(' · ')
   })
   const mode = $derived(app.job === 'scan' ? 'scan' : app.flying ? 'none' : app.meal ? 'meal' : app.scan ? 'list' : 'ask')
 
@@ -70,14 +71,14 @@
 
   {#if mode === 'ask'}
     <div class="intro">
-      <h1 class="rise">Ищу по уликам, а не по списку папок.</h1>
-      <p class="rise" style:--i={2}>Читаю таблицу файлов каждого диска напрямую: миллионы записей за полминуты. Потом выясняю, чья это вещь, когда её трогали, жива ли её копия и пересоздастся ли она сама. Пока вы не скажете, ничего не удаляю.</p>
+      <h1 class="rise">У каждой находки есть причина.</h1>
+      <p class="rise" style:--i={2}>Прочитаю оглавления дисков, найду копии и оценю, что можно сжать. Для каждой находки покажу, что с ней произойдёт. До вашего подтверждения файлы останутся на месте.</p>
     </div>
   {:else if mode === 'scan'}
     {const s = $derived(app.scanStep)}
     <div class="scan" in:fade={{ duration: 500, delay: 300 }}>
       <h2>{s?.stage}</h2>
-      <p class="mono"><Digits value={num(s?.files ?? 0)} /> файлов{#if app.found.length}, находок {num(app.found.length)}: {size(app.found.reduce((a, f) => a + f.gain, 0))}{/if}</p>
+      <p class="mono"><Digits value={num(s?.files ?? 0)} /> файлов{#if app.found.length}, проверяю находки: {num(app.found.length)}{/if}</p>
       <div class="tracks">
         {#each app.drives as d (d.letter)}<div><b>{d.letter}</b><i><u style:scale="{s?.drives[d.letter] ?? 0} 1"></u></i></div>{/each}
       </div>
@@ -88,7 +89,7 @@
       <div class="top">
         {#if app.job === 'devour'}
           {const step = $derived(app.devourStep)}
-          <div class="sum"><b class="thin"><Digits value={split(app.eaten).n} /></b><span>{split(app.eaten).unit}<br><small>съедено из {size(app.gain)}</small></span></div>
+          <div class="sum"><b class="thin"><Digits value={split(app.eaten).n} /></b><span>{split(app.eaten).unit}<br><small>обработано из {size(app.gain)}</small></span></div>
           <p class="path mono" aria-live="off">{step?.stage ?? 'Начинаю'}{#if step?.path}<br>{trail(step.path, 60)}{/if}</p>
         {:else}
           <div class="sum"><b class="thin"><Digits value={gain.n} /></b><span>{gain.unit}<br><small>выбрано из {size(edible)}</small></span></div>
@@ -115,11 +116,11 @@
         {#if app.job === 'devour'}
           <button class="pill wide" onclick={() => app.stop()}>Остановиться на этом</button>
         {:else}
-          <button class="eat" disabled={!app.gain} {@attach eat.on}>
+          <button class="eat" disabled={!app.gain || !!app.job || app.quarantineIncomplete} {@attach eat.on}>
             <i style:scale="{eat.share} 1"></i>
             <span>{app.gain ? `Держите, чтобы поглотить ${gain.n} ${gain.unit}` : 'Отметьте, что поглотить'}</span>
           </button>
-          <p class="mono">{parts || '\u00a0'}</p>
+          <p class="mono">{app.quarantineIncomplete ? 'Очистка приостановлена: проверьте опись карантина' : parts || '\u00a0'}</p>
         {/if}
       </div>
     </div>
@@ -127,10 +128,14 @@
     {const m = $derived(app.meal)}
     <div class="meal">
       <div>
-        <h1 class="rise">{RANKS[rankOf(m.eaten)]}.</h1>
+        <h1 class="rise">{m.eaten > 0 ? RANKS[rankOf(m.eaten)] : 'Ничего не изменилось'}.</h1>
         <p class="rise" style:--i={1}>
-          {#if m.freed > 0 || m.held === 0}На дисках прибавилось {size(Math.max(0, m.freed))}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.{/if}
-          {#if m.held}Ещё {size(m.held)} лежат в карантине и освободят место через неделю.{/if}
+          {#if m.eaten > m.held}
+            {#if m.freed > 0}На дисках прибавилось {size(m.freed)}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.
+            {:else}За время очистки свободного места не прибавилось. Windows учитывает запись из всех программ.{/if}
+          {/if}
+          {#if m.held}В карантине: {size(m.held)}. Место освободится после удаления вручную.{/if}
+          {#if !m.eaten}{skipped.length ? 'Проверьте причины пропусков перед повторным поиском.' : 'Операцию остановили до обработки файлов.'}{/if}
         </p>
         <div class="acts rise" style:--i={3}>
           <button class="pill" onclick={() => { app.meal = null }}>К списку</button>
@@ -146,11 +151,11 @@
         {/each}
         {#if skipped.length}
           <li class="left rise mono" style:--i={6}>
-            <details><summary>Не поддалось: {count(skipped.reduce((s, o) => s + o.skippedCount, 0), 'файл', 'файла', 'файлов')}</summary>
+            <details><summary>Пропущено: {count(skipped.reduce((s, o) => s + o.skippedCount, 0), 'объект', 'объекта', 'объектов')}</summary>
               {#each skipped as o}{#each o.skipped.slice(0, 3) as s}<p>{trail(s.path, 56)}<br><small>{s.reason}</small></p>{/each}{/each}
             </details>
           </li>
-        {:else}<li class="left rise mono" style:--i={6}>{files(m.outcomes.reduce((s, o) => s + o.files, 0))}, ни одного отказа</li>{/if}
+        {:else if m.eaten > 0}<li class="left rise mono" style:--i={6}>Обработано: {files(m.outcomes.reduce((s, o) => s + o.files, 0))}</li>{/if}
       </ul>
     </div>
   {/if}
@@ -230,6 +235,7 @@
   .drives .mono { text-align: right; color: var(--faint); }
   .drives em { font-style: normal; color: var(--paper); }
   .drives .left { display: block; color: var(--faint); }
-  .drives .left p { margin-top: 8px; font-size: 11.5px; }
+  .drives .left details { max-height: 28vh; overflow: auto; overflow-wrap: anywhere; }
+  .drives .left p { margin-top: 8px; font-size: 12px; }
   summary { cursor: pointer; }
 </style>

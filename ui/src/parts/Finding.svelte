@@ -45,7 +45,7 @@
     <div class="more" transition:slide={{ duration: 260 }}>
       <p>{f.why}</p>
       {#if facts.length}<ul class="facts">{#each facts as x}<li>{x}</li>{/each}</ul>{/if}
-      <p class="after"><b>{f.method === 'delete' ? 'Удалю сразу.' : f.method === 'quarantine' ? 'Уйдёт в карантин на неделю.' : f.method === 'squeeze' ? 'Сожму на месте.' : 'Только совет.'}</b> {f.after}</p>
+      <p class="after"><b>{f.method === 'delete' ? 'Удалю безвозвратно.' : f.method === 'quarantine' ? 'В карантин до вашего решения.' : f.method === 'squeeze' ? 'Сожму на месте.' : 'Только совет.'}</b> {f.after}</p>
       {#if f.targets.length > 1 || f.targets[0]?.twin}
         <ul class="paths mono">
           {#each shown as t (t.path)}
@@ -56,7 +56,7 @@
       {/if}
       <div class="acts">
         <button class="act" onclick={() => app.reveal(f.targets[0]?.path ?? f.anchor)}><Icon name="folder" size={17} />Показать в папке</button>
-        {#if f.method !== 'advice'}<button class="act" onclick={() => app.ignore(f)}><Icon name="undo" size={17} />Это не мусор</button>{/if}
+        {#if f.method !== 'advice'}<button class="act" disabled={!!app.job} onclick={() => app.ignore(f)}><Icon name="undo" size={17} />Это не мусор</button>{/if}
         <span class="mono">{ago(f.touched)}, {num(f.files)} шт.</span>
       </div>
     </div>

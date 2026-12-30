@@ -13,7 +13,8 @@ export class Hold {
   constructor(private readonly o: Options) {}
 
   private down() {
-    if (this.held || this.spent || this.o.able?.() === false) return
+    if (this.held || this.spent || document.hidden || this.o.able?.() === false) return
+    this.share = 0
     this.held = true
     this.last = performance.now()
     cancelAnimationFrame(this.frame)
@@ -25,6 +26,7 @@ export class Hold {
   }
 
   private step(now: number) {
+    if (this.held && (document.hidden || this.o.able?.() === false)) this.up()
     const dt = Math.min(0.05, (now - this.last) / 1000)
     this.last = now
     this.share = Math.min(1, Math.max(0, this.share + (this.held ? dt / this.o.seconds : -dt * 2.6)))
@@ -51,6 +53,16 @@ export class Hold {
     const unkey = (e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') this.up() }
     const pairs = [['pointerdown', down], ['pointerup', up], ['pointercancel', up], ['lostpointercapture', lost], ['keydown', key], ['keyup', unkey], ['blur', lost]] as [string, EventListener][]
     for (const [name, fn] of pairs) el.addEventListener(name, fn)
-    return () => { for (const [name, fn] of pairs) el.removeEventListener(name, fn); cancelAnimationFrame(this.frame); sound.letgo(); this.held = false; if (this.share > 0) { this.share = 0; this.o.move?.(0) } }
+    window.addEventListener('blur', up)
+    document.addEventListener('visibilitychange', up)
+    return () => {
+      for (const [name, fn] of pairs) el.removeEventListener(name, fn)
+      window.removeEventListener('blur', up)
+      document.removeEventListener('visibilitychange', up)
+      cancelAnimationFrame(this.frame)
+      sound.letgo()
+      this.up()
+      if (this.share > 0) { this.share = 0; this.o.move?.(0) }
+    }
   }
 }

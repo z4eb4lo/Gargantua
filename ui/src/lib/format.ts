@@ -39,13 +39,6 @@ export function ago(iso: string) {
   return `${count(Math.round(days / 365), 'год', 'года', 'лет')} назад`
 }
 
-export function left(iso: string) {
-  const hours = (+new Date(iso) - Date.now()) / 36e5
-  if (hours <= 0) return 'вот-вот'
-  if (hours < 23.5) return count(Math.max(1, Math.round(hours)), 'час', 'часа', 'часов')
-  return count(Math.round(hours / 24), 'день', 'дня', 'дней')
-}
-
 /** Длительность часами: 1:04:09 или 4:09. */
 export function span(seconds: number) {
   const s = Math.max(0, Math.floor(seconds)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60

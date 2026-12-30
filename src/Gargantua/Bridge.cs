@@ -37,14 +37,26 @@ public sealed class Bridge : IDisposable
         {
             ["hello"] = _ => Hello(),
             ["scan"] = _ => { var r = agent.RunScan(p => Event("scan", new { p.Fraction, p.Stage, p.Files, Drives = p.Drives.ToDictionary(d => d.Key.ToString(), d => d.Value), Found = p.Found is { } f ? Show(f) : null })); return Show(r); },
-            ["devour"] = x => { var r = agent.Devour(x.GetProperty("ids").EnumerateArray().Select(i => i.GetString()!).ToHashSet(), p => Event("devour", p)); return new { Report = Show(r), Scan = agent.Scan is { } s ? Show(s) : null, Quarantine = agent.Quarantine.List().Select(Show) }; },
+            ["devour"] = x =>
+            {
+                var r = agent.Devour(x.GetProperty("ids").EnumerateArray().Select(i => i.GetString()!).ToHashSet(), p => Event("devour", p));
+                return new { Report = Show(r), Scan = agent.Scan is { } s ? Show(s) : null, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete };
+            },
             ["stop"] = _ => { agent.StopCurrent(); return null; },
             ["ignore"] = x => { agent.Ignore(Text(x, "id")); return agent.Settings; },
             ["forgive"] = _ => { agent.Change(s => s with { Ignored = [] }); return agent.Settings; },
             ["reveal"] = x => { Reveal(Text(x, "path")); return null; },
             ["quarantine"] = _ => agent.Quarantine.List().Select(Show),
-            ["restore"] = x => { var r = agent.Alone("возврат из карантина", _ => agent.Quarantine.Restore(Text(x, "id"))); return new { r.Returned, r.Renamed, r.Failed, Quarantine = agent.Quarantine.List().Select(Show) }; },
-            ["purge"] = x => { var t = agent.Alone("удаление из карантина", stop => agent.Quarantine.Purge(Text(x, "id"), null, stop)); return new { t.Bytes, t.Files, t.SkippedCount, Quarantine = agent.Quarantine.List().Select(Show) }; },
+            ["restore"] = x =>
+            {
+                var r = agent.Alone("возврат из карантина", _ => agent.Quarantine.Restore(Text(x, "id")));
+                return new { r.Returned, r.Renamed, r.Failed, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Drives = Drives() };
+            },
+            ["purge"] = x =>
+            {
+                var t = agent.Alone("удаление из карантина", stop => agent.Quarantine.Purge(Text(x, "id"), null, stop));
+                return new { t.Bytes, t.Files, t.SkippedCount, t.Skipped, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Drives = Drives() };
+            },
             ["ignite"] = _ => { agent.Ignite(); return Quasar(); },
             ["extinguish"] = _ => { agent.Quasar.Extinguish(); return Quasar(); },
             ["settings"] = x => { agent.Change(s => Merge(s, x)); return agent.Settings; },
@@ -106,9 +118,20 @@ public sealed class Bridge : IDisposable
     object Hello() => new
     {
         Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), _agent.Settings, Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
-        Sessions = _agent.Sessions.List(), Quarantine = _agent.Quarantine.List().Select(Show), Games = Games(), Bench = _agent.Measurements.List(),
-        Drives = DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true }).Select(d => new { Letter = d.Name[..1], Total = d.TotalSize, Free = d.TotalFreeSpace }),
+        Sessions = _agent.Sessions.List(), Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Games = Games(), Bench = _agent.Measurements.List(),
+        Drives = Drives(),
     };
+
+    static object Drives() => DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true })
+        .Select(d => new { Letter = d.Name[..1], Total = d.TotalSize, Free = d.TotalFreeSpace });
+
+    object Batches(out bool incomplete)
+    {
+        var failed = false;
+        var batches = _agent.Quarantine.List(() => failed = true);
+        incomplete = failed;
+        return batches.Select(Show);
+    }
 
     object Machine()
     {
@@ -166,7 +189,7 @@ public sealed class Bridge : IDisposable
         Drives = r.Drives.Select(d => new { Letter = d.Key.ToString(), d.Value.Before, d.Value.After, Total = new DriveInfo($"{d.Key}:").TotalSize }),
     };
 
-    static object Show(Batch b) => new { b.Id, b.Kind, b.Title, b.At, b.Expires, b.Bytes, b.Files, Items = b.Items.Take(TargetsShown).Select(i => i.From), Count = b.Items.Count };
+    static object Show(Batch b) => new { b.Id, b.Kind, b.Title, b.At, b.Pending, b.Partial, b.Bytes, b.Files, Items = b.Items.Take(TargetsShown).Select(i => i.From), Count = b.Items.Count };
 
     static object Show(LatencyReport r) => new { r.Seconds, r.Calls, r.Worst, Drivers = r.Drivers.Take(14) };
 

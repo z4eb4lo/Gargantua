@@ -1,14 +1,15 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { ask, on } from './bridge'
 import { director } from './director'
+import { files } from './format'
 import { sound } from './sound'
 import type { Rank } from '../scene/comet'
 import type { PartId } from '../scene/twin'
 import type {
-    Batch, Check, DevourStep, Drive, Finding, Game, Hello, Latency, Machine, Meal, Measurement, Program, Pulse, Quasar, QuasarSettings, Scan, ScanStep, Section, Session, Settings, TuneResult, TuneStep, Verdict,
+    Batch, Check, DevourStep, Drive, Finding, Game, Hello, Latency, Machine, Meal, Measurement, Program, Pulse, Quasar, QuasarSettings, Scan, ScanStep, Section, Session, Settings, Skip, TuneResult, TuneStep, Vault, Verdict,
 } from './types'
 
-export type Job = 'scan' | 'devour' | 'bench' | 'tune' | 'xray'
+export type Job = 'scan' | 'devour' | 'bench' | 'tune' | 'xray' | 'quarantine'
 export type Course = 'waiting' | 'eating' | 'done' | 'kept'
 
 export const SECTIONS: { id: Section; name: string }[] = [
@@ -34,6 +35,9 @@ class App {
   quasar = $state.raw<Quasar>({ mood: 'off', byHand: false, since: null, game: null, report: [], stages: [] })
   sessions = $state.raw<Session[]>([])
   batches = $state.raw<Batch[]>([])
+  quarantineIncomplete = $state(false)
+  readonly held = $derived(this.batches.reduce((s, b) => s + b.bytes, 0))
+  readonly interrupted = $derived(this.batches.some(b => b.pending || b.partial))
   bench = $state.raw<Measurement[]>([])
   machine = $state.raw<Machine | null>(null)
   programs = $state.raw<Program[] | null>(null)
@@ -86,10 +90,11 @@ class App {
     on<Section>('section', s => this.go(s))
 
     const h = await ask<Hello>('hello')
-    Object.assign(this, { version: h.version, settings: h.settings, autostart: h.autostart, drives: h.drives, games: h.games, sessions: h.sessions, batches: h.quarantine, bench: h.bench })
+    Object.assign(this, { version: h.version, settings: h.settings, autostart: h.autostart, games: h.games, sessions: h.sessions, bench: h.bench })
     sound.on = h.settings.sound
     this.quasar = h.quasar
     if (h.scan) this.adopt(h.scan)
+    this.vault(h)
     this.ready = true
     this.inspect()
   }
@@ -166,7 +171,7 @@ class App {
   }
 
   async ignore(f: Finding) {
-    if (!this.scan) return
+    if (!this.scan || this.job) return
     const settings = await this.attempt(() => ask<Settings>('ignore', { id: f.id }))
     if (!settings) return
     this.settings = settings
@@ -177,20 +182,22 @@ class App {
 
   devour() {
     const ids = this.selection.map(f => f.id)
-    if (!ids.length || this.job) return
+    if (!ids.length || this.job || this.quarantineIncomplete) return
     this.courses.clear()
     for (const id of ids) this.courses.set(id, 'waiting')
     this.eaten = 0
     this.settled = 0
     void this.run('devour', async () => {
-      const r = await ask<{ report: Meal; scan: Scan | null; quarantine: Batch[] }>('devour', { ids })
-      this.batches = r.quarantine
-      await director.settled()
-      this.flying = true
-      const rank = rankOf(r.report.eaten)
-      sound.streak(1.7)
-      await new Promise<void>(land => director.comet(rank, land))
-      sound.impact(rank)
+      const r = await ask<Vault & { report: Meal; scan: Scan | null }>('devour', { ids })
+      this.vault(r)
+      if (r.report.eaten > 0 && this.visible && this.section === 'accretion') {
+        await director.settled()
+        this.flying = true
+        const rank = rankOf(r.report.eaten)
+        sound.streak(1.7)
+        await new Promise<void>(land => director.comet(rank, land))
+        sound.impact(rank)
+      }
       this.meal = r.report
       if (r.scan) this.adopt(r.scan, true)
       this.drives = r.report.drives.map(d => ({ letter: d.letter, total: d.total, free: d.after }))
@@ -216,18 +223,31 @@ class App {
     }
   }
 
-  async restore(b: Batch) {
-    const r = await this.attempt(() => ask<{ returned: number; renamed: number; failed: { path: string; reason: string }[]; quarantine: Batch[] }>('restore', { id: b.id }))
-    if (!r) return
+  private vault(r: Vault & { drives?: Drive[] }) {
     this.batches = r.quarantine
-    if (r.failed.length) this.say(`Вернулось ${r.returned}, не вышло ${r.failed.length}: ${r.failed[0].reason}`, true)
-    else { sound.back(); this.say(`«${b.title}» снова на месте`) }
+    this.quarantineIncomplete = r.quarantineIncomplete
+    if (r.drives) this.drives = r.drives
+  }
+  async restore(b: Batch) {
+    const r = await this.run('quarantine', () => ask<Vault & { returned: number; renamed: number; failed: Skip[] }>('restore', { id: b.id }))
+    if (!r) return
+    this.vault(r)
+    const renamed = r.renamed ? ` Под новым именем: ${r.renamed}.` : ''
+    if (r.failed.length) this.say(`Возвращено: ${r.returned}.${renamed} ${r.failed.map(f => f.reason).slice(0, 2).join('. ')}`, true)
+    else { sound.back(); this.say(`«${b.title}» снова на месте.${renamed}`) }
   }
   async purge(b: Batch) {
-    const r = await this.attempt(() => ask<{ bytes: number; files: number; skippedCount: number; quarantine: Batch[] }>('purge', { id: b.id }))
-    if (!r) return
-    this.batches = r.quarantine
+    if (b.pending || this.quarantineIncomplete) return false
+    const r = await this.run('quarantine', () => ask<Vault & { files: number; skippedCount: number; skipped: Skip[] }>('purge', { id: b.id }))
+    if (!r) return false
+    this.vault(r)
+    if (r.skippedCount) {
+      this.say(`Удалено: ${files(r.files)}. Пропущено: ${r.skippedCount}. ${r.skipped[0]?.reason ?? ''}`, true)
+      return false
+    }
     sound.gulp(0.7)
+    this.say(`Из карантина удалено: ${files(r.files)}.`)
+    return !r.quarantineIncomplete
   }
 
   // Квазар
