@@ -14,16 +14,23 @@ public sealed class HardwareStageTests
         public bool Stuck, Round, Unavailable, RoundReturn;
         public int? ResetCoreAtMemory;
         public Action? OnPowerRead;
+        public Action<bool>? OnOffsetRead, OnOffsetWrite;
+        public Action? OnPowerWrite;
         public GpuPowerRange Power()
         {
             OnPowerRead?.Invoke();
             return Unavailable ? throw new NvmlException("Power", 3, "недоступно") : new(110, Ceiling, Default, Watts);
         }
-        public GpuOffset Offset(bool memory) => new(memory ? Memory : Core, -500, 3000);
+        public GpuOffset Offset(bool memory)
+        {
+            OnOffsetRead?.Invoke(memory);
+            return new(memory ? Memory : Core, -500, 3000);
+        }
         public void SetPower(int watts)
         {
             Writes++;
             if (!Stuck) Watts = Round && watts == 140 ? 138 : RoundReturn && watts == 130 ? 128 : watts;
+            OnPowerWrite?.Invoke();
         }
         public void SetOffset(bool memory, int mhz)
         {
@@ -32,6 +39,7 @@ public sealed class HardwareStageTests
             if (memory) Memory = mhz; else Core = Round && mhz == 105 ? 90 : mhz;
             if (memory && mhz == ResetCoreAtMemory) Core = 0;
             if (!memory && RoundReturn && mhz == -30) Memory = 0;
+            OnOffsetWrite?.Invoke(memory);
         }
     }
 
@@ -405,6 +413,159 @@ public sealed class HardwareStageTests
             Assert.False(restarted.HasLeftovers);
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    static void Replay(bool power, Action<Card> fail, Action<Card> beforeRestart, Action<Card> recovered,
+        string diagnostic = "", bool locked = false)
+    {
+        var card = new Card();
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "quasar.json");
+        QuasarEngine Start() => new([power ? new GpuPowerStage(card) : new GpuClocksStage(card)], new(path));
+        try
+        {
+            var engine = Start();
+            Assert.Equal(StageStatus.Applied, Assert.Single(engine.Ignite(Game)).Status);
+            card.Writes = 0;
+            fail(card);
+            using (locked ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+            {
+                var report = Assert.Single(engine.Extinguish());
+                Assert.Equal(StageStatus.Failed, report.Status);
+                if (diagnostic != "") Assert.Contains(diagnostic, report.Detail);
+            }
+            Assert.True(engine.HasLeftovers);
+            Assert.True(File.Exists(path));
+            card.OnOffsetRead = card.OnOffsetWrite = null;
+            card.OnPowerRead = card.OnPowerWrite = null;
+            card.RoundReturn = card.Stuck = false;
+            beforeRestart(card);
+            card.Writes = 0;
+            var next = Start();
+            Assert.Equal(StageStatus.Reverted, Assert.Single(next.Recover()).Status);
+            recovered(card);
+            Assert.False(next.HasLeftovers);
+            Assert.Empty(Directory.GetFiles(folder));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Theory]
+    [InlineData(105, null, -30, false)]
+    [InlineData(45, null, 45, true)]
+    [InlineData(105, 15, 15, false)]
+    [InlineData(105, 105, 105, true)]
+    public void Failed_core_write_remembers_the_reset_and_respects_later_edits(int core, int? edit, int expected, bool locked)
+    {
+        Replay(false, card =>
+        {
+            card.Core = core;
+            card.ResetCoreAtMemory = 75;
+            card.OnOffsetWrite = memory =>
+            {
+                if (memory) return;
+                card.Core = 0;
+                throw new NvmlException("SetCore", 3, "отказ");
+            };
+        }, card =>
+        {
+            Assert.Equal((0, 75, 2), (card.Core, card.Memory, card.Writes));
+            if (edit.HasValue) card.Core = edit.Value;
+        }, card => Assert.Equal((expected, 75, edit.HasValue ? 0 : 1), (card.Core, card.Memory, card.Writes)), "SetCore", locked);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Failed_memory_write_still_restores_core_and_reports_first_failure(bool coreFails)
+    {
+        Replay(false, card => card.OnOffsetWrite = memory =>
+        {
+            if (memory)
+            {
+                card.Memory = 60;
+                throw new NvmlException("SetMemory", 3, "отказ");
+            }
+            if (coreFails) throw new NvmlException("SetCore", 3, "отказ");
+        }, card => Assert.Equal((-30, 60, 2), (card.Core, card.Memory, card.Writes)),
+            card => Assert.Equal((-30, 75), (card.Core, card.Memory)), "SetMemory");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(125)]
+    [InlineData(140)]
+    public void Failed_power_write_remembers_actual_limit_until_edited(int? edit)
+    {
+        Replay(true, card =>
+        {
+            card.RoundReturn = true;
+            card.OnPowerWrite = () => throw new NvmlException("SetPower", 3, "отказ");
+        }, card =>
+        {
+            Assert.Equal((128, 1), (card.Watts, card.Writes));
+            if (edit.HasValue) card.Watts = edit.Value;
+        }, card => Assert.Equal((edit ?? 130, edit.HasValue ? 0 : 1), (card.Watts, card.Writes)), "SetPower");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void First_bad_verification_gets_one_more_read_for_recovery(bool power, bool zero)
+    {
+        var reads = 0;
+        Replay(power, card =>
+        {
+            card.RoundReturn = true;
+            void Read()
+            {
+                if (++reads == 1 && !zero) throw new NvmlException("Read", 3, "отказ");
+                if (zero) card.Watts = reads == 1 ? 0 : 128;
+            }
+            card.OnPowerWrite = () => card.OnPowerRead = Read;
+            card.OnOffsetWrite = memory => { if (!memory) card.OnOffsetRead = m => { if (m) Read(); }; };
+        }, card =>
+        {
+            Assert.Equal(2, reads);
+            Assert.Equal(power ? 1 : 2, card.Writes);
+        }, card => Assert.Equal((130, -30, 75), (card.Watts, card.Core, card.Memory)), zero ? "" : "Read");
+    }
+
+    [Theory]
+    [InlineData(true, "unchanged")]
+    [InlineData(false, "unchanged")]
+    [InlineData(true, "missing")]
+    [InlineData(false, "invalid")]
+    [InlineData(true, "before")]
+    [InlineData(false, "before")]
+    public void Unconfirmed_return_keeps_original_retry_and_never_writes_after_failed_precheck(bool power, string fault)
+    {
+        var reads = 0;
+        Replay(power, card =>
+        {
+            card.Stuck = fault == "unchanged";
+            card.OnPowerRead = () =>
+            {
+                if (fault == "before" || fault == "missing" && card.Writes > 0)
+                {
+                    reads++;
+                    throw new NvmlException("Power", 3, "отказ");
+                }
+            };
+            card.OnOffsetRead = memory =>
+            {
+                if (!memory) return;
+                if (fault == "before" && ++reads == 2) throw new NvmlException("Offset", 3, "отказ");
+                if (fault == "invalid" && card.Writes == 2) { reads++; card.Memory = 4000; }
+            };
+        }, card =>
+        {
+            if (fault == "before") Assert.Equal(0, card.Writes);
+            if (fault is "missing" or "invalid") Assert.Equal(2, reads);
+            if (power) card.Watts = 140;
+            else (card.Core, card.Memory) = (105, 600);
+        }, card => Assert.Equal((130, -30, 75), (card.Watts, card.Core, card.Memory)));
     }
 
     [Fact]

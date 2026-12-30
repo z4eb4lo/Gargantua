@@ -131,13 +131,28 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
         if (!range.Contains(before) || !range.Contains(target))
             throw new InvalidDataException("Лимит мощности из quasar.json вне диапазона карты.");
         if (now != target || now == before) return;
-        gpu.SetPower(before);
-        var after = gpu.Power();
-        if (after.CurrentWatts == before) return;
-        const string message = "Карта не вернула прежний лимит";
-        if (after.CurrentWatts != now && after.Contains(after.CurrentWatts))
-            throw new StageRetryException(message, JsonSerializer.Serialize(new Power(before, after.CurrentWatts)));
-        throw new InvalidOperationException(message);
+        Exception? failure = null;
+        try { gpu.SetPower(before); }
+        catch (Exception e) { failure = e; }
+
+        // Даже при отказе драйвер мог изменить лимит. Повторяем только недостоверное чтение.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            GpuPowerRange after;
+            try
+            {
+                after = gpu.Power();
+                if (!after.Contains(after.CurrentWatts) || !after.Contains(before) || !range.Contains(after.CurrentWatts))
+                    throw new InvalidOperationException("Карта не сообщила текущий лимит мощности");
+            }
+            catch (Exception e) { failure ??= e; continue; }
+            if (after.CurrentWatts == before && failure is null) return;
+            if (after.CurrentWatts != now)
+                throw new StageRetryException(failure?.Message ?? "Карта не вернула прежний лимит",
+                    JsonSerializer.Serialize(new Power(before, after.CurrentWatts)));
+            break;
+        }
+        throw failure ?? new InvalidOperationException("Карта не вернула прежний лимит");
     }
 }
 
@@ -214,14 +229,42 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
         // Запись памяти может сбросить ядро. Сохраняем и ручную правку, замеченную до начала возврата.
         var targetCore = was.AppliedCore is null || core.Mhz == was.AppliedCore ? was.Core : core.Mhz;
         var targetMemory = was.AppliedMemory is null || memory.Mhz == was.AppliedMemory ? was.Memory : memory.Mhz;
-        try { Set(true, targetMemory); }
-        finally { Set(false, targetCore); }
-        var actual = Current(gpu);
-        if (actual.Core.Mhz == targetCore && actual.Memory.Mhz == targetMemory) return;
-        const string message = "Карта не вернула обе частоты";
-        if (actual.Core.Mhz != core.Mhz || actual.Memory.Mhz != memory.Mhz)
-            throw new StageRetryException(message, JsonSerializer.Serialize(new Was(targetCore, targetMemory, actual.Core.Mhz, actual.Memory.Mhz)));
-        throw new InvalidOperationException(message);
+        Exception? failure = null;
+        var started = false;
+        void Restore(bool isMemory, int target)
+        {
+            var current = gpu.Offset(isMemory);
+            if (Outside(current.Mhz, current) || Outside(target, current))
+                throw new InvalidOperationException("Частота вне диапазона карты");
+            if (current.Mhz == target) return;
+            started = true;
+            gpu.SetOffset(isMemory, target);
+        }
+
+        try { Restore(true, targetMemory); }
+        catch (Exception e) when (started) { failure = e; }
+        // После попытки записи памяти возвращаем ядро даже при исключении драйвера.
+        try { Restore(false, targetCore); }
+        catch (Exception e) when (started) { failure ??= e; }
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            (GpuOffset Core, GpuOffset Memory) actual;
+            try
+            {
+                actual = Current(gpu);
+                if (Outside(targetCore, actual.Core) || Outside(targetMemory, actual.Memory)
+                    || Outside(actual.Core.Mhz, core) || Outside(actual.Memory.Mhz, memory))
+                    throw new InvalidOperationException("Частота вне диапазона карты");
+            }
+            catch (Exception e) when (started) { failure ??= e; continue; }
+            if (actual.Core.Mhz == targetCore && actual.Memory.Mhz == targetMemory && failure is null) return;
+            if (actual.Core.Mhz != core.Mhz || actual.Memory.Mhz != memory.Mhz)
+                throw new StageRetryException(failure?.Message ?? "Карта не вернула обе частоты",
+                    JsonSerializer.Serialize(new Was(targetCore, targetMemory, actual.Core.Mhz, actual.Memory.Mhz)));
+            break;
+        }
+        throw failure ?? new InvalidOperationException("Карта не вернула обе частоты");
     }
 
     void Set(bool memory, int offset)
