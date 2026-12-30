@@ -44,8 +44,9 @@
 
 <div class={['hole', { flat, side: app.section === 'quasar' || app.section === 'hawking' || mode === 'hold' || mode === 'eating' }]} bind:this={el}>
   {#if share > 0}
-    <svg class="arc" viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true" transition:fade={{ duration: 200 }}>
-      <circle r="1.045" pathLength="1" style:stroke-dasharray="{share} 1" />
+    <!-- В мелких координатах Chromium оставляет разрыв даже при полном заполнении. -->
+    <svg class="arc" viewBox="-120 -120 240 240" aria-hidden="true" transition:fade={{ duration: 200 }}>
+      <circle r="105" pathLength="1" style:stroke-dasharray="{share} 1" />
     </svg>
   {/if}
   {#key mode}
@@ -116,21 +117,22 @@
   }
   .face { position: absolute; width: max(86px, var(--r) * 1.86); aspect-ratio: 1; translate: -50% -50%; pointer-events: none; }
   .face > * { padding-bottom: calc(var(--r) * var(--free) * 1.9); width: 100%; height: 100%; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(var(--r) * .055); pointer-events: auto; }
-  button:focus-visible { outline-offset: -6px; border-radius: 50%; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 50%; box-shadow: 0 0 0 4px var(--void); }
   b { font-weight: 170; }
   .big { font-size: calc(var(--r) * .58); }
-  .mid { font-size: calc(var(--r) * .36); }
+  .mid { font-size: calc(var(--r) * .32); }
   .call { font-size: clamp(19px, calc(var(--r) * .165), 40px); font-weight: 250; letter-spacing: -.02em; line-height: 1.15; }
   .verb { font-size: clamp(12px, calc(var(--r) * .23), 26px); font-weight: 400; line-height: 1.22; }
   .danger { color: var(--danger); }
   small { color: var(--soft); font-size: clamp(11.5px, calc(var(--r) * .066), 15px); line-height: 1.5; }
-  .hint { color: var(--soft); text-wrap: balance; }
+  .hint { max-width: 86%; color: var(--soft); text-wrap: balance; }
   .rest { display: block; }
   /* При отдалении надписи остаются у центра тени, даже когда кольцо уже кнопки. */
   .hole:global([data-tiny]) .face > * { gap: 1px; padding-bottom: calc(var(--r) * var(--free)); }
   .hole:global([data-tiny]) .call { font-size: clamp(12px, var(--r) * .27, 19px); font-weight: 400; }
   .hole:global([data-tiny]) small { font: 380 12px/1.15 var(--sans); color: var(--text); }
   .hole:global([data-tiny]) .big { font-size: max(17px, var(--r) * .52); font-weight: 320; }
+  .hole .face > button:has(.mid, .hint) { padding-bottom: calc(var(--r) * var(--free) * .8); }
   /* Луч и диск могут проходить прямо за штрихами букв. */
   b, small {
     --shade: 0 0 2px var(--void), 0 0 5px var(--void);
@@ -142,6 +144,7 @@
   }
   button b { transition: text-shadow .5s; }
   button:hover b { text-shadow: var(--shade), 0 0 32px color-mix(in srgb, var(--accent) 75%, transparent); }
-  .arc { position: absolute; width: calc(var(--r) * 2.4); height: calc(var(--r) * 2.4); translate: -50% -50%; rotate: -90deg; pointer-events: none; overflow: visible; }
-  .arc circle { fill: none; stroke: var(--paper); stroke-width: .022px; stroke-linecap: round; filter: drop-shadow(0 0 .06px var(--accent)) drop-shadow(0 0 .16px var(--accent)); }
+  .arc { position: absolute; width: max(120px, var(--r) * 2.4); aspect-ratio: 1; translate: -50% -50%; rotate: -90deg; pointer-events: none; overflow: visible; z-index: 1; }
+  .flat .arc { width: calc(var(--r) * 2.6); }
+  .arc circle { fill: none; stroke: var(--paper); stroke-width: 2.2px; stroke-linecap: round; filter: drop-shadow(0 0 6px var(--accent)) drop-shadow(0 0 2px var(--void)); }
 </style>

@@ -54,8 +54,7 @@ async function check(scenario) {
       const target = el('.hole .face:not([inert]) > *')
       const box = target.getBoundingClientRect()
       const text = target.innerText.replace(/\s+/g, ' ')
-      const min = far ? 45 : 72
-      expect(visible(target) && box.width >= min && box.height >= min, `${name}: цель недоступна или уменьшилась`)
+      expect(visible(target) && box.width >= 86 && box.height >= 86, `${name}: цель недоступна или уменьшилась`)
       if (label) expect(target.matches('button:enabled') && label.test(text), `${name}: нет команды «${text}»`)
       if (hint) expect(hint.test(text), `${name}: нет подсказки «${text}»`)
       const range = document.createRange()
@@ -75,6 +74,47 @@ async function check(scenario) {
       if (!label) expect(lines.size <= 2, `${name}: ${lines.size} строки`)
       return target
     }
+    const { eat, light } = await load('holds')
+    const press = async (button, hold, name) => {
+      button.focus()
+      const box = button.getBoundingClientRect()
+      const distance = r => Math.hypot(r.left + r.width / 2 - box.left - box.width / 2, r.top + r.height / 2 - box.top - box.height / 2)
+      // Берём середины отдельных знаков, без пустых углов строки.
+      const range = document.createRange()
+      const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT)
+      let outer = 0
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (let i = 0; i < node.length; i++) {
+          if (!node.data[i].trim()) continue
+          range.setStart(node, i)
+          range.setEnd(node, i + 1)
+          outer = Math.max(outer, distance(range.getBoundingClientRect()))
+        }
+      }
+      const style = getComputedStyle(button)
+      const focus = box.width / 2 + parseFloat(style.outlineOffset)
+      expect(button.matches(':focus-visible') && parseFloat(style.outlineWidth) > 0 && outer > 0 && focus > outer + 2,
+        `${name}: фокус ${focus.toFixed(1)} px, знаки до ${outer.toFixed(1)} px`)
+      const mood = app.quasar.mood
+      const key = type => button.dispatchEvent(new KeyboardEvent(type, { key: ' ', bubbles: true, cancelable: true }))
+      key('keydown')
+      try {
+        const end = performance.now() + 4000
+        while (hold.held && hold.share < .72 && performance.now() < end) await new Promise(requestAnimationFrame)
+        const circle = el('.hole .arc circle')
+        const arc = circle?.getBoundingClientRect()
+        const radius = arc?.width / 2
+        const paint = circle && getComputedStyle(circle)
+        expect(hold.held && hold.share >= .72 && hold.share < .8 && circle?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+          paint.stroke !== 'none' && parseFloat(paint.strokeWidth) > 0 && parseFloat(paint.strokeOpacity) > 0 &&
+          Math.abs(parseFloat(paint.strokeDasharray) - hold.share) < .001,
+          `${name}: нет видимого промежуточного прогресса`)
+        expect(arc && distance(arc) < 1 && radius >= box.width / 2 && radius > outer + 2 && radius > focus + 3,
+          `${name}: дуга ${radius.toFixed(1)} px, кнопка ${box.width / 2} px, знаки до ${outer.toFixed(1)} px`)
+      } finally { key('keyup') }
+      expect(await until(() => !hold.held && !hold.share && !el('.hole .arc')) && !app.job && !app.meal && app.quasar.mood === mood,
+        `${name}: удержание не отменено`)
+    }
     const initial = app.quasar
     for (const far of [false, true]) {
       app.quasar = initial
@@ -91,10 +131,10 @@ async function check(scenario) {
       app.toggle(app.scan.findings.find(f => f.method === 'delete'), true)
       const review = await measure(far, 'проверка', /Проверить выбор/)
       review.click()
-      await measure(far, 'подтверждение', /Удалить/, /держите/)
+      await press(await measure(far, 'подтверждение', /Удалить/, /держите/), eat, `Удалить, far=${far}`)
       app.go('quasar')
       app.quasar = { ...initial, mood: 'on', byHand: true, since: new Date(Date.now() - 43883000).toISOString() }
-      await measure(far, 'таймер', /\d\d:\d\d:\d\d/, /держите.*погасить/i)
+      await press(await measure(far, 'таймер', /\d\d:\d\d:\d\d/, /держите.*погасить/i), light, `Таймер, far=${far}`)
     }
     return result()
   }
@@ -246,7 +286,8 @@ for (const scenario of cases.length ? cases : ['disabled', 'engine', 'hidden', '
   const go = `http://localhost:5199/?speed=40&with=scan&k=${Date.now()}`
   const media = ['calm', 'dial'].includes(scenario) ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : []
   const size = ['disabled', 'dial'].includes(scenario) ? [1084, 692] : [1100, 700]
-  const input = JSON.stringify([{ size, media, go, before: fail[scenario], wait: 1050 }, { eval: `(${check})('${scenario}')` }, { media: [], go: 'about:blank' }])
+  const key = scenario === 'dial' ? { key: 'Tab', vk: 9 } : {}
+  const input = JSON.stringify([{ size, media, go, before: fail[scenario], wait: 1050 }, { ...key, eval: `(${check})('${scenario}')` }, { media: [], go: 'about:blank' }])
   const log = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 35000 }).trim()
   console.log(log)
   const line = log.split('\n').find(l => l.startsWith('{"scenario"'))
