@@ -2,9 +2,24 @@
   Проверяет установку и откат на временных файлах и настоящих ярлыках.
   Планировщик заменён объектом в памяти. Сначала соберите хост в Debug или передайте -Published.
 #>
-param([string]$Published = "$PSScriptRoot\..\src\Gargantua\bin\Debug\net10.0-windows\win-x64")
+param([string]$Published = "$PSScriptRoot\..\src\Gargantua\bin\Debug\net10.0-windows\win-x64",
+      [switch]$LegacyDirectoryOnly)
 
 $ErrorActionPreference = 'Stop'
+if ($LegacyDirectoryOnly) {
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    # Прежний Open возвращал дескриптор без свойства Exists.
+    Add-Type -TypeDefinition @'
+using Microsoft.Win32.SafeHandles;
+namespace Gargantua {
+    public static class DeploymentDirectory {
+        public static SafeFileHandle Open(string path) {
+            return new SafeFileHandle(System.IntPtr.Zero, false);
+        }
+    }
+}
+'@
+}
 . "$PSScriptRoot\Deployment.ps1"
 $names = 'Gargantua.exe', 'WebView2Loader.dll'
 foreach ($name in $names) { if (-not [IO.File]::Exists("$Published\$name")) { throw "Нужен файл $Published\$name" } }
@@ -65,6 +80,35 @@ function Check([string]$title, [scriptblock]$action) {
 }
 
 try {
+    if ($LegacyDirectoryOnly -or ('Gargantua.DeploymentDirectory' -as [type])) {
+        foreach ($case in @(
+            @{ Name = 'опись'; File = 'Состояние\quarantine\record.json'; Reason = 'В карантине остались описи.*' }
+            @{ Name = 'журнал'; File = 'Состояние\quasar.json'; Reason = 'Остался журнал квазара.*' }
+            @{ Name = 'хранилище'; File = '$Gargantua\item'; Reason = 'Хранилище карантина не пусто.*' }
+        )) {
+            Check "Старый тип: $($case.Name)" {
+                [void][IO.Directory]::CreateDirectory((Get-GargantuaVaults))
+                $sample = Join-Path $base $case.File
+                [IO.File]::WriteAllText($sample, 'keep')
+                $tasks.Current = $ours
+                $reason = $null
+                try { Uninstall } catch { $reason = $_.Exception.Message }
+                Assert ($null -ne $reason) 'Удаление разрешено'
+                Assert ($reason -like $case.Reason) "Неожиданный отказ: $reason"
+                Unchanged
+                Assert ($tasks.Current -eq $ours) 'Изменена задача'
+                Assert ([IO.File]::ReadAllText($sample) -eq 'keep') 'Изменён образец'
+            }
+        }
+        if ($LegacyDirectoryOnly) {
+            "Старый тип: успешно $passed, ошибок $($problems.Count)"
+            if ($problems.Count) { $problems; throw 'Ошибка после обновления' }
+            return
+        }
+    } else {
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -File $PSCommandPath -Published $Published -LegacyDirectoryOnly
+        if ($LASTEXITCODE) { throw 'Ошибка проверки со старым типом' }
+    }
     Check 'Установка и удаление' {
         Assert (@(Get-ChildItem -LiteralPath $target -Force).Count -eq 2) 'В папке программы лишние файлы'
         foreach ($link in $links) {

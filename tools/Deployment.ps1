@@ -136,7 +136,7 @@ function Get-GargantuaVaults {
 
 # Проверяем тип по тому же дескриптору, который запрещает переименование до конца чтения.
 function Open-GargantuaDirectory([string]$path) {
-    if (-not ('Gargantua.DeploymentDirectory' -as [type])) {
+    if (-not ('Gargantua.DeploymentDirectoryChain' -as [type])) {
         Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
 using System.ComponentModel;
@@ -146,7 +146,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 namespace Gargantua {
-    public sealed class DeploymentDirectory : IDisposable {
+    public sealed class DeploymentDirectoryChain : IDisposable {
         readonly Stack<SafeFileHandle> pins = new Stack<SafeFileHandle>();
         public bool Exists { get; private set; }
 
@@ -154,12 +154,12 @@ namespace Gargantua {
             while (pins.Count != 0) pins.Pop().Dispose();
         }
 
-        public static DeploymentDirectory Open(string path) {
+        public static DeploymentDirectoryChain Open(string path) {
             string root = Path.GetPathRoot(path);
             if (root == null || root.Length != 3 || root[1] != ':' || root[2] != '\\' ||
                 !String.Equals(path, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Ожидался полный локальный путь.");
-            var chain = new DeploymentDirectory();
+            var chain = new DeploymentDirectoryChain();
             try {
                 chain.pins.Push(Pin(root, false));
                 string current = root;
@@ -209,7 +209,7 @@ namespace Gargantua {
 }
 '@
     }
-    return [Gargantua.DeploymentDirectory]::Open($path)
+    return [Gargantua.DeploymentDirectoryChain]::Open($path)
 }
 
 function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links, $tasks) {
