@@ -26,6 +26,7 @@ async function check() {
   await delay(500)
   expect(page().includes(first.gameName), 'При одной игре не видно её названия')
   expect(!el('.versus'), 'В сравнении засчитано время свёрнутого окна')
+  expect(document.documentElement.scrollWidth === innerWidth, `Архив увеличил ширину окна с ${innerWidth} до ${document.documentElement.scrollWidth}`)
   const mixed = { ...header('s2', true, 450, 225, 125), mixed: true }
   app.sessions = [lit, mixed, dark]
   await delay(80)
@@ -37,6 +38,11 @@ async function check() {
   const word = el('.word')
   expect([...word.querySelectorAll('li')].every(li => li.getBoundingClientRect().height > 0), 'В низком окне скрыты замечания о железе')
   expect(word.getBoundingClientRect().bottom <= el('.flight').getBoundingClientRect().top + 1, 'Текст заходит на график')
+  const score = el('.score').getBoundingClientRect()
+  expect([...el('.score').querySelectorAll('dd,dt,.versus span,.versus small')].every(node => {
+    const r = node.getBoundingClientRect()
+    return r.left >= score.left - 1 && r.right <= score.right + 1 && r.bottom <= el('.flight canvas').getBoundingClientRect().top
+  }), 'Сводка и сравнение профилей выходят за границы колонки')
   expect(word.scrollHeight <= word.clientHeight + 1 || getComputedStyle(word).overflowY === 'auto', 'До части замечаний не прокрутить')
   expect(el('.flight canvas').clientHeight >= 145, 'График не помещается в окно')
   const graph = el('.flight [role=slider]')
@@ -61,8 +67,9 @@ async function check() {
   await delay(60)
   expect(!el('.log button.danger:enabled'), 'Просмотр позволяет стереть запись')
   app.preview = false
-  app.sessions = [lit, { ...dark, id: 'недоступная' }, dark]
+  app.sessions = [lit, { ...dark, id: 'недоступная', activeSeconds: 0 }, dark]
   await delay(80)
+  expect(/—|время недоступно/i.test(log()[1].querySelector('small').innerText) && !/1\s*мин/.test(log()[1].innerText), 'Неподтверждённое время старой записи показано как минута игры')
   log()[1].click()
   await delay(500)
   expect(!el('.flight canvas') && !el('.score'), 'Показаны данные предыдущей записи при ошибке чтения')

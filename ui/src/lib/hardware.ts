@@ -1,6 +1,6 @@
 // Что рассказать о каждой детали: короткая подпись в облаке и живые показания в крупном плане.
 import type { PartId } from '../scene/twin'
-import { day, num, size, split } from './format'
+import { day, knownBytes, num, size, split } from './format'
 import { app } from './state.svelte'
 import type { Disk, Grade } from './types'
 
@@ -16,7 +16,11 @@ export const age = (hours: number) => hours > YEAR ? { value: num(hours / YEAR, 
 export const slot = (s: string) => { const m = /Channel(\w).*DIMM(\d)/i.exec(s); return m ? m[1] + (Number(m[2]) + 1) : s }
 
 function disk(d: Disk): Omit<Part, 'grade'> {
-  const drive = app.drives.find(x => x.letter === d.letters), score = app.bench[0]?.disks.find(x => x.letter === d.letters), h = d.health
+  const drive = app.drives.find(x => x.letter === d.letters && knownBytes(x.total, x.free))
+  const score = app.bench[0]?.disks.find(x => x.letter === d.letters), h = d.health
+  const id = `disk-${d.letters}` as PartId
+  const link = app.machine?.checks.find(c => c.id === 'nvme-slot' && c.part === id)?.value
+  const nvme = link?.startsWith('PCIe ') ? `NVMe, ${link}` : 'NVMe'
   const specs: Spec[] = []
   if (drive) { const s = split(drive.free); specs.push({ name: 'Свободно', value: s.n, unit: `${s.unit} из ${size(drive.total)}` }) }
   if (h?.temperature != null) specs.push({ name: 'Нагрев', value: `${h.temperature}°` })
@@ -25,8 +29,8 @@ function disk(d: Disk): Omit<Part, 'grade'> {
   if (h?.writtenBytes) specs.push({ name: 'Записано', value: num(h.writtenBytes / 1e12), unit: 'ТБ' })
   if (score) specs.push(score.sequential >= 1000 ? { name: 'Чтение', value: num(score.sequential / 1000, 1), unit: 'ГБ/с' } : { name: 'Чтение', value: num(score.sequential), unit: 'МБ/с' }, score.random >= 1000 ? { name: 'Отклик', value: num(score.random / 1000, 1), unit: 'мс' } : { name: 'Отклик', value: num(score.random), unit: 'мкс' })
   return {
-    id: `disk-${d.letters}` as PartId, tab: `${d.letters}:`, label: `${d.letters}: ${d.kind === 'nvme' ? 'NVMe' : d.kind === 'hdd' ? 'жёсткий диск' : 'SSD'}`, brief: drive ? `свободно ${size(drive.free)}` : size(d.size),
-    full: d.model.replace(/^(KINGSTON) SKC3000S1024G$/, 'Kingston KC3000').replace(/^WDC (WD\w+)-.*/, 'WD Blue $1'), note: { nvme: 'NVMe, PCIe 4.0', sata: 'твердотельный, SATA', hdd: 'жёсткий диск, 7200 об/мин' }[d.kind], specs,
+    id, tab: `${d.letters}:`, label: `${d.letters}: ${d.kind === 'nvme' ? 'NVMe' : d.kind === 'hdd' ? 'жёсткий диск' : 'SSD'}`, brief: drive ? `свободно ${size(drive.free)}` : d.size > 0 ? size(d.size) : 'нет данных',
+    full: d.model.replace(/^(KINGSTON) SKC3000S1024G$/, 'Kingston KC3000').replace(/^WDC (WD\w+)-.*/, 'WD Blue $1'), note: { nvme, sata: 'твердотельный, SATA', hdd: 'жёсткий диск' }[d.kind], specs,
   }
 }
 
@@ -62,13 +66,17 @@ export function parts(): Part[] {
   list.push({
     id: 'cpu', tab: 'Процессор', label: cpu, brief: brief || `${m.cores} ядер`, full: `Core ${cpu}`, note: `${m.cores} ядер, ${m.threads} потоков, множитель заперт`, specs,
   })
-  const total = m.firmware.memory.reduce((s, x) => s + x.bytes, 0) || p?.memory.total, speed = m.firmware.memory[0]?.actualMts, test = app.bench[0]?.memory
-  const capacity = total ? `${num(total / GIB)} ГБ` : 'Память'
+  const modules = m.firmware.memory, test = app.bench[0]?.memory
+  const total = modules.reduce((s, x) => s + x.bytes, 0) || p?.memory.total
+  const speed = modules.length && modules.every(x => x.actualMts > 0) ? Math.min(...modules.map(x => x.actualMts)) : 0
+  const memory = p && knownBytes(p.memory.total, p.memory.available) ? p.memory : null
+  const capacity = total && total > 0 ? `${num(total / GIB)} ГБ` : 'Память'
   const amount = (name: string, bytes: number) => { const { n, unit } = split(bytes); return { name, value: n, unit } }
   list.push({
-    id: 'ram', tab: 'Память', label: capacity, brief: p ? `занято ${size(p.memory.total - p.memory.available)}` : speed ? `${speed} МТ/с` : 'нет данных', full: `${capacity} DDR4`, note: m.firmware.memory.map(x => `${slot(x.slot)} ${x.maker}`).join(', '),
+    id: 'ram', tab: 'Память', label: capacity, brief: memory ? `занято ${size(memory.total - memory.available)}` : speed ? `${speed} МТ/с` : 'нет данных', full: `${capacity} DDR4`, note: modules.map(x => `${slot(x.slot)} ${x.maker}`).join(', '),
     specs: [
-      ...(p ? [amount('Занято', p.memory.total - p.memory.available), amount('Под кэшем', p.memory.standby)] : []),
+      ...(memory ? [amount('Занято', memory.total - memory.available)] : []),
+      ...(memory && knownBytes(memory.total, memory.standby) ? [amount('Под кэшем', memory.standby)] : []),
       ...(speed ? [{ name: 'Скорость', value: num(speed), unit: 'МТ/с' }] : []), ...(test ? [{ name: 'Задержка', value: num(test.ram), unit: 'нс' }, { name: 'Полоса', value: num(test.bandwidth), unit: 'ГБ/с' }] : []),
     ],
   })

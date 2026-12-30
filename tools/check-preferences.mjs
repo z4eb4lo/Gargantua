@@ -129,6 +129,22 @@ async function check(broken) {
     host.delayed = { cmd, ready, pending: new Promise(resolve => { release = resolve }) }
     return { started, release }
   }
+  // В четырёх записях стенда активны 2370, 3260, 1840 и 4990 секунд.
+  const played = () => app.games.find(g => g.id === 'genshin').seconds
+  expect(played() === 12460, 'Время игры не учитывает запись, полученную во время запуска')
+  app.go('blackbox')
+  await until(() => el('main .log li'))
+  const archive = delayNext('forget')
+  const removal = app.forget('s4', app.sessions[3].started)
+  await archive.started
+  const fresh = { ...app.sessions[0], id: 's5', activeSeconds: 120, seconds: 180, started: new Date().toISOString() }
+  emit('session', fresh)
+  emit('session', { ...fresh })
+  expect(played() === 12580, 'Игровое время после события устарело или двойное')
+  archive.release()
+  expect(await removal && app.sessions.map(s => s.id).join() === 's5,s1,s2,s3', 'Ответ удаления скрыл новую запись или вернул удалённую')
+  expect(played() === 7590, 'После удаления время игры расходится с архивом')
+  el('.notice button')?.click()
   const original = app.settings.quasar
   const { light } = await import(performance.getEntriesByType('resource').find(e => e.name.includes('/src/lib/holds.ts')).name)
   const start = () => el('.auto .link')
@@ -136,6 +152,12 @@ async function check(broken) {
   app.go('quasar')
   await app.change({ sound: true, quasar: { off: ['gpu-clocks'], auto: ['genshin'], coreOffset: 0, memoryOffset: 0, record: true } })
   expect(await until(() => start() && el('.hole button')), 'Нет предложения автозапуска')
+  const tab = name => [...document.querySelectorAll('main [role=tab]')].find(t => t.innerText === name)
+  tab('Игры')?.click()
+  await wait(120)
+  const gameRow = [...document.querySelectorAll('main li')].find(li => li.querySelector('h3')?.textContent === 'Genshin Impact')
+  expect(/2,1\s*ч в записях/.test(gameRow?.innerText), 'В разделе «Игры» осталось неверное время Genshin')
+  tab('Ступени')?.click()
   const startup = delayNext('autostart')
   start()?.click()
   await startup.started

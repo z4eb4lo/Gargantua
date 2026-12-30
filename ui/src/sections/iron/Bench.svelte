@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ago, clamp, clock, num } from '../../lib/format'
+  import { ago, clamp, clock, count, num } from '../../lib/format'
   import { app } from '../../lib/state.svelte'
   import Digits from '../../parts/Digits.svelte'
 
@@ -14,7 +14,8 @@
   const insight = $derived.by(() => {
     if (!now?.disks.length) return ''
     const by = [...now.disks].sort((a, b) => a.random - b.random), [fast, slow] = [by[0], by[by.length - 1]]
-    return slow.random / fast.random > 3 ? `Мелочь диск ${fast.letter} находит в ${num(slow.random / fast.random)} раз быстрее, чем ${slow.letter}. Всё, что запускаете часто, держите на ${fast.letter}.` : ''
+    const ratio = slow.random / fast.random
+    return ratio > 3 ? `Задержка при чтении случайного блока 4 КБ на диске ${fast.letter} примерно в ${count(Math.round(ratio), 'раз', 'раза', 'раз')} меньше, чем на диске ${slow.letter}.` : ''
   })
   const dip = $derived(now && now.cpu.dip < now.cpu.mhz * 0.97)
 </script>
@@ -47,12 +48,12 @@
         <li><span>{d.letter}:</span><div><i style:scale="{log(d.sequential, 20, 9000)} 1"></i></div><b>{speed(d.sequential)}</b><small class="mono">отклик {us(d.random)}</small></li>
       {/each}
     </ul>
-    {#if insight}<p>{insight}</p>{/if}
+    {#if !now.disks.length}<p>Нет замеров дисков.</p>{:else if insight}<p>{insight}</p>{/if}
   </section>
 
   <section class="rise" style:--i={5}>
     <h2>Процессор под полной нагрузкой</h2>
-    <p><strong>{num(now.cpu.mhz)} МГц</strong>{dip ? `, но проваливался до ${num(now.cpu.dip)}. Похоже на перегрев или предел питания.` : ', ровно, без провалов.'} Все двенадцать потоков вместе быстрее одного в {num(now.cpu.multi / now.cpu.single, 1)} раза.</p>
+    <p>В среднем <strong>{num(now.cpu.mhz)} МГц</strong>{dip ? `, минимум ${num(now.cpu.dip)} МГц. Причину снижения по этому замеру определить нельзя.` : ', без заметных просадок.'} Скорость во всех потоках относительно одного: {num(now.cpu.multi / now.cpu.single, 1)}×.</p>
   </section>
   {#if was}<p class="legend mono">засечка на шкале: прошлый замер, {ago(was.at)}</p>{/if}
 {/if}

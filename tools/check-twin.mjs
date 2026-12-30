@@ -53,10 +53,47 @@ async function check(width, height) {
     const c = p.node.position.clone().applyMatrix4(twin.group.matrixWorld).project(twin.camera)
     expect(twin.pick((1 + c.x) * width / 2, (1 - c.y) * height / 2) === p.part, `Центр детали недоступен: ${p.node.name}`)
   }
+  const machine = app.machine, drives = app.drives
+  const detail = () => document.querySelector('.close > p').textContent
+  const value = name => [...document.querySelectorAll('.close dt')].find(t => t.textContent === name)?.previousElementSibling.textContent
   for (const [i, id] of ids.entries()) {
     keys[i + 1].click()
     await until(() => document.querySelector('.close') && keys[i + 1].getAttribute('aria-pressed') === 'true')
     expect(app.part === id && twin.focus === id, `Не выбрана деталь ${id}`)
+    if (id === 'ram') {
+      const speed = async rates => {
+        const memory = rates.map((actualMts, i) => ({ ...machine.firmware.memory[i], actualMts, ratedMts: 3200 }))
+        app.machine = { ...machine, firmware: { ...machine.firmware, memory } }
+        await Promise.resolve()
+        return value('Скорость')?.replace(/\s/g, '')
+      }
+      expect(await speed([3333, 3000]) === '3000МТ/с', 'Модель показывает скорость первой планки вместо общей')
+      expect(!await speed([3333, 0]), 'Пропуск фактической скорости памяти замаскирован скоростью другой планки')
+      expect(!await speed([]), 'При недоступности SMBIOS показана вымышленная скорость памяти')
+      app.machine = machine
+    }
+    if (id === 'disk-D') expect(!/об\/мин/.test(detail()), 'Модель придумала частоту вращения жёсткого диска')
+    if (id === 'disk-E') {
+      const link = { ...machine.checks[0], id: 'nvme-slot', part: id, grade: 'warn', value: 'PCIe 3.0 ×2 из 4.0 ×4' }
+      const checks = machine.checks.filter(c => c.id !== 'nvme-slot')
+      app.machine = { ...machine, checks: [...checks, link] }
+      await Promise.resolve()
+      expect(detail().includes('PCIe 3.0 ×2'), 'Подпись NVMe расходится с измеренным режимом слота')
+      app.machine = { ...machine, checks: [...checks, { ...link, part: 'disk-C' }] }
+      await Promise.resolve()
+      expect(/NVMe/.test(detail()) && !/PCIe/.test(detail()), 'Диску приписан режим PCIe без данных о его слоте')
+      app.machine = { ...machine, checks: [...checks, { ...link, grade: 'note', value: 'нет данных' }] }
+      await Promise.resolve()
+      expect(/NVMe/.test(detail()) && !/PCIe/.test(detail()), 'Потеря показаний шины не сняла прежнюю подпись NVMe')
+      app.machine = machine
+      app.drives = [{ letter: 'E', total: 0, free: 0 }]
+      await Promise.resolve()
+      expect(!value('Свободно'), 'При недоступности тома показан нулевой остаток')
+      app.drives = [{ letter: 'E', total: 2 ** 30, free: 0 }]
+      await Promise.resolve()
+      expect(/^0\s*Б/.test(value('Свободно')), 'Потерян подтверждённый нулевой остаток места')
+      app.drives = drives
+    }
   }
   keys[0].click()
   await until(() => !app.part && !twin.focus)

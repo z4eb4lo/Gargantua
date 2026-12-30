@@ -61,8 +61,8 @@
   li:hover::before, li.open::before { opacity: 1; }
   li > button { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; width: 100%; min-height: 50px; }
   li { transition: opacity .3s; }
-  .aside { opacity: .42; }
-  .aside:hover { opacity: 1; }
+  .aside { opacity: .85; }
+  .aside:hover, .aside:focus-within { opacity: 1; }
   i { width: 9px; height: 9px; margin-left: 4px; border-radius: 50%; background: rgb(244 239 230 / .4); }
   .bad i { background: var(--danger); box-shadow: 0 0 14px var(--danger); }
   .warn i { background: var(--ember); }

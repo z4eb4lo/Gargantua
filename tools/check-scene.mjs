@@ -125,6 +125,9 @@ async function check(scenario) {
     expect(visible(button) && button.getBoundingClientRect().right < innerWidth - 500, 'Квазар перекрывает панель или недоступен')
     app.go('iron')
     expect(await until(() => el('.picker button:nth-child(2)')), 'Нет ручного выбора деталей')
+    await delay(350)
+    const tabs = [...document.querySelectorAll('main [role=tab]')]
+    expect(tabs.length >= 3 && tabs.every(visible), 'Пустая область сцены перекрывает вкладки железа')
     el('.picker button:nth-child(2)')?.click()
     expect(await until(() => el('.dock dl dd')), 'Данные о железе требуют 3D')
     return result()
@@ -180,7 +183,8 @@ const cases = process.argv.slice(3)
 for (const scenario of cases.length ? cases : ['disabled', 'engine', 'hidden', 'lost', 'calm', 'model', 'audio', 'fonts', 'render', 'measuring']) {
   const go = `http://localhost:5199/?speed=40&with=scan&k=${Date.now()}`
   const media = scenario === 'calm' ? [{ name: 'prefers-reduced-motion', value: 'reduce' }] : []
-  const input = JSON.stringify([{ size: [1100, 700], media, go, before: fail[scenario], wait: 1050 }, { eval: `(${check})('${scenario}')` }, { media: [], go: 'about:blank' }])
+  const size = scenario === 'disabled' ? [1084, 692] : [1100, 700]
+  const input = JSON.stringify([{ size, media, go, before: fail[scenario], wait: 1050 }, { eval: `(${check})('${scenario}')` }, { media: [], go: 'about:blank' }])
   const log = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 35000 }).trim()
   console.log(log)
   const line = log.split('\n').find(l => l.startsWith('{"scenario"'))

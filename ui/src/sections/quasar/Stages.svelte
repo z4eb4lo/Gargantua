@@ -44,8 +44,8 @@
   h3 span { color: var(--soft); }
   .lit h3 span { color: var(--accent); }
   .bad h3 span { color: var(--danger); }
-  p { font-size: 13.5px; color: var(--soft); max-width: 58ch; margin-top: 2px; transition: opacity .3s; }
+  p { font-size: 13.5px; color: var(--soft); max-width: 58ch; margin-top: 2px; transition: color .3s; }
   .off h3 { color: var(--soft); }
-  .off p { opacity: .62; }
+  .off p { color: var(--faint); }
   .note { color: var(--faint); padding: 12px 0 0 64px; }
 </style>

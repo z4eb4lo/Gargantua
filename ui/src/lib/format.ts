@@ -16,6 +16,11 @@ export function split(bytes: number) {
 
 export const size = (bytes: number) => { const s = split(bytes); return s.n + NB + s.unit }
 
+/** Нулевой остаток возможен и у тома, и у ОЗУ. Нулевая ёмкость означает пропуск. */
+export function knownBytes(total: number, bytes: number | null): bytes is number {
+  return Number.isFinite(total) && total > 0 && bytes != null && Number.isFinite(bytes) && bytes >= 0 && bytes <= total
+}
+
 export function plural(n: number, one: string, few: string, many: string) {
   const a = Math.abs(Math.trunc(n)) % 100, b = a % 10
   return a > 10 && a < 20 ? many : b === 1 ? one : b > 1 && b < 5 ? few : many

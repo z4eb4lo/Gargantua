@@ -63,6 +63,42 @@ async function check() {
   await wait(120)
   expect(!/сейчас.*0\s*Б/i.test(el('.meal')?.innerText) && /опи[сш]/i.test(el('.meal')?.innerText), 'Нечитаемая опись показана как пустая')
   app.quarantineIncomplete = false
+  const original = app.meal
+  const MB = 2 ** 20, free = 21 * 1024 * MB
+  const disk = change => [{ letter: 'D', total: 931 * 1024 * MB, before: free, after: free + change }]
+  const deleted = { method: 'delete', title: 'Кэш', files: 1, bytes: 0, skippedCount: 0, skipped: [], quarantineId: null }
+  app.meal = { ...original, held: 0, eaten: 0, freed: MB, drives: disk(MB), outcomes: [deleted] }
+  await wait(60)
+  expect(!/перенос|карантин/i.test(el('.meal').innerText) && /1\s*файл/.test(el('.meal').innerText), 'Удаление пустого файла названо переносом в карантин')
+  const skipped = Array.from({ length: 6 }, (_, i) => ({ path: `D:\\${'длинная папка\\'.repeat(12)}Файл-${i}.bin`, reason: `Причина ${i}` }))
+  const outcomes = [
+    { ...deleted, bytes: 6 * MB, skippedCount: 17, skipped },
+    { ...deleted, method: 'quarantine', bytes: 190 * MB, quarantineId: 'batch' },
+    { ...deleted, method: 'squeeze', bytes: 4 * MB },
+  ]
+  app.meal = { ...original, eaten: 200 * MB, held: 190 * MB, freed: -110592, drives: disk(-110592), outcomes }
+  await wait(120)
+  const text = el('.meal p').innerText
+  expect(/удалено:?\s*6\s*МБ/i.test(text) && /сжати[еям].*4\s*МБ/i.test(text) && /190\s*МБ/.test(text), 'Смешаны объём удаления, перенос и экономия сжатия')
+  expect(!/200\s*МБ/.test(el('.hole .result').innerText) && !/обработано:?\s*200\s*МБ/i.test(text), 'Вместо объёма сжатых файлов учтена экономия сжатия')
+  expect(/−108\s*КБ/.test(el('.drives li').innerText), 'Округление скрыло уменьшение места на конкретном диске')
+  const summary = el('.meal summary')
+  expect(visible(summary) && /17\s*объектов/.test(summary.innerText), 'Счётчик пропусков обрезан, перекрыт или имеет слишком маленькую область нажатия')
+  summary.click()
+  await wait(100)
+  const reasons = el('.meal details [role=region]')
+  expect(/6 из 17/.test(el('.meal details').innerText) && skipped.every(s => el('.meal details').innerText.includes(s.path) && el('.meal details').innerText.includes(s.reason)), 'Недоступны пути и причины пропусков или не указан размер выборки')
+  expect(reasons?.tabIndex === 0 && reasons.scrollWidth <= reasons.clientWidth + 1 && reasons.scrollHeight > reasons.clientHeight && visible(summary), 'Длинные пути в пропусках нельзя прокрутить с клавиатуры')
+  if (reasons) {
+    reasons.focus()
+    reasons.scrollTop = reasons.scrollHeight
+    expect(visible(reasons) && reasons.scrollTop > 0 && visible(summary), 'При прокрутке потеряна кнопка сворачивания или область списка')
+  }
+  summary.click()
+  app.meal = { ...original, held: 0, eaten: 4 * MB, drives: disk(110592), freed: 110592, outcomes: [outcomes[2]] }
+  await wait(60)
+  expect(/\+108\s*КБ/.test(el('.drives li').innerText) && /сжати[еям].*4\s*МБ/i.test(el('.meal p').innerText) && !/удалено|карантин/i.test(el('.meal p').innerText), 'Сжатие без удаления: потеряна экономия или разница на диске')
+  app.meal = original
   const saved = app.scan
   app.scan = { ...saved, findings: [] }
   app.go('horizon')

@@ -25,8 +25,9 @@
   const by = $derived((g: string) => app.machine?.checks.filter(c => c.grade === g).length ?? 0)
   const head = $derived.by(() => {
     if (!app.machine) return 'Осматриваю.'
-    const bad = by('bad'), warn = by('warn')
-    if (!bad && !warn) return 'Железо в порядке.'
+    if (!app.machine.checks.length) return 'Нет данных осмотра.'
+    const bad = by('bad'), warn = by('warn'), notes = by('note')
+    if (!bad && !warn) return notes ? count(notes, 'примечание', 'примечания', 'примечаний') + '.' : 'Железо в порядке.'
     return [
       bad ? count(bad, 'проблема', 'проблемы', 'проблем') : '',
       warn ? count(warn, 'предупреждение', 'предупреждения', 'предупреждений') : '',

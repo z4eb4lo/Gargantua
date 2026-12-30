@@ -93,7 +93,7 @@
         {#each app.sessions as x (x.id)}
           <li><button class={{ here: x.id === id }} title="{x.gameName} · {profile(x)}" aria-pressed={x.id === id} onclick={() => { chosen = x.id; sound.tick() }}>
             <span>{ago(x.started) === 'сегодня' ? 'сегодня' : day(x.started)}, {clock(x.started)}{#if x.quasar}<i class={{ mixed: x.mixed }} title={profile(x)}></i>{/if}</span>
-            <small class="mono">{several ? x.gameName + ', ' : ''}{num(x.summary.fps)} FPS, {hours(x.activeSeconds)}</small>
+            <small class="mono">{several ? x.gameName + ', ' : ''}{num(x.summary.fps)} FPS, {x.activeSeconds > 0 ? hours(x.activeSeconds) : 'время —'}</small>
           </button></li>
         {/each}
       </ul>
@@ -114,6 +114,7 @@
   .word, .score { position: relative; }
   section::after, .score::before { content: ''; position: absolute; inset: -90px -110px -70px; z-index: -1; background: radial-gradient(closest-side, rgb(5 5 6 / .82), rgb(5 5 6 / .6) 55%, transparent); }
   section::after { grid-area: word; }
+  .score::before { right: calc(-1 * var(--edge)); }
   h1 { font-size: clamp(30px, 2.7vw, 54px); font-weight: 230; line-height: 1.08; letter-spacing: -.03em; }
   .word { grid-area: word; max-width: 560px; padding-right: 10px; pointer-events: auto; }
   .game { display: flex; align-items: baseline; gap: .75em; margin-bottom: 10px; white-space: nowrap; color: var(--soft); }

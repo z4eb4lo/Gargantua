@@ -29,7 +29,8 @@
   })
   const gain = $derived(split(app.gain)), eaten = $derived(split(app.eaten)), held = $derived(split(app.held))
   const heldOnly = $derived(!!app.meal?.held && app.meal.eaten === app.meal.held)
-  const freed = $derived(split(app.meal?.eaten ? heldOnly ? app.meal.held : Math.max(0, app.meal.freed) : 0))
+  const gained = $derived(app.meal && app.meal.eaten > app.meal.held && app.meal.drives.length && app.meal.freed > 0 ? app.meal.freed : 0)
+  const result = $derived(split(gained || app.squeezed || app.meal?.eaten || 0))
   const scanning = $derived(mode === 'scan' || (mode === 'summary' && app.job === 'scan'))
   const share = $derived(mode === 'hold' ? eat.share : mode === 'light' ? light.share : scanning ? app.scanStep?.fraction ?? 0 : 0)
   const percent = $derived(Math.round(share * 100))
@@ -80,7 +81,7 @@
       {:else if mode === 'eating'}
         <div role="status"><b class="big thin"><Digits value={eaten.n} /></b><small class="mono">{eaten.unit}<span class="rest">обработано</span></small></div>
       {:else if mode === 'meal'}
-        <div class="result"><b class="big thin"><Digits value={freed.n} /></b><small class="mono">{freed.unit}<span class="rest">{heldOnly ? 'перенесено' : 'освобождено'}</span></small></div>
+        <div class="result"><b class="big thin"><Digits value={result.n} /></b><small class="mono">{result.unit}<span class="rest">{heldOnly ? 'перенесено' : gained ? 'прибавилось' : app.squeezed ? 'от сжатия' : 'обработано'}</span></small></div>
       {:else if mode === 'held'}
         <div><b class="big thin"><Digits value={held.n} /></b><small class="mono">{held.unit}<span class="rest">{app.interrupted || app.quarantineIncomplete ? 'по описи' : 'в карантине'}</span></small></div>
       {:else if mode === 'light' || mode === 'lit'}
@@ -113,7 +114,7 @@
     background: var(--void); border: 1px solid var(--accent);
     box-shadow: 0 -3px 4px var(--paper), 0 -5px 16px var(--accent), 0 0 60px color-mix(in srgb, var(--accent) 26%, transparent), inset 0 0 30px color-mix(in srgb, var(--accent) 12%, transparent);
   }
-  .face { position: absolute; width: calc(var(--r) * 1.86); height: calc(var(--r) * 1.86); translate: -50% -50%; }
+  .face { position: absolute; width: calc(var(--r) * 1.86); height: calc(var(--r) * 1.86); translate: -50% -50%; pointer-events: none; }
   .face > * { padding-bottom: calc(var(--r) * var(--free) * 1.9); width: 100%; height: 100%; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(var(--r) * .055); pointer-events: auto; }
   button:focus-visible { outline-offset: -6px; border-radius: 50%; }
   b { font-weight: 170; }

@@ -113,12 +113,17 @@ public sealed class Shell : ApplicationContext
         // Рукой зажигают из окна или меню, там всё и так видно. Уведомление нужно, когда квазар зажёгся сам.
         if (_mood == QuasarMood.On && !q.ByHand && q.Game is { } g)
         {
-            var done = q.Report.Where(r => r.Status == StageStatus.Applied).ToDictionary(r => r.Id, r => r.Detail);
+            var report = q.Report;
+            var done = report.Where(r => r.Status == StageStatus.Applied).ToDictionary(r => r.Id, r => r.Detail);
+            var failed = report.Any(r => r.Status == StageStatus.Failed);
             var parts = new List<string>();
+            if (done.TryGetValue("gpu-clocks", out var clocks)) parts.Add(clocks);
             if (done.TryGetValue("gpu-power", out var watts)) parts.Add(watts);
-            if (done.ContainsKey("power")) parts.Add("игровой план питания");
+            if (done.ContainsKey("power")) parts.Add("план питания");
             if (done.TryGetValue("screen", out var screen)) parts.Add(screen);
-            Toast.Show("Квазар зажжён", $"{g.Game.Name}. {string.Join(", ", parts)}", Glyph.Quasar, null);
+            var title = failed ? "Есть ошибки" : "Квазар зажжён";
+            var text = string.Join(", ", parts) + (failed ? ". См. «Квазар»." : "");
+            Toast.Show($"{title}: {g.Game.Name}", text, failed ? Glyph.Ember : Glyph.Quasar, failed ? () => ShowWindow("quasar") : null);
         }
         if (_mood == QuasarMood.Off && q.Report.Any(r => r.Status == StageStatus.Failed))
             Toast.Show("Проверьте настройки", "Квазар не смог применить или вернуть настройки. Подробности в разделе «Квазар».", Glyph.Ember, () => ShowWindow("quasar"));

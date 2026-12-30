@@ -30,6 +30,16 @@ async function check() {
   await delay(500)
   expect(/без изменений|не изменил|пропущен/i.test(document.querySelector('.panel .top').innerText), 'Ни одна ступень не применилась, но об этом не сказано')
   expect(/уже 130 Вт/.test(document.querySelector('[role=tabpanel]').innerText), 'Нет причин пропуска всех ступеней')
+  const partly = initial.stages.map((s, i) => ({ ...s, status: i < 2 ? 'applied' : i === 2 ? 'failed' : 'skipped',
+    detail: ['игровой план', '130 → 140 Вт', 'Карта не подтвердила частоту ядра', 'уже 260 Гц'][i] }))
+  app.quasar = { ...initial, game: { id: 'genshin', name: 'Genshin Impact' }, byHand: false, mood: 'on', report: partly }
+  await delay(500)
+  const summary = () => document.querySelector('.panel .top > p').innerText
+  expect(/2\s*ступени/.test(summary()) && /1\s*ошибк|не удалось применить\s*1\s*ступен/i.test(summary()), 'При частичном применении профиля не различить ошибки и пропуски')
+  expect(/частоту ядра/.test(document.querySelector('[role=tabpanel] li.bad')?.innerText), 'В сводке ступеней потеряна причина отказа разгона')
+  app.quasar = { ...app.quasar, report: partly.map(r => r.status === 'failed' ? { ...r, status: 'skipped', detail: 'выключена в настройках' } : r) }
+  await Promise.resolve()
+  expect(!/ошибк|не удалось применить/i.test(summary()) && !active('[role=tabpanel] li.bad'), 'Штатный пропуск ступени показан как ошибка')
   app.quasar = initial
   await tab('Игры')
   expect(!active('button[role=switch]:enabled'), 'В режиме просмотра доступны автозапуск и игры')
@@ -49,12 +59,18 @@ async function check() {
   await Promise.resolve()
   const tune = document.querySelector('.acts button:enabled')
   tune.focus()
+  const fits = () => tune.scrollWidth <= tune.clientWidth + 1 && tune.parentElement.scrollWidth <= tune.parentElement.clientWidth + 1
+  const initialBox = tune.getBoundingClientRect()
+  expect(fits(), 'Обрезано название калибровки или её предупреждение')
   tune.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))
   await delay(160)
   expect(tune.innerText === 'Держите…', 'Не началось подтверждение калибровки')
+  const heldBox = tune.getBoundingClientRect()
+  expect(fits() && ['left', 'top', 'width', 'height'].every(k => Math.abs(initialBox[k] - heldBox[k]) < 1), 'При удержании сдвинулась или обрезалась кнопка калибровки')
   setProfile({ coreOffset: 160, memoryOffset: 1200 })
   await delay(160)
   expect(/заново/.test(tune.innerText), 'Удержание калибровки сохранилось при смене частот')
+  expect(fits(), 'Обрезано название повторной калибровки')
   tune.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }))
   app.settings = saved
   for (const [asked, effective] of [[250, normal.gpuPower.maxWatts], [1, normal.gpuPower.minWatts]]) {
@@ -94,8 +110,19 @@ async function check() {
   expect(/140Вт/.test(stage(0)), 'Автоматический лимит не показывает цель карты')
   expect(/нетприбавки|безприбавки|невыбран|неподобран|незадан|пропущен/i.test(stage(1)) && !/\+0МГц/.test(stage(1)), 'При нулевых частотах ступень обещает разгон')
   setProfile({ off: ['gpu-power', 'gpu-clocks'], gpuWatts: 118, coreOffset: 315, memoryOffset: 2100 })
-  await delay(100)
+  await delay(400)
   expect(!/118Вт|\+315МГц|\+2100МГц/.test(stage(0) + stage(1)), 'Выключенная ступень обещает применить частоты или лимит')
+  // На сплошном фоне окна читаемость можно проверить и без WebGL.
+  const luminance = rgb => rgb.reduce((s, channel, i) => {
+    const x = channel / 255
+    return s + [.2126, .7152, .0722][i] * (x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
+  }, 0)
+  const channels = color => color.match(/[\d.]+/g).map(Number)
+  const bg = channels(getComputedStyle(document.body).backgroundColor).slice(0, 3)
+  const style = getComputedStyle(controls()[0].closest('li').querySelector('p'))
+  const rgb = channels(style.color), alpha = (rgb[3] ?? 1) * +style.opacity
+  const contrast = (luminance(bg.map((v, i) => v + alpha * (rgb[i] - v))) + .05) / (luminance(bg) + .05)
+  expect(contrast >= 4.5, `Текст о выключенной ступени плохо виден: контраст ${contrast.toFixed(2)}:1`)
   setProfile({ off: [], gpuWatts: 500, coreOffset: 0, memoryOffset: 750 })
   await delay(100)
   expect(/140Вт/.test(stage(0)) && !/500Вт/.test(stage(0)), 'Лимит, сохранённый для другой карты, показан без поправки на доступный диапазон')
@@ -158,6 +185,12 @@ async function check() {
   await tab('Плацебо')
   const explanation = () => document.querySelector('[role=tabpanel]').innerText
   expect(/D:/.test(explanation()) && /103\s*МБ\/с/.test(explanation()) && !/6,9\s*ГБ\/с/.test(explanation()), 'За замер диска игры выдан самый быстрый накопитель')
+  app.pulse = { ...app.pulse, memory: { total: 0, available: 0, standby: null } }
+  await Promise.resolve()
+  expect(!/доступно 0\s*Б/i.test(explanation()), 'Потеря показаний ОЗУ принята за исчерпание памяти')
+  app.pulse = { ...app.pulse, memory: { total: 32 * 2 ** 30, available: 0, standby: 0 } }
+  await Promise.resolve()
+  expect(/доступно 0\s*Б/i.test(explanation()), 'Исчезло показание полностью занятой памяти')
   app.machine = { ...app.machine, gameDrive: null }
   app.pulse = null
   await Promise.resolve()
@@ -175,7 +208,7 @@ const before = process.argv.includes('--flat') ? `const get = HTMLCanvasElement.
     if (type.startsWith('webgl')) throw Error('Проверка без 3D')
     return get.call(this, type, ...args)
   }` : undefined
-const input = JSON.stringify([{ go, before, wait: 1500 }, { eval: `(${check})()` }, { go: 'about:blank' }])
+const input = JSON.stringify([{ size: [1100, 700], go, before, wait: 1500 }, { eval: `(${check})()` }, { go: 'about:blank' }])
 const result = execFileSync(process.execPath, [fileURLToPath(new URL('./shot.mjs', import.meta.url)), port, '-'], { encoding: 'utf8', input, timeout: 24000 }).trim()
 console.log(result)
 assert.doesNotMatch(result, /\[исключение\]|\[error\]|\[ошибка eval\]/)

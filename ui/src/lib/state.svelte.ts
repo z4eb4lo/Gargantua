@@ -2,7 +2,7 @@ import { tick } from 'svelte'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { ask, on } from './bridge'
 import { director } from './director'
-import { clamp, files, trail } from './format'
+import { clamp, files, knownBytes, trail } from './format'
 import { sound } from './sound'
 import type { Rank } from '../scene/comet'
 import type { PartId } from '../scene/twin'
@@ -57,7 +57,7 @@ class App {
   programs = $state.raw<Program[] | null>(null)
   pulse = $state.raw<Pulse | null>(null)
   /** Последние полторы минуты датчиков: рисуются на холсте, поэтому без реактивности. */
-  readonly past = { gpu: [] as (number | null)[], cpu: [] as (number | null)[], ram: [] as number[], watts: [] as number[] }
+  readonly past = { gpu: [] as (number | null)[], cpu: [] as (number | null)[], ram: [] as (number | null)[], watts: [] as number[] }
 
   job = $state<Job | null>(null)
   readonly measuring = $derived(this.job === 'tune' || this.job === 'bench' || this.job === 'xray')
@@ -77,6 +77,8 @@ class App {
   devourStep = $state.raw<DevourStep | null>(null)
   eaten = $state(0)
   meal = $state.raw<Meal | null>(null)
+  /** Для сжатия движок сообщает экономию, а не исходный размер файлов. */
+  readonly squeezed = $derived(this.meal?.outcomes.reduce((sum, o) => sum + (o.method === 'squeeze' ? o.bytes : 0), 0) ?? 0)
   /** Комета летит: список уже ушёл, итог ещё не показан. */
   flying = $state(false)
 
@@ -115,7 +117,7 @@ class App {
       this.settingsError = data.settingsError
       if (this.ready) this.say(data.settingsError, true)
     })
-    on<Session>('session', s => { this.sessions = [s, ...this.sessions.filter(x => x.id !== s.id)] })
+    on<Session>('session', s => this.archive(this.sessions, [s]))
     on<Pulse>('pulse', p => this.beat(p))
     on<boolean>('visible', v => {
       const restored = v && !this.visible
@@ -129,8 +131,7 @@ class App {
     const h = await ask<Hello>('hello')
     Object.assign(this, { version: h.version, autostart: h.autostart, games: h.games, bench: h.bench })
     // Пока читаются описи и библиотека, игра может запуститься или завершиться.
-    const received = new Set(this.sessions.map(s => s.id))
-    this.sessions = [...this.sessions, ...h.sessions.filter(s => !received.has(s.id))]
+    this.archive(h.sessions, this.sessions)
     if (this.quasar === initial) this.quasar = h.quasar
     this.canExtinguish = h.canExtinguish
     this.preview = h.preview || !!this.settingsError
@@ -183,7 +184,9 @@ class App {
     if (screen && this.visible && this.ready && (!was || screen.remote !== was.remote || screen.hz !== was.hz ||
         screen.width !== was.width || screen.height !== was.height)) void this.inspect()
     const push = <T>(list: T[], v: T) => { list.push(v); if (list.length > PAST) list.shift() }
-    push(this.past.cpu, p.cpu.load); push(this.past.ram, 1 - p.memory.available / p.memory.total)
+    const { total, available } = p.memory
+    push(this.past.cpu, p.cpu.load)
+    push(this.past.ram, knownBytes(total, available) ? 1 - available / total : null)
     push(this.past.gpu, p.gpu?.load ?? null)
     if (p.gpu) push(this.past.watts, p.gpu.watts)
   }
@@ -444,12 +447,22 @@ class App {
 
   // Чёрный ящик
 
+  /** Записи, полученные во время запроса, новее его ответа. Время в «Играх» считаем по тому же списку. */
+  private archive(list: Session[], received: Session[]) {
+    const ids = new Set(received.map(s => s.id))
+    this.sessions = [...received, ...list.filter(s => !ids.has(s.id))]
+    const played = new Map<string, number>()
+    for (const s of this.sessions) played.set(s.gameId, (played.get(s.gameId) ?? 0) + s.activeSeconds)
+    this.games = this.games.map(g => ({ ...g, seconds: played.get(g.id) ?? 0 }))
+  }
+
   session(id: string) { return this.attempt(() => ask<{ session: Session; verdict: Verdict; revision: string } | null>('session', { id })) }
   async forget(id: string, revision: string) {
     if (!revision || this.preview || !this.visible || this.section !== 'blackbox') return false
+    const previous = new Set(this.sessions)
     const list = await this.attempt(() => ask<Session[]>('forget', { id, revision }))
     if (!list) return false
-    this.sessions = list
+    this.archive(list, this.sessions.filter(s => !previous.has(s)))
     this.say('Запись удалена.')
     return true
   }

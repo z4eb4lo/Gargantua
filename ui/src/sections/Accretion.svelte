@@ -78,6 +78,8 @@
 
   const RANKS = ['Голубая комета', 'Лиловая комета', 'Золотая комета']
   const skipped = $derived((app.meal?.outcomes ?? []).filter(o => o.skippedCount))
+  const misses = $derived(skipped.reduce((sum, o) => sum + o.skippedCount, 0))
+  const reasons = $derived(skipped.flatMap(o => o.skipped))
 </script>
 
 {#snippet exclusions()}
@@ -162,42 +164,65 @@
     </div>
   {:else if mode === 'meal' && app.meal}
     {const m = $derived(app.meal)}
+    {const processed = $derived(m.outcomes.reduce((sum, o) => sum + o.files, 0))}
+    {const deleted = $derived(m.outcomes.reduce((sum, o) => sum + (o.method === 'delete' ? o.bytes : 0), 0))}
+    {const transferred = $derived(m.held > 0 || m.outcomes.some(o => o.quarantineId))}
+    {const changed = $derived(m.eaten > 0 || processed > 0 || transferred)}
     <div class="meal">
       <div>
         {#if m.at}<div class="when mono">Итог очистки · {day(m.at)}, {clock(m.at)}</div>{/if}
-        <h1 class="rise">{m.eaten > 0 ? RANKS[rankOf(m.eaten)] : 'Ничего не изменилось'}.</h1>
+        <h1 class="rise">{m.eaten > 0 ? RANKS[rankOf(m.eaten)] : changed ? 'Обработка завершена' : 'Ничего не изменилось'}.</h1>
         <p class="rise" style:--i={1}>
-          {#if m.eaten > m.held}
-            {#if m.freed > 0}На дисках прибавилось {size(m.freed)}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.
-            {:else}За время очистки свободного места не прибавилось. Windows учитывает запись из всех программ.{/if}
+          {#if changed}
+            {#if deleted}Удалено: {size(deleted)}. {:else if m.eaten > m.held && !app.squeezed}Обработано: {size(m.eaten)}. {/if}
+            {#if app.squeezed}Сжатие сэкономило {size(app.squeezed)}. {/if}
+            {#if !m.drives.length}Не удалось сравнить свободное место до и после очистки.
+            {:else if m.freed > 0 && transferred && m.eaten === m.held}По данным Windows, свободного места стало на {size(m.freed)} больше. Сам перенос места не освобождает.
+            {:else if m.freed > 0}По данным Windows, на дисках прибавилось {size(m.freed)}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.
+            {:else if m.freed < 0}Свободного места стало на {size(-m.freed)} меньше. Windows учитывает записи всех программ.
+            {:else}За время очистки свободное место не изменилось.{/if}
+          {:else}
+            {skipped.length ? 'Проверьте причины пропусков перед повторным поиском.' : 'Операцию остановили до обработки файлов.'}
           {/if}
-          {#if m.held}
-            Перенесено в карантин: {size(m.held)}.
+          {#if transferred}
+            {' '}Перенесено в карантин: {size(m.held)}.
             {#if app.quarantineIncomplete}Часть описей сейчас недоступна.
             {:else if app.interrupted}Сейчас по описи: {size(app.held)}. Проверьте незавершённые операции.
             {:else}Всего в карантине сейчас: {size(app.held)}.{/if}
           {/if}
-          {#if !m.eaten}{skipped.length ? 'Проверьте причины пропусков перед повторным поиском.' : 'Операцию остановили до обработки файлов.'}{/if}
         </p>
         <div class="acts rise" style:--i={3}>
           <button class="pill" onclick={() => { app.meal = null }}>К списку</button>
-          {#if m.held && (app.batches.length || app.quarantineIncomplete)}<button class="link" onclick={() => { app.meal = null; app.go('hawking') }}>Открыть карантин</button>{/if}
+          {#if transferred && (app.batches.length || app.quarantineIncomplete)}<button class="link" onclick={() => { app.meal = null; app.go('hawking') }}>Открыть карантин</button>{/if}
         </div>
       </div>
       <ul class="drives">
         {#each m.drives as d, i (d.letter)}
+          {const delta = $derived(d.after - d.before)}
           <li class="rise" style:--i={2 + i} style:--was={1 - d.before / d.total} style:--now={1 - d.after / d.total}>
             <b>{d.letter}</b><span class="track"><i></i></span>
-            <span class="mono">{size(d.before)} → <em>{size(d.after)}</em></span>
+            <span class="mono">
+              {#if delta && size(d.before) === size(d.after)}
+                <em>{size(d.after)}</em> ({delta > 0 ? '+' : '−'}{size(delta)})
+              {:else}
+                {size(d.before)} → <em>{size(d.after)}</em>
+              {/if}
+            </span>
           </li>
         {/each}
+        {#if processed > 0}<li class="left rise mono" style:--i={6}>Обработано: {files(processed)}</li>{/if}
         {#if skipped.length}
           <li class="left rise mono" style:--i={6}>
-            <details><summary>Пропущено: {count(skipped.reduce((s, o) => s + o.skippedCount, 0), 'объект', 'объекта', 'объектов')}</summary>
-              {#each skipped as o}{#each o.skipped.slice(0, 3) as s}<p>{trail(s.path, 56)}<br><small>{s.reason}</small></p>{/each}{/each}
+            <details>
+              <summary>Пропущено: {count(misses, 'объект', 'объекта', 'объектов')}</summary>
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex (Длинный список прокручивается клавишами после Tab.) -->
+              <div class="scroll reasons" role="region" aria-label="Причины пропусков" tabindex="0">
+                {#if reasons.length < misses}Показано {num(reasons.length)} из {num(misses)}.{/if}
+                {#each reasons as s}<p>{s.path}<br><small>{s.reason}</small></p>{/each}
+              </div>
             </details>
           </li>
-        {:else if m.eaten > 0}<li class="left rise mono" style:--i={6}>Обработано: {files(m.outcomes.reduce((s, o) => s + o.files, 0))}</li>{/if}
+        {/if}
       </ul>
     </div>
   {/if}
@@ -274,7 +299,8 @@
   .meal::before { content: ''; position: absolute; inset: -120px calc(var(--edge) * -1) -48px; z-index: -1; background: linear-gradient(to top, rgb(5 5 6 / .9), rgb(5 5 6 / .6) 55%, transparent); }
   .meal button, .meal details { pointer-events: auto; }
   .acts { display: flex; align-items: center; gap: 24px; margin-top: 26px; }
-  .drives { display: grid; gap: 14px; }
+  .drives { position: relative; display: grid; gap: 12px; min-width: 0; }
+  .drives::before { content: ''; position: absolute; inset: -42px calc(-1 * var(--edge)) -48px -42px; z-index: -1; background: linear-gradient(to right, transparent, var(--veil) 42px); mask-image: linear-gradient(to bottom, transparent, #000 42px); }
   .drives li { display: grid; grid-template-columns: 20px 1fr 190px; gap: 14px; align-items: center; }
   .drives b { font-weight: 300; font-size: 20px; }
   .track { position: relative; height: 3px; background: rgb(244 239 230 / .15); border-radius: 3px; }
@@ -282,10 +308,12 @@
   .track::before { background: color-mix(in srgb, var(--ember) 70%, transparent); scale: var(--was) 1; animation: burn 2.6s ease 1.2s forwards; }
   .track i { background: var(--paper); scale: var(--now) 1; }
   @keyframes burn { to { opacity: .28; } }
-  .drives .mono { text-align: right; color: var(--faint); }
+  .drives .mono { text-align: right; color: var(--soft); }
   .drives em { font-style: normal; color: var(--paper); }
-  .drives .left { display: block; color: var(--faint); }
-  .drives .left details { max-height: 28vh; overflow: auto; overflow-wrap: anywhere; }
-  .drives .left p { margin-top: 8px; font-size: 12px; }
-  summary { cursor: pointer; }
+  .drives .left { display: block; min-width: 0; }
+  .reasons { max-height: min(21vh, 300px); text-align: left; padding: 8px; overflow-wrap: anywhere; user-select: text; }
+  .reasons p { max-width: none; margin-top: 8px; font-size: 12px; }
+  .reasons small { font: 380 14px/1.5 var(--sans); color: var(--paper); }
+  summary { padding: 12px 0; min-height: 44px; cursor: pointer; }
+  summary:hover, details[open] summary { color: var(--accent); }
 </style>

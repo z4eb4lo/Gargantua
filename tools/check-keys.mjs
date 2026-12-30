@@ -83,6 +83,29 @@ async function check() {
       expect(app.section === 'horizon', 'Escape перехвачен другим разделом')
     }
   }
+  const report = app.machine
+  const hags = report.checks.find(c => c.id === 'hags')
+  app.machine = { ...report, checks: [{ ...hags, grade: 'warn', value: 'выключен', fix: 'Включить', canUndo: true }] }
+  app.part = 'cpu'
+  await wait(320)
+  const row = el('main li > button')
+  row.focus()
+  await wait(420)
+  expect(+getComputedStyle(row.closest('li')).opacity >= .99, 'Выбор детали затемняет строку осмотра даже в фокусе')
+  row.click()
+  await wait(410)
+  const fix = el('li.open .acts button:enabled')
+  fix.focus()
+  const pair = () => [...fix.parentElement.querySelectorAll('button')].map(b => b.getBoundingClientRect())
+  const before = pair()
+  send(fix, ' ')
+  await wait(150)
+  const during = pair()
+  expect(fix.innerText === 'Держите…' && before.length === 2 && before.every((r, i) =>
+    ['x', 'y', 'width', 'height'].every(k => Math.abs(r[k] - during[i][k]) < 1)), 'Удержание короткой команды сдвигает кнопку возврата')
+  fix.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }))
+  app.machine = report
+  app.part = null
   app.go('horizon')
   await wait(270)
   send(window, '2')
@@ -93,8 +116,50 @@ async function check() {
   expect(app.opened && target?.getAttribute('aria-expanded') === 'true', 'Не открылись подробности находки')
   send(window, 'Escape')
   expect(app.section === 'accretion' && !app.opened, 'Escape не закрыл подробности')
+  await wait(360)
+  const visible = b => {
+    const r = b.getBoundingClientRect()
+    return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+  }
+  const links = all('.group .cap button, button.again')
+  expect(links.length && links.every(b => b.getBoundingClientRect().height >= 24), 'Слишком мала область нажатия команды выбора или поиска')
+  const message = 'Не удалось прочитать файл: D:\\' + 'очень длинный путь\\'.repeat(140) + 'пример.txt'
+  app.say(message, true)
+  await wait(500)
+  const alert = el('.notice[role=alert]')
+  const close = alert.querySelector('button')
+  expect(visible(close) && alert.innerText.includes('пример.txt'), 'Длинная ошибка скрыла кнопку закрытия или часть сообщения')
+  const tree = document.createTreeWalker(alert, NodeFilter.SHOW_TEXT)
+  let text = tree.nextNode()
+  while (text && !text.textContent.trim()) text = tree.nextNode()
+  const range = document.createRange()
+  range.selectNodeContents(text)
+  const area = text.parentElement
+  expect(range.getClientRects()[0].top >= alert.getBoundingClientRect().top, 'Начало длинной ошибки недоступно даже при прокрутке вверх')
+  area.scrollTop = area.scrollHeight
+  expect([...range.getClientRects()].at(-1).bottom <= alert.getBoundingClientRect().bottom + 1 && visible(close), 'При чтении конца ошибки потеряна последняя строка или кнопка закрытия')
+  area.scrollTop = 0
+  const ticks = all('.group .tick:enabled')
+  let blocked = 0
+  for (const b of ticks) {
+    b.focus()
+    if (document.activeElement !== b || !visible(b)) blocked++
+  }
+  expect(ticks.length && !blocked, `Под ошибкой скрыты галочки в фокусе: ${blocked}`)
+  nav[1].focus()
+  expect(visible(nav[1]) && visible(close) && app.notice?.text === message, 'Навигация скрыла ошибку, её кнопку или текущий раздел')
+  close.click()
+  await wait(190)
   send(window, 'Escape')
   expect(app.section === 'horizon', 'Escape не вернул на главную')
+  await wait(930)
+  const gauges = all('.gauge')
+  const gauge = gauges[Math.floor(gauges.length / 2)]
+  gauge.focus()
+  app.say('3D недоступно. Можно продолжать работу без анимации.')
+  await wait(490)
+  expect(el('.notice[role=status]') && document.activeElement === gauge && visible(gauge), 'Новое сообщение перекрыло выбранный датчик или перехватило фокус')
+  el('.notice button')?.click()
   return { size: [innerWidth, innerHeight], total, problems }
 }
 

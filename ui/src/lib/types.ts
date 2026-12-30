@@ -36,7 +36,7 @@ export interface Pulse {
   screen: Machine['screen']
   cpu: { load: number | null; peak: number | null; mhz: number; threads: number[] }
   gpu: { temperature: number; watts: number; coreMhz: number; memoryMhz: number; load: number | null; memoryLoad: number | null; vramUsed: number; vramTotal: number; pState: number | null; fan: number | null; brakes: string | number } | null
-  memory: { total: number; available: number; standby: number }
+  memory: { total: number; available: number; standby: number | null }
   live: { fps: number; worst: number; seconds: number } | null
 }
 
@@ -68,7 +68,7 @@ export interface FrameSummary { frames: number; fps: number; low1: number; low01
 /** Видеопамять и ОЗУ в записях полётов хранятся в мегабайтах. */
 export interface Sample {
   t: number; fps: number; worst: number; gpuLoad: number | null; gpuWatts: number; gpuTemp: number; gpuMhz: number; vram: number | null; brakes: string | number
-  cpuLoad: number | null; cpuPeak: number | null; cpuMhz: number; freeRam: number; front: boolean; quasar: boolean | null
+  cpuLoad: number | null; cpuPeak: number | null; cpuMhz: number; freeRam: number | null; front: boolean; quasar: boolean | null
 }
 export interface Session {
   id: string; gameId: string; gameName: string; started: string; seconds: number; quasar: boolean; gpuLimit: number; vramTotal: number; refreshHz: number; fpsCap: number

@@ -105,6 +105,25 @@
     await tick()
     document.querySelector<HTMLButtonElement>('nav [aria-current="page"]')?.focus()
   }
+  // Сообщение остаётся доступным, но не закрывает выбранную кнопку или галочку.
+  function clearFocus(notice: HTMLElement) {
+    const place = () => {
+      const active = document.activeElement
+      if (!active || active === document.body || notice.contains(active)) return
+      const r = active.getBoundingClientRect(), box = notice.getBoundingClientRect()
+      if (r.right < box.left - 6 || r.left > box.right + 6 || r.bottom < box.top - 22 || r.top > box.bottom + 6) return
+      notice.toggleAttribute('data-high', r.top + r.bottom > innerHeight)
+    }
+    place()
+    document.addEventListener('focusin', place)
+    document.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      document.removeEventListener('focusin', place)
+      document.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+    }
+  }
   function keys(e: KeyboardEvent) {
     if (e.repeat || !plainKey(e)) return
     if (e.key === 'F11') { e.preventDefault(); app.window('fullscreen') }
@@ -152,7 +171,10 @@
 
 {#if app.notice}
   {#key app.notice.key}
-    <div class={['notice', { bad: app.notice.bad }]} in:fly={{ y: app.calm ? 0 : 16, duration: app.calm ? 0 : 400 }} out:fade={{ duration: 160 }} role={app.notice.bad ? 'alert' : 'status'}>{app.notice.text}<button aria-label="Закрыть" onclick={() => { app.notice = null; sound.tap(false) }}><Icon name="close" size={16} /></button></div>
+    <div class={['notice', { bad: app.notice.bad }]} {@attach clearFocus} in:fly={{ y: app.calm ? 0 : 16, duration: app.calm ? 0 : 400 }} out:fade={{ duration: 160 }} role={app.notice.bad ? 'alert' : 'status'}>
+      <span>{app.notice.text}</span>
+      <button aria-label="Закрыть" onclick={() => { app.notice = null; sound.tap(false) }}><Icon name="close" size={16} /></button>
+    </div>
   {/key}
 {/if}
 
@@ -167,7 +189,8 @@
   main { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
   .section { position: absolute; inset: 0; }
   .notice { display: flex; align-items: center; gap: 14px; position: absolute; z-index: 9; left: 50%; bottom: 34px; translate: -50% 0; max-width: min(720px, 80vw); padding: 13px 24px; border-radius: 26px; background: rgb(20 17 14 / .96); box-shadow: inset 0 0 0 1px rgb(244 239 230 / .18), 0 20px 60px rgb(0 0 0 / .6); font-size: 14.5px; user-select: text; }
-  .notice { overflow-wrap: anywhere; max-height: 45vh; overflow-y: auto; }
+  .notice:global([data-high]) { top: calc(var(--bar) + 10px); bottom: auto; }
+  .notice span { min-width: 0; overflow-wrap: anywhere; max-height: min(26vh, 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .notice button { flex: none; width: 36px; height: 36px; margin: -4px -10px -4px 0; display: grid; place-items: center; border-radius: 50%; color: var(--soft); }
   .notice button:hover { color: var(--paper); background: rgb(244 239 230 / .1); }
   .bad { box-shadow: inset 0 0 0 1px var(--danger), 0 20px 60px rgb(0 0 0 / .6); }

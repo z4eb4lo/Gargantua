@@ -8,6 +8,7 @@ async function check() {
   const load = name => import(performance.getEntriesByType('resource').find(e => e.name.includes(`/src/lib/${name}.ts`)).name)
   const { app } = await load('state.svelte')
   const { Hold } = await load('hold.svelte')
+  const { emit } = await load('bridge')
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   const until = async predicate => {
     const deadline = performance.now() + 10000
@@ -60,6 +61,26 @@ async function check() {
   app.quasar = { ...app.quasar, byHand: false, mood: 'off' }
   const before = app.scan
   app.scan = null
+  const volumes = app.drives
+  app.drives = [{ letter: 'C', total: 0, free: 0 }, { letter: 'D', total: 2 ** 30, free: -1 }, { letter: 'E', total: 2 ** 30, free: 0 }]
+  await delay(120)
+  const gauges = [...document.querySelectorAll('.gauge.disk')]
+  expect(gauges.length === 3 && gauges.slice(0, 2).every(el => /—/.test(el.querySelector('.big').innerText) && !el.classList.contains('tight') && !el.querySelector('.fill i')), 'На главной недоступный том показан как заполненный')
+  expect(gauges[2]?.classList.contains('tight') && /^0\s*Б/.test(gauges[2].querySelector('.big').innerText) && /Диск E/.test(document.querySelector('.word h1').innerText), 'Неверный остаток скрыл заполненный диск E')
+  app.drives = []
+  await Promise.resolve()
+  expect(/диск|том/i.test(document.querySelector('.word').innerText) && !/всё спокойно/i.test(screen()), 'Нет ни одного замера тома, но главная сообщает, что всё спокойно')
+  app.drives = volumes
+  await until(() => app.pulse)
+  const normal = app.pulse
+  const ramGauge = () => [...document.querySelectorAll('.gauge')].find(el => el.querySelector('.name').textContent === 'Память')
+  emit('pulse', { ...normal, memory: { total: 0, available: 0, standby: null } })
+  await Promise.resolve()
+  expect(app.past.ram.at(-1) === null && /—|нет данных/i.test(ramGauge()?.innerText), 'Сбой чтения ОЗУ оставил нулевой объём или неверную точку на графике')
+  emit('pulse', { ...normal, memory: { total: 32 * 2 ** 30, available: 0, standby: 0 } })
+  await Promise.resolve()
+  expect(app.past.ram.at(-1) === 1 && /32,0\s*ГБ/.test(ramGauge()?.innerText), 'Нулевой остаток ОЗУ с известным объёмом потерян')
+  emit('pulse', normal)
   app.quasar = { ...app.quasar, game: { id: 'demo', name: 'Тестовая игра' } }
   await delay(500)
   expect(!/нажмите на дыру/i.test(screen()) && /игр/i.test(document.querySelector('main .word')?.innerText), 'Главная предлагает искать мусор во время игры')
@@ -101,6 +122,30 @@ async function check() {
   await delay(650)
   expect(!old() && /карантин/i.test(screen()) && !/прибавилось/i.test(screen()), 'Перенос обещает освободить место')
   expect(/перенесено/i.test(document.querySelector('.hole').innerText), 'Цифра переноса выдана за освобождённое место или текущий остаток')
+  const result = () => document.querySelector('.hole .result').innerText
+  const difference = async change => {
+    const drives = change == null ? [] : [{ letter: 'D', total: 2 ** 30, before: 2 ** 28, after: 2 ** 28 + change }]
+    app.meal = { ...app.meal, eaten: 8 * 2 ** 20, held: 0, freed: change ?? 0, drives }
+    await delay(100)
+  }
+  await difference(null)
+  expect(/нет данных|не удалось|недоступн/i.test(document.querySelector('.meal p').innerText) && /обработано/i.test(result()), 'Отсутствие сопоставимых томов зачтено как нулевой выигрыш')
+  await difference(-110592)
+  expect(/108\s*КБ/i.test(screen()) && /уменьш|меньше/i.test(screen()) && /обработано/i.test(result()), 'В отчёте потеряна отрицательная разница свободного места')
+  const report = () => document.querySelector('.meal p').innerText
+  app.meal = { ...app.meal, eaten: 190 * 2 ** 20, held: 190 * 2 ** 20 }
+  await Promise.resolve()
+  expect(/перенесено/i.test(result()) && /190\s*МБ/i.test(report()) && /108\s*КБ/i.test(report()) && /меньше|уменьш/i.test(report()), 'Чистый перенос в карантин скрыл уменьшение свободного места по данным Windows')
+  await difference(0)
+  expect(/не прибавилось|не изменилось/i.test(screen()) && !/нет данных/i.test(document.querySelector('.meal p').innerText), 'Одинаковые замеры выданы за отсутствие данных')
+  await difference(2 ** 20)
+  expect(/прибавилось\s*1\s*МБ/i.test(screen()) && /1\s*МБ/i.test(result()), 'За прирост свободного места выдан весь объём обработки')
+  app.meal = { ...app.meal, held: 3 * 2 ** 20 }
+  await Promise.resolve()
+  expect(/8\s*МБ/i.test(report()) && /3\s*МБ/i.test(report()) && /1\s*МБ/i.test(report()) && /Windows/i.test(report()), 'В смешанном итоге не различить обработанные байты, карантин и изменение места по данным Windows')
+  app.meal = { ...app.meal, eaten: 0, held: 0, freed: 0, drives: [], outcomes: [{ files: 1, bytes: 0, method: 'delete', skippedCount: 0, skipped: [] }] }
+  await Promise.resolve()
+  expect(!/ничего не изменилось|остановили до обработки/i.test(screen()) && /1\s*файл/.test(screen()), 'Успешная обработка пустого файла выдана за отмену')
   app.meal = { ...app.meal, eaten: 0, held: 0, outcomes: [{ files: 0, skippedCount: 1, skipped: [{ path: 'example', reason: 'занят' }] }] }
   await delay(80)
   expect(!/комета|ни одного отказа/i.test(screen()), 'Отказ оформлен как успех')
@@ -127,7 +172,17 @@ async function check() {
   const top = document.querySelector('.panel .top')
   expect(!/\.[А-ЯЁ]/.test(top.querySelector('p').innerText), 'Склеены предложения в сводке осмотра')
   expect(!/остальное в строю/i.test(top.innerText) && /предупрежден/i.test(top.innerText), 'Сводка осмотра скрывает предупреждение')
-  app.machine = { ...app.machine, checks: [{ ...app.machine.checks[0], grade: 'good' }] }
+  const good = { ...machine.checks[0], grade: 'good', id: 'checked', value: '260 Гц' }
+  app.machine = { ...machine, checks: [] }
+  await delay(500)
+  expect(/нет данных|нет результатов|нет проверок/i.test(top.querySelector('h1').innerText), 'Пустой осмотр не отличить от успешного')
+  const unknown = { ...machine.checks[0], grade: 'note', value: 'нет данных' }
+  for (const checks of [[unknown], [good, unknown]]) {
+    app.machine = { ...machine, checks }
+    await delay(500)
+    expect(!/в порядке|без проблем/i.test(top.querySelector('h1').innerText), `Недоступность показаний принята за исправность железа (${checks.length})`)
+  }
+  app.machine = { ...machine, checks: [good] }
   await delay(500)
   expect(/в порядке|без проблем/i.test(top.querySelector('h1').innerText), 'Сводка без ошибок не показывает результат проверки')
   app.machine = { ...app.machine, checks: [{ ...app.machine.checks[0], grade: 'bad', fix: 'Применить', warning: null, canUndo: true, goto: null }] }
@@ -146,6 +201,21 @@ async function check() {
   await until(() => document.querySelector('.panel .go button'))
   expect(!document.querySelector('.panel .go button:enabled') && /игр/i.test(document.querySelector('.panel .go').innerText), 'Во время игры можно запустить нагрузку на все ядра')
   app.quasar = { ...app.quasar, game: null }
+  const history = app.bench
+  const score = {
+    at: '2026-12-30T12:00:00Z', quasar: false, disks: [],
+    memory: { l1: 1.2, l2: 3, l3: 10, ram: 46, bandwidth: 39 },
+    cpu: { single: 200, multi: 120, mhz: 4100, dip: 3250 },
+  }
+  app.bench = [score]
+  await Promise.resolve()
+  const results = () => document.querySelector('.panel [role=tabpanel]').innerText
+  expect(/нет (данных|замеров|результатов).*диск|диск.*(нет данных|не измер|не провер)/i.test(results()), 'Отсутствие замеров дисков оставило пустой раздел')
+  expect(/0,6/.test(results()) && !/быстрее|перегрев|предел питания/i.test(results()) && /3\s*250/.test(results()), 'Многопоточный результат ниже одноядерного выдан за ускорение или падению частоты приписана причина')
+  app.bench = [{ ...score, disks: [{ letter: 'C', sequential: 510, random: 500 }, { letter: 'E', sequential: 6400, random: 100 }], cpu: { ...score.cpu, multi: 1600, dip: 4100 } }]
+  await Promise.resolve()
+  expect(/8,0/.test(results()) && /4\s*КБ/i.test(results()) && /5\s*раз|в\s*5[,.\s]|5\s*×/i.test(results()), 'В результатах потеряны сравнение потоков либо измеренный отклик на чтение случайного блока 4 КБ')
+  app.bench = history
   app.part = null
   app.machine = machine
   const { parts } = await load('hardware')
@@ -159,10 +229,22 @@ async function check() {
   expect(!/×16|PCIe 4\.0|января/.test(JSON.stringify(part('board'))), 'Плата показывает несуществующие линии и дату BIOS')
   expect(!/undefined|0 ГБ/.test(part('ram').label + part('ram').brief) && !part('ram').specs.some(x => x.unit === 'МТ/с' && x.value === '0'), 'Без SMBIOS показана выдуманная память')
   app.machine = machine
+  for (const available of [0, -1, 33 * 2 ** 30]) {
+    app.pulse = { ...pulse, memory: { total: available === 0 ? 0 : 32 * 2 ** 30, available, standby: null } }
+    const ram = part('ram')
+    expect(!/занято/i.test(ram.brief) && !ram.specs.some(x => ['Занято', 'Под кэшем'].includes(x.name)), `Модель показала занятое место при недостоверном объёме ОЗУ: ${available}`)
+  }
+  app.pulse = { ...pulse, memory: { total: 32 * 2 ** 30, available: 0, standby: null } }
+  expect(part('ram').specs.some(x => x.name === 'Занято' && x.value === '32,0') && !part('ram').specs.some(x => x.name === 'Под кэшем'), 'Нельзя отличить недоступный кэш от полностью занятой памяти')
   app.pulse = { ...pulse, memory: { total: 32 * 2 ** 30, available: 30 * 2 ** 30, standby: 512 * 2 ** 20 } }
   expect(part('ram').specs.some(x => x.value === '512' && x.unit === 'МБ'), '512 МБ кэша названы гигабайтами')
   app.drives = [{ letter: 'D', total: 930 * 2 ** 30, free: 500 * 2 ** 20 }]
   expect(/500.*МБ.*930.*ГБ/.test(JSON.stringify(part('disk-D').specs[0])), 'Не различаются единицы свободного и полного объёма')
+  for (const free of [-1, 2 ** 31]) {
+    app.drives = [{ letter: 'D', total: 2 ** 30, free }]
+    const disk = part('disk-D')
+    expect(!/свободно/i.test(disk.brief) && !disk.specs.some(x => x.name === 'Свободно'), `Модель приняла недостоверный остаток места: ${free}`)
+  }
   app.drives = drives
   app.pulse = pulse
   const display = () => parts().find(p => p.id === 'screen')

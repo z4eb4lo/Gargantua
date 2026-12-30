@@ -1,11 +1,12 @@
 <script lang="ts">
   import Spark from '../parts/Spark.svelte'
   import Icon from '../parts/Icon.svelte'
-  import { day, num, size, split } from '../lib/format'
+  import { day, knownBytes, num, size, split } from '../lib/format'
   import { app } from '../lib/state.svelte'
   import type { Section } from '../lib/types'
 
-  const tight = $derived([...app.drives].filter(d => d.free / d.total < 0.05).sort((a, b) => a.free / a.total - b.free / b.total)[0])
+  const measured = $derived(app.drives.filter(d => knownBytes(d.total, d.free)))
+  const tight = $derived(measured.filter(d => d.free / d.total < 0.05).sort((a, b) => a.free / a.total - b.free / b.total)[0])
   const now = $derived(app.selection.filter(f => f.method !== 'quarantine').reduce((s, f) => s + f.gain, 0))
   const later = $derived(app.gain - now)
 
@@ -29,6 +30,8 @@
     if (app.job) return { head: 'Завершаю операцию.', text: 'Сразу после этого можно будет запустить поиск.' }
     if (app.scan) return { head: 'Чисто.', text: `По итогам поиска за ${day(app.scan.at)} в списке ничего не осталось.` }
     if (tight) return { head: `Диск ${tight.letter} задыхается.`, text: `Свободно ${size(tight.free)} из ${size(tight.total)}. Нажмите на дыру: она прочитает диски напрямую и найдёт, чем их разгрузить.` }
+    if (!measured.length) return { head: 'Нет данных о дисках.', text: 'Не удалось определить свободное место. Проверьте доступность томов в Windows.' }
+    if (measured.length < app.drives.length) return { head: 'Данные не по всем дискам.', text: 'Прочерк означает, что свободное место на этом томе определить не удалось.' }
     return { head: 'Всё спокойно.', text: 'Нажмите на дыру, чтобы найти мусор.' }
   })
 
@@ -82,18 +85,26 @@
     {#if memory}
       <button class="gauge" onclick={() => app.go('iron')}>
         <span class="name">Память</span>
-        <span class="big">{num((memory.total - memory.available) / 1024 ** 3, 1)}<small>ГБ</small></span>
-        <span class="mono">из {num(memory.total / 1024 ** 3)} ГБ</span>
+        {#if knownBytes(memory.total, memory.available)}
+          <span class="big">{num((memory.total - memory.available) / 1024 ** 3, 1)}<small>ГБ</small></span>
+          <span class="mono">из {num(memory.total / 1024 ** 3)} ГБ</span>
+        {:else}
+          <span class="big">—</span><span class="mono">нет данных</span>
+        {/if}
         <span class="spark"><Spark values={app.past.ram} max={1} /></span>
       </button>
     {/if}
     {#each app.drives as d (d.letter)}
-      {const free = $derived(split(d.free))}
-      <button class={['gauge', 'disk', { tight: d.free / d.total < 0.05 }]} onclick={() => app.go('accretion')}>
+      {const free = $derived(knownBytes(d.total, d.free) ? split(d.free) : null)}
+      <button class={['gauge', 'disk', { tight: free && d.free / d.total < 0.05 }]} onclick={() => app.go('accretion')}>
         <span class="name">Диск {d.letter}</span>
-        <span class="big">{free.n}<small>{free.unit}</small></span>
-        <span class="mono">свободно из {size(d.total)}</span>
-        <span class="fill"><i style:scale="{1 - d.free / d.total} 1"></i></span>
+        {#if free}
+          <span class="big">{free.n}<small>{free.unit}</small></span>
+          <span class="mono">свободно из {size(d.total)}</span>
+          <span class="fill"><i style:scale="{1 - d.free / d.total} 1"></i></span>
+        {:else}
+          <span class="big">—</span><span class="mono">нет данных</span>
+        {/if}
       </button>
     {/each}
   </div>
