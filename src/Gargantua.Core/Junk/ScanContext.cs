@@ -136,7 +136,7 @@ public sealed class ScanContext
     readonly Lazy<HashSet<Node>> _gameDirs;
 
     /// Чужая территория: система, программы, игры, служебные папки инструментов. Искать там личный хлам и дубликаты бессмысленно и опасно.
-    public bool IsForeign(string path) => _claimedPaths.Covers(path) ||
+    public bool IsForeign(string path) => Devour.PathGuard.PrivateArea(path, Facts.UserProfile) || _claimedPaths.Covers(path) ||
         IsUnder(path, Facts.Windows) || Facts.ProgramFiles.Any(p => IsUnder(path, p)) || IsUnder(path, Facts.ProgramData) ||
         IsUnder(path, Path.Combine(Facts.UserProfile, "AppData")) || Facts.Games.Any(g => IsUnder(path, g.Folder)) ||
         path.StartsWith(Facts.UserProfile + @"\.", StringComparison.OrdinalIgnoreCase) || Facts.CacheRoots.Values.Any(c => IsUnder(path, c)) ||

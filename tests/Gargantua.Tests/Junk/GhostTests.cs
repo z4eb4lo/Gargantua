@@ -7,24 +7,24 @@ namespace Gargantua.Tests.Junk;
 public class DeadBinsTests
 {
     [Fact]
-    public void Bin_of_a_vanished_user_falls_in_whole()
+    public void Unknown_local_bin_is_advice_only_even_if_the_account_is_missing()
     {
         var f = Assert.Single(new Scene()
-            .File(@"D:\$RECYCLE.BIN\S-1-5-21-9-9-9-1000\$RABC.zip", 900 * MB)
-            .File(@"D:\$RECYCLE.BIN\S-1-5-21-1-2-3-1001\$RMINE.zip", 500 * MB)
+            .File(@"C:\$RECYCLE.BIN\S-1-5-21-9-9-9-1000\$RABC.zip", 900 * MB)
+            .File(@"C:\$RECYCLE.BIN\S-1-5-21-1-2-3-1001\$RMINE.zip", 500 * MB)
             .Run(new DeadBins()));
 
-        Assert.Equal([@"D:\$RECYCLE.BIN\S-1-5-21-9-9-9-1000"], f.Paths());
+        Assert.Equal([@"C:\$RECYCLE.BIN\S-1-5-21-9-9-9-1000"], f.Paths());
         Assert.Equal(900 * MB, f.Bytes);
-        Assert.Equal(Tier.Falling, f.Tier);
-        Assert.True(f.Selected);
+        Assert.Equal(Method.Advice, f.Method);
+        Assert.False(f.Selected);
     }
 
     [Fact]
     public void Nothing_is_dead_when_accounts_could_not_be_read()
     {
         Assert.Empty(new Scene().With(f => f with { LiveSids = new HashSet<string>() })
-            .File(@"D:\$RECYCLE.BIN\S-1-5-21-9-9-9-1000\$RABC.zip", 900 * MB)
+            .File(@"C:\$RECYCLE.BIN\S-1-5-21-9-9-9-1000\$RABC.zip", 900 * MB)
             .Run(new DeadBins()));
     }
 }
@@ -42,6 +42,7 @@ public class ForgottenBinTests
             .Run(new ForgottenBin()));
 
         Assert.Equal([$@"{bin}\$IOLD.zip", $@"{bin}\$ROLD.zip"], f.Paths());
+        Assert.Equal(Method.Advice, f.Method);
     }
 }
 
@@ -54,14 +55,15 @@ public class OrphanInstallersTests
         .File(@"C:\Windows\Installer\fresh.msi", 300 * MB, days: 1);
 
     [Fact]
-    public void Installer_nobody_refers_to_goes_to_quarantine()
+    public void A_missing_reference_does_not_authorise_moving_windows_installer_files()
     {
         var f = Assert.Single(Base()
             .With(x => x with { MsiInUse = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\Windows\Installer\live.msi", @"C:\Windows\Installer\live2.msp" } })
             .Run(new OrphanInstallers()));
 
         Assert.Equal([@"C:\Windows\Installer\dead.msi"], f.Paths());
-        Assert.Equal(Method.Quarantine, f.Method);
+        Assert.Equal(Method.Advice, f.Method);
+        Assert.False(f.Selected);
     }
 
     [Fact]
@@ -82,15 +84,15 @@ public class DriverWrappersTests
     [Fact]
     public void Package_of_the_installed_driver_goes_newer_one_stays()
     {
-        var f = Assert.Single(new Scene().With(x => x with { GpuDriver = new(621, 40) })
+        var found = new Scene().With(x => x with { GpuDriver = new(621, 40) })
             .File($@"{Grd}\aaa\621.40-desktop-win10.exe", 800 * MB)
             .File($@"{Grd}\post-processing\aaa\setup.exe", 3000 * MB)
             .File($@"{Grd}\bbb\621.47-desktop-win10.exe", 800 * MB)
             .File($@"{Grd}\post-processing\bbb\setup.exe", 3000 * MB)
-            .Run(new DriverWrappers()));
+            .Run(new DriverWrappers());
 
-        Assert.Equal([$@"{Grd}\aaa", $@"{Grd}\post-processing\aaa"], f.Paths());
-        Assert.Equal(Tier.Falling, f.Tier);
+        Assert.Equal([$@"{Grd}\aaa", $@"{Grd}\post-processing\aaa"], found.SelectMany(f => f.Paths()));
+        Assert.Equal([$@"{Grd}\aaa"], Assert.Single(found, f => f.Selected).Paths());
     }
 
     [Fact]
@@ -101,14 +103,15 @@ public class DriverWrappersTests
 public class StuckImageTests
 {
     [Fact]
-    public void Abandoned_recovery_image_is_released_before_removal()
+    public void Abandoned_recovery_image_is_shown_without_touching_mounts()
     {
         var f = Assert.Single(new Scene().With(x => x with { StuckMounts = [@"C:\$WinREAgent\Scratch\Mount"] })
             .File(@"C:\$WinREAgent\Scratch\update.wim", 600 * MB, days: 18)
             .Run(new StuckImage()));
 
         Assert.Equal([@"C:\$WinREAgent"], f.Paths());
-        Assert.NotNull(f.Prelude);
+        Assert.Equal(Method.Advice, f.Method);
+        Assert.False(f.Selected);
     }
 
     [Fact]

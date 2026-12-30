@@ -19,9 +19,25 @@ public abstract class OnDisk : IDisposable
 
     public void Dispose()
     {
-        foreach (var f in Directory.EnumerateFiles(Root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
-            File.SetAttributes(f, FileAttributes.Normal);
-        Directory.Delete(Root, true);
+        static void Clean(string dir)
+        {
+            foreach (var f in Directory.EnumerateFileSystemEntries(dir))
+            {
+                var a = File.GetAttributes(f);
+                if ((a & FileAttributes.Directory) != 0)
+                {
+                    if ((a & FileAttributes.ReparsePoint) != 0) Directory.Delete(f);
+                    else Clean(f);
+                }
+                else
+                {
+                    if ((a & FileAttributes.ReadOnly) != 0) File.SetAttributes(f, FileAttributes.Normal);
+                    File.Delete(f);
+                }
+            }
+            Directory.Delete(dir);
+        }
+        Clean(Root);
         GC.SuppressFinalize(this);
     }
 
@@ -40,9 +56,10 @@ public abstract class OnDisk : IDisposable
     protected Target Aim(string relative, string? twin = null)
     {
         var path = At(relative);
-        if (Directory.Exists(path)) return new(path, true, 0, Directory.GetFiles(path, "*", SearchOption.AllDirectories).Length, 0, 0) { Twin = twin is null ? null : At(twin) };
+        var snapshot = FileTree.Inspect(path, Stop);
+        if (Directory.Exists(path)) return new(path, true, 0, snapshot.Values.Count(s => s.Size >= 0), 0, 0) { Twin = twin is null ? null : At(twin), Snapshot = snapshot };
         var f = new FileInfo(path);
-        return new(path, false, f.Length, 1, f.Length, UnixTime.FromDate(f.LastWriteTimeUtc)) { Twin = twin is null ? null : At(twin) };
+        return new(path, false, f.Length, 1, f.Length, UnixTime.FromDate(f.LastWriteTimeUtc)) { Twin = twin is null ? null : At(twin), Snapshot = snapshot };
     }
 
     protected static Finding Of(Method method, params Target[] targets) => new()
@@ -99,7 +116,7 @@ public class RemoverTests : OnDisk
     }
 
     [Fact]
-    public void File_written_after_the_scan_is_alive()
+    public void One_recent_file_protects_the_whole_directory()
     {
         Put(@"junk\old.bin");
         Put(@"junk\new.bin", written: DateTime.UtcNow);
@@ -107,7 +124,7 @@ public class RemoverTests : OnDisk
         Remover.Delete(Aim("junk"));
 
         Assert.True(File.Exists(At(@"junk\new.bin")));
-        Assert.False(File.Exists(At(@"junk\old.bin")));
+        Assert.True(File.Exists(At(@"junk\old.bin")));
     }
 
     [Fact]
@@ -155,12 +172,15 @@ public class PathGuardTests
         Profile, Path.Combine(Profile, "AppData"), Path.Combine(Profile, @"AppData\Local"), Path.Combine(Profile, @"AppData\Roaming"), Path.Combine(Profile, "Documents"),
         Path.Combine(Profile, "Desktop"), Path.Combine(Profile, "Downloads"), @"D:\a\..\..\Windows", "relative\\path", "", @"\\server\share\x",
         Path.Combine(Profile, ".ssh"), Path.Combine(Profile, @".ssh\id_ed25519"),
+        @"C:\Windows\Installer\135d213.msi", @"C:\Windows.old", @"C:\$WinREAgent", @"D:\$RECYCLE.BIN\S-1-5-21-9-9-9-1000",
+        @"C:\Windows\MEMORY.DMP\wrong", @"D:\$Gargantua\old", @"D:\Users\other\notes", @"C:\Users\other\Downloads\x",
+        @"D:\cache\tmp.bin:stream", @"D:\cache\spare. \tmp", Path.Combine(Profile, @"OneDrive\photo.jpg"),
     ];
 
     public static TheoryData<string> Allowed =>
     [
-        @"C:\Windows\Installer\135d213.msi", @"C:\Windows\Temp\x", @"C:\Windows\SoftwareDistribution\Download\abc", @"C:\Windows.old", @"C:\$WinREAgent",
-        @"D:\$RECYCLE.BIN\S-1-5-21-9-9-9-1000", @"D:\code\game\target", @"C:\Program Files\Roblox\Versions\version-aaa", @"C:\Windows\MEMORY.DMP",
+        @"C:\Windows\Temp\x", @"C:\Windows\SoftwareDistribution\Download\abc",
+        @"D:\code\game\target", @"C:\Program Files\Roblox\Versions\version-aaa", @"C:\Windows\MEMORY.DMP",
         Path.Combine(Profile, @"AppData\Local\Discord\app-1.0.1"), Path.Combine(Profile, @"Downloads\setup.exe"),
     ];
 
@@ -222,19 +242,18 @@ public class QuarantineTests : OnDisk
     }
 
     [Fact]
-    public void Only_expired_batches_evaporate()
+    public void Only_the_explicitly_chosen_batch_is_purged()
     {
         Put("old.bin"); Put("new.bin");
         var q = Quarantine;
         var old = q.Swallow(Of(Method.Quarantine, Aim("old.bin")), out _, stop: Stop);
         var fresh = q.Swallow(Of(Method.Quarantine, Aim("new.bin")), out _, stop: Stop);
 
-        q.Evaporate(DateTime.UtcNow.AddDays(Quarantine.KeepDays - 1));
         Assert.Equal(2, q.List().Count);
         q.Purge(old.Id, stop: Stop);
 
         Assert.Equal(fresh.Id, Assert.Single(q.List()).Id);
-        q.Evaporate(DateTime.UtcNow.AddDays(Quarantine.KeepDays + 1));
+        q.Purge(fresh.Id, stop: Stop);
         Assert.Empty(q.List());
         Assert.Empty(Directory.GetFiles(At("vault"), "*", SearchOption.AllDirectories));
     }
@@ -367,7 +386,9 @@ public class DevourEngineTests : OnDisk
         var other = Put(@"data\film.mp4", string.Concat(Enumerable.Repeat("кадр ", 60_000)));
         var size = Squeezer.SizeOnDisk(other);
 
-        var o = Assert.Single(Engine.Run([Of(Method.Squeeze, Aim("data"))], null, Stop).Outcomes);
+        var target = Aim("data");
+        var forecast = target with { Compressible = new HashSet<ulong> { target.Snapshot!["frames.bgra"].Id } };
+        var o = Assert.Single(Engine.Run([Of(Method.Squeeze, forecast)], null, Stop).Outcomes);
 
         Assert.True(Squeezer.SizeOnDisk(loose) < size / 4);
         Assert.Equal(size, Squeezer.SizeOnDisk(other));

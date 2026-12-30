@@ -32,7 +32,7 @@ public sealed class ColdGiants : IDetector
         {
             if (x.Find(game.Folder) is not { } dir || dir.Alloc < MinBytes || x.Days(dir.Accessed) < QuietDays) continue;
             yield return x.Make("cold-game", Family.Giants, $"В «{game.Name}» давно не играли",
-                $"Последний раз файлы игры открывались {Say.Date(dir.Accessed)}. Удаление через лаунчер сохранит прогресс в облаке.",
+                $"Последнее известное чтение файлов — {Say.Date(dir.Accessed)}. Проверьте локальные сохранения и синхронизацию перед удалением через лаунчер.",
                 "Сам не трогаю, могу открыть в проводнике.",
                 [dir.Path, $"{Say.Size(dir.Alloc)}, {Say.Days(x.Days(dir.Accessed))} без запуска"], Tier.Distant, 0.3, [dir], selected: false);
         }
@@ -99,12 +99,17 @@ public sealed class Squeeze : IDetector
             "Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.",
             $"Файлы останутся на месте и будут открываться как раньше. {Say.Size(bytes)} превратятся примерно в {Say.Size(after)}.",
             [dir.Path, $"Прогноз снят сжатием живых образцов: {Say.Size(bytes)} → {Say.Size(after)}", Say.Files(files.Length), $"Последняя запись {Say.Date(files.Max(f => f.Modified))}"],
-            Tier.Orbit, 0.9, [dir], selected: false, Method.Squeeze) with { Bytes = bytes, BytesAfter = after, Files = files.Length };
+            Tier.Orbit, 0.9, [dir], selected: false, Method.Squeeze) with
+        {
+            Bytes = bytes, BytesAfter = after, Files = files.Length,
+            Targets = [x.Target(dir) with { Compressible = files.Select(f => f.Ix.Reference(f.Id)).ToHashSet() }],
+        };
     }
 
     static bool Fits(ScanContext x, Volume.VolumeIndex ix, int id) =>
         !ix.IsDir(id) && (ix.Flags(id) & (Volume.NodeFlags.Wof | Volume.NodeFlags.NtfsCompressed | Volume.NodeFlags.Sparse | Volume.NodeFlags.Encrypted | Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) == 0 &&
-        ix.Size(id) >= MinFile && x.Days(ix.Modified(id)) >= QuietDays && Suits(ix.Name(id), ix.Size(id));
+        ix.Links(id) == 1 && ix.Size(id) >= MinFile && x.Days(ix.Modified(id)) >= QuietDays &&
+        x.Days(ix.Created(id)) >= QuietDays && Suits(ix.Name(id), ix.Size(id)) && !x.IsForeign(ix.PathOf(id));
 
     /// Образцы берём равномерно по объёму: большой файл попадёт в выборку чаще мелкого.
     static string[] Sample(Node[] files)

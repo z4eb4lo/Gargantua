@@ -19,21 +19,19 @@ public sealed class TornDownloads : IDetector
                 var file = new Node(ix, id);
                 if (!Extensions.Contains(Path.GetExtension(file.Name).ToLowerInvariant()) || x.Days(file.Touched) < 3) continue;
                 var path = file.Path;
-                if (x.IsForeign(path)) continue;
+                if (x.IsForeign(path) || ix.IsLink(id) || ix.Links(id) > 1 || x.IsRunning(path)) continue;
 
                 var whole = Finished(file, path);
-                yield return x.Make("torn-download", Family.Drafts, "Оборванная загрузка",
-                    whole is null
-                        ? "Загрузка прервалась и больше не продолжалась. Открыть такой файл нельзя."
-                        : "Загрузка прервалась, потом файл скачали заново целиком. Обрывок остался.",
-                    whole is null ? "Если загрузка ещё нужна, начнётся с нуля." : "Готовый файл остаётся на месте.",
+                yield return x.Make("torn-download", Family.Drafts, "Незавершённая загрузка",
+                    "По расширению это похоже на часть загрузки. Она может быть на паузе или ожидать следующую часть.",
+                    "Файл можно вернуть из карантина. Если загрузка ещё нужна, оставьте его на месте.",
                     [Shorten(path), $"Последняя запись {Say.Date(file.Modified)}, {Say.Days(x.Days(file.Modified))} назад",
-                     .. whole is { } w ? new[] { $"Рядом лежит готовый {w.Name}, {Say.Size(w.Size)}" } : []],
-                    whole is null ? Tier.Orbit : Tier.Falling, whole is null ? 0.9 : 0.99, [file], selected: true);
+                     .. whole is { } w ? new[] { $"Рядом лежит {w.Name}, {Say.Size(w.Size)}. Совпадение не подтверждено." } : []],
+                    Tier.Orbit, 0.6, [file], selected: false);
             }
     }
 
-    /// Готовый файл той же загрузки: для Hugging Face он лежит над папкой .cache, для браузера рядом без суффикса.
+    /// Возможная связанная загрузка. Наличие большого файла рядом не доказывает, что можно удалить часть.
     static Node? Finished(Node torn, string path)
     {
         var cache = path.IndexOf(@"\.cache\huggingface\", StringComparison.OrdinalIgnoreCase);
@@ -58,27 +56,29 @@ public sealed class StaleTemp : IDetector
 
     public IEnumerable<Finding> Detect(ScanContext x)
     {
-        var stale = new List<Node>();
+        var stale = new HashSet<Node>();
         long alive = 0;
         foreach (var temp in x.Facts.TempDirs.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (x.Find(temp) is not { } root) continue;
+            if (x.Find(temp) is not { IsDir: true, IsRoot: false } root || Devour.PathGuard.PrivateArea(root.Path, x.Facts.UserProfile)) continue;
             foreach (var item in root.Children)
-                if (Settled(x, item) && !x.IsRunning(item.Path) && !x.IsReferenced(item.Path)) stale.Add(item);
+                if (Settled(x, item) && !x.IsRunning(item.Path) && !x.IsReferenced(item.Path) &&
+                    !Devour.PathGuard.PrivateArea(item.Path, x.Facts.UserProfile)) stale.Add(item);
                 else alive += item.Alloc;
         }
         if (stale.Count == 0) yield break;
         yield return x.Make("stale-temp", Family.Drafts, "Заброшенные временные файлы",
-            $"Программы создали их для разовой работы и не убрали. Беру только папки, где {QuietDays} дня не менялось вообще ничего.",
-            "Временные файлы никто не ждёт обратно.",
+            $"Временные файлы и папки без изменений не менее {QuietDays} дней. Среди них могут быть файлы, сохранённые вручную.",
+            "Проверьте список. Выбранные файлы останутся в карантине, пока вы не вернёте или не удалите их.",
             [$"Папок и файлов: {stale.Count}", $"Самое старое от {Say.Date(stale.Min(n => n.Created))}",
              alive > 0 ? $"Не трогаю живое: {Say.Size(alive)}" : "Живых временных файлов нет"],
-            Tier.Falling, 0.96, stale, selected: true);
+            Tier.Orbit, 0.8, [.. stale.OrderByDescending(n => n.Alloc)], selected: false, anchor: "");
     }
 
     static bool Settled(ScanContext x, Node item)
     {
-        if (x.Days(item.Touched) < QuietDays) return false;
+        if (x.Days(item.Touched) < QuietDays || x.Days(item.Accessed) < QuietDays ||
+            item.Ix.IsLink(item.Id) || item.Name.StartsWith("_MEI", StringComparison.OrdinalIgnoreCase) || item.Is("opencode")) return false;
         // Распакованные файлы несут старую дату записи, их выдаёт свежая дата появления.
         return !item.IsDir || item.Ix.Walk(item.Id).All(id => x.Days(item.Ix.Created(id)) >= QuietDays);
     }
@@ -101,7 +101,8 @@ public sealed class SpentInstallers : IDetector
             var ext = Path.GetExtension(file.Name).ToLowerInvariant();
             if (x.Days(file.Touched) < 3 || file.Size < MinBytes) continue;
             if (Foreign.Contains(ext)) alien.Add(file);
-            else if (ext is ".exe" or ".msi" && Installed(x, file) is { } app) spent.Add((file, app));
+            else if ((ext == ".msi" || ext == ".exe" && Regex.IsMatch(file.Name, "setup|installer|установщик", RegexOptions.IgnoreCase)) &&
+                !x.IsRunning(file.Path) && Installed(x, file) is { } app) spent.Add((file, app));
         }
 
         if (spent.Count > 0)
@@ -109,12 +110,12 @@ public sealed class SpentInstallers : IDetector
                 "Программы из этих файлов уже стоят, причём той же версии или новее.",
                 "Сами программы останутся. Установщики полежат в карантине.",
                 spent.OrderByDescending(s => s.File.Alloc).Take(6).Select(s => $"{s.File.Name}: установлена {s.App.Name} {s.App.Version}"),
-                Tier.Orbit, 0.92, [.. spent.Select(s => s.File)], selected: true);
+                Tier.Orbit, 0.85, [.. spent.Select(s => s.File)], selected: false, anchor: "");
 
         foreach (var file in alien)
             yield return x.Make("alien-installer", Family.Wrappers, "Установщик не для Windows",
                 $"{file.Name} на этом ПК не запустить: формат {Path.GetExtension(file.Name)} понимает другая система.",
-                "Уйдёт в карантин. Оставь, если он нужен для другого компьютера.",
+                "Уйдёт в карантин. Оставьте, если он нужен для другого компьютера.",
                 [Say.Size(file.Alloc), $"Скачан {Say.Date(file.Created)}", x.Days(file.Accessed) > 7 ? $"Не открывался {Say.Days(x.Days(file.Accessed))}" : "Недавно открывался"],
                 Tier.Orbit, 0.5, [file], selected: false);
     }
@@ -136,7 +137,7 @@ public sealed class SpentInstallers : IDetector
         if (x.Facts.Identify(file.Path) is not { Product: { Length: >= 3 } product } id || ParseVersion(id.Version) is not { } version) return null;
         var name = Key(product);
         return name.Length < 3 ? null : x.Facts.Apps.FirstOrDefault(a =>
-            Key(a.Name) is { Length: >= 3 } app && (app.StartsWith(name) || name.StartsWith(app)) &&
+            Key(a.Name) is { Length: >= 3 } app && app == name &&
             ParseVersion(a.Version) is { } have && have >= version);
     }
 

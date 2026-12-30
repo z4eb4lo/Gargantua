@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Gargantua.Core.Devour;
 using Gargantua.Core.Junk.Detectors;
 using Gargantua.Core.Volume;
 
@@ -35,6 +36,7 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
     public ScanResult Run(Action<ScanProgress>? report = null, CancellationToken stop = default)
     {
         var clock = Stopwatch.StartNew();
+        var started = DateTime.UtcNow;
         var letters = DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true, DriveFormat: "NTFS" }).Select(d => d.Name[0]).ToArray();
         var share = new ConcurrentDictionary<char, double>(letters.Select(l => KeyValuePair.Create(l, 0.0)));
         var volumes = new ConcurrentDictionary<char, VolumeIndex>();
@@ -77,8 +79,9 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
             foreach (var f in Guarded(detector, context))
             {
                 stop.ThrowIfCancellationRequested();
-                if (isIgnored?.Invoke(f) == true) continue;
+                if (f.Method != Method.Advice && f.Targets.Any(t => !PathGuard.Allows(t.Path))) continue;
                 found.Add(f);
+                if (isIgnored?.Invoke(f) == true) continue;
                 Tick(detector.Label, (double)Volatile.Read(ref done) / total, f);
             }
             Interlocked.Increment(ref done);
@@ -87,14 +90,20 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
 
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = stop };
         Hunt(Vanguard);
-        context.Claim(found.Where(f => f.Selected).SelectMany(f => f.Targets).Select(t => t.Path));
+        context.Claim(found.Where(f => f.Selected || isIgnored?.Invoke(f) == true).SelectMany(f => f.Targets).Select(t => t.Path));
         Parallel.ForEach(Detectors, parallel, Hunt);
-        context.Claim(Untangle(found).Where(f => f.Selected).SelectMany(f => f.Targets).Select(t => t.Path));
+        context.Claim(Untangle(found, isIgnored).Where(f => f.Selected).SelectMany(f => f.Targets).Select(t => t.Path));
         Parallel.ForEach(Afterthoughts, parallel, Hunt);
 
-        var clean = Untangle(found);
+        Target Remember(Target t)
+        {
+            stop.ThrowIfCancellationRequested();
+            return context.Find(t.Path) is { } n ? t with { Snapshot = FileTree.FromIndex(n, t.Compressible, stop) } : t;
+        }
+        var clean = Untangle(found, isIgnored).Select(f => f.Method == Method.Advice ? f :
+            f with { Targets = [.. f.Targets.Select(Remember)] }).ToArray();
         Tick("Готово", 1);
-        return new(facts!.Now, clock.Elapsed.TotalSeconds, seen.Values.Sum(), volumes.Values.Sum(v => (long)v.DirCount),
+        return new(started, clock.Elapsed.TotalSeconds, seen.Values.Sum(), volumes.Values.Sum(v => (long)v.DirCount),
             [.. volumes.Values.OrderBy(v => v.Drive).Select(v => new DriveState(v.Drive, v.TotalBytes, v.FreeBytes, v.Files(v.Root)))],
             clean);
     }
@@ -113,33 +122,35 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
     }
 
     /// Убирает пересечения: ничто не считается дважды, и ни одна оставляемая копия не попадает под удаление в соседней находке.
-    public static IReadOnlyList<Finding> Untangle(IEnumerable<Finding> all)
+    public static IReadOnlyList<Finding> Untangle(IEnumerable<Finding> all, Func<Finding, bool>? isIgnored = null)
     {
         var taken = new PathSet();
         var guarded = new PathSet();
         var result = new List<Finding>();
-        foreach (var f in all.OrderBy(Rank).ThenByDescending(f => f.Confidence).ThenByDescending(f => f.Bytes).ThenBy(f => f.Id, StringComparer.Ordinal))
+        var ids = new HashSet<string>();
+        var ordered = all.OrderBy(Rank).ThenByDescending(f => f.Confidence).ThenByDescending(f => f.Bytes).ThenBy(f => f.Id, StringComparer.Ordinal).ToArray();
+        // Исключение действует и внутри других находок, даже если у них выше приоритет.
+        if (isIgnored is not null)
+            foreach (var t in ordered.Where(isIgnored).SelectMany(f => f.Targets)) guarded.Add(t.Path, 0);
+        foreach (var f in ordered)
         {
-            // Пересоздаваемое можно убрать и внутри оставленной копии: ценности в нём нет.
-            var careful = f.Method is Method.Quarantine or Method.Delete && f.Tier != Tier.Falling;
-            var left = f.Targets.Where(t => !taken.Covers(t.Path) && !(t.Twin is { } twin && taken.Covers(twin)) && !(careful && guarded.Touches(t.Path))).ToArray();
-            if (left.Length == 0) continue;
-
-            // Внутри цели уже могло что-то забрать другая находка: обещаем только остаток.
-            var inner = left.Sum(t => taken.Under(t.Path));
-            var share = left.Length == f.Targets.Count || f.Targets.Sum(t => t.Bytes) is 0 ? 1 : left.Sum(t => t.Bytes) / (double)f.Targets.Sum(t => t.Bytes);
-            var bytes = Math.Max(0, (long)(f.Bytes * share) - inner);
-            if (bytes == 0 && f.Bytes > 0) continue;
-            result.Add(bytes == f.Bytes && share == 1 ? f : f with
+            if (isIgnored?.Invoke(f) == true) continue;
+            var keep = new PathSet();
+            foreach (var path in f.Targets.SelectMany(t => t.Keep)) keep.Add(path, 0);
+            var left = f.Targets.Where(t => !taken.Touches(t.Path) && !guarded.Touches(t.Path) &&
+                !keep.Touches(t.Path) && !t.Keep.Any(taken.Touches)).ToArray();
+            if (left.Length == 0 || !ids.Add(f.Id)) continue;
+            var bytes = Math.Min(f.Bytes, left.Sum(t => t.Bytes));
+            result.Add(left.Length == f.Targets.Count ? f : f with
             {
-                Targets = left, Bytes = bytes, Files = share == 1 ? f.Files : left.Sum(t => t.Files),
-                BytesAfter = f.BytesAfter is { } after ? (long)(after * (bytes / (double)f.Bytes)) : null,
+                Targets = left, Bytes = bytes, Files = left.Sum(t => t.Files),
+                BytesAfter = f.BytesAfter is { } after && f.Bytes > 0 ? (long)(after * (bytes / (double)f.Bytes)) : null,
             });
             if (f.Method == Method.Advice) continue;
             foreach (var t in left)
             {
                 taken.Add(t.Path, t.Bytes);
-                if (t.Twin is { } twin) guarded.Add(twin, 0);
+                foreach (var twin in t.Keep) guarded.Add(twin, 0);
             }
         }
         return [.. result.OrderBy(f => f.Tier).ThenByDescending(ScanResult.Gain)];

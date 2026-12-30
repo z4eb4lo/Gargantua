@@ -21,32 +21,53 @@ public static class PathGuard
     /// Закрыто целиком, вместе со всем содержимым.
     static readonly string[] Sealed =
     [
+        Home.Folder, AppContext.BaseDirectory.TrimEnd('\\'), Path.Combine(Disk + @"\Program Files", "Gargantua"),
         .. new[] { ".ssh", ".gnupg", ".aws", ".azure", ".kube", @"AppData\Roaming\Microsoft\Protect", @"AppData\Roaming\Microsoft\Credentials", @"AppData\Local\Microsoft\Credentials" }.Select(p => Path.Combine(Profile, p)),
+        .. new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable).OfType<string>().Where(p => p.Length > 3),
     ];
 
     /// Внутри Windows разрешены только эти закоулки.
     static readonly string[] WindowsJunk =
-        [@"Temp\", @"SoftwareDistribution\Download\", @"Logs\", @"Minidump\", @"LiveKernelReports\", @"MEMORY.DMP"];
+        [@"Temp\", @"SoftwareDistribution\Download\", @"Logs\", @"Minidump\", @"LiveKernelReports\"];
+
+    static readonly HashSet<string> ProtectedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "OneDrive", "Dropbox", "Google Drive", "iCloudDrive", "Яндекс.Диск",
+        "opencode", ".opencode", "Codex", "CodexData", ".codex", "Claude", ".claude", "ClaudeCode",
+        ".cursor", ".gemini", ".agents", "AI-Stack", ".lmstudio", ".ollama",
+        "WireGuard", "v2rayN", "sing-box", "Clash", "Clash Verge", "Tailscale", "Hiddify",
+    };
+
+    internal static bool Local(string path)
+    {
+        if (string.IsNullOrEmpty(path) || path.Length < 4 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\') return false;
+        if (path.AsSpan(3).ContainsAny(':', '/', '\0') || path[3..].Split('\\').Any(p => p.Length == 0 || p.EndsWith(' ') || p.EndsWith('.'))) return false;
+        return Path.GetFullPath(path).Equals(path, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool PrivateArea(string path, string profile)
+    {
+        if (path.Length < 4) return true;
+        var parts = path[3..].Split('\\');
+        var top = parts[0];
+        if (top.Equals("Users", StringComparison.OrdinalIgnoreCase) && !Inside(path, profile) && !Inside(profile, path)) return true;
+        if (top.StartsWith('$') || top.Equals("Windows.old", StringComparison.OrdinalIgnoreCase) ||
+            top.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)) return true;
+        return parts.Any(p => ProtectedNames.Contains(p) || p.StartsWith("OneDrive - ", StringComparison.OrdinalIgnoreCase)
+            || p.Contains("vpn", StringComparison.OrdinalIgnoreCase) || p.Contains("proxy", StringComparison.OrdinalIgnoreCase));
+    }
 
     public static bool Allows(string path)
     {
-        if (path.Length < 4 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\') return false;
-        path = path.TrimEnd('\\');
-        if (path.Length < 4 || !Path.GetFullPath(path).Equals(path, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!Local(path) || PrivateArea(path, Profile)) return false;
 
         if (Vital.Any(v => Inside(v, path)) || Sealed.Any(s => Inside(path, s) || Inside(s, path))) return false;
         if (Inside(path, Windows))
         {
             var inner = path[(Windows.Length + 1)..];
-            if (inner.StartsWith(@"Installer\", StringComparison.OrdinalIgnoreCase))
-                return inner.Count(c => c == '\\') == 1 && Path.GetExtension(inner).ToLowerInvariant() is ".msi" or ".msp";
-            return WindowsJunk.Any(w => inner.StartsWith(w, StringComparison.OrdinalIgnoreCase));
+            return inner.Equals("MEMORY.DMP", StringComparison.OrdinalIgnoreCase) || WindowsJunk.Any(w => inner.StartsWith(w, StringComparison.OrdinalIgnoreCase));
         }
 
-        // Служебные папки NTFS. Корзину можно чистить только внутри конкретного владельца или целиком его папку.
-        var top = path[3..].Split('\\')[0];
-        if (top.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase) || top.Equals("$Extend", StringComparison.OrdinalIgnoreCase)) return false;
-        if (path.Length == 3 + top.Length && top.StartsWith("$RECYCLE", StringComparison.OrdinalIgnoreCase)) return false;
         return true;
     }
 

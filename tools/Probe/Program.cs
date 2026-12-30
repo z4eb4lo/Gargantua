@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Gargantua.Core.Devour;
 using Gargantua.Core.Junk;
 using Gargantua.Core.Volume;
 
@@ -8,7 +9,7 @@ switch (args.FirstOrDefault())
 {
     case "mft": Mft(args[1][0], args.ElementAtOrDefault(2)); break;
     case "ls": Ls(args[1..]); break;
-    case "scan": Scan(args.Contains("-v")); break;
+    case "scan": Scan(args.Contains("-v"), args.Contains("--verify")); break;
     case "gpu": Hardware.Gpu(); break;
     case "metronome": Metronome.Run(double.Parse(args[1]), double.Parse(args[2]), int.Parse(args[3]), args.Contains("front")); break;
     case "controller": QuasarLive.Controller(args[1]); break;
@@ -25,7 +26,7 @@ switch (args.FirstOrDefault())
     default: Console.WriteLine("mft <диск> [wiztree.csv]"); break;
 }
 
-static void Scan(bool verbose)
+static void Scan(bool verbose, bool verify)
 {
     var last = "";
     var r = new ScanEngine(Path.Combine(Path.GetTempPath(), "gargantua-probe")).Run(p => { if (p.Stage != last) { last = p.Stage; Console.Error.WriteLine($"{p.Fraction,5:P0} {p.Stage}"); } });
@@ -35,6 +36,30 @@ static void Scan(bool verbose)
         Console.WriteLine($"{(f.Selected ? "[x]" : "[ ]")} {f.Tier,-8}{f.Method,-11}{Gb(f.Bytes),10}{(f.BytesAfter is { } a ? " → " + Gb(a) : "")} {f.Files,8:N0} ф. {f.Confidence:0.00} {f.Kind}: {f.Title}");
         if (verbose) { Console.WriteLine("      " + f.Why); foreach (var x in f.Facts) Console.WriteLine("      · " + x); Console.WriteLine("      цели: " + string.Join(" | ", f.Targets.Take(3).Select(t => t.Path)) + (f.Targets.Count > 3 ? $" … ещё {f.Targets.Count - 3}" : "")); }
     }
+    if (!verify) return;
+    // Проверяем только чтением: сверяем описи из MFT со всеми реальными объектами выбранных находок.
+    var objects = 0;
+    var failed = 0;
+    foreach (var f in r.Findings.Where(f => f.Selected))
+        foreach (var t in f.Targets)
+        {
+            try
+            {
+                if (!PathGuard.Allows(t.Path)) throw new IOException("защищённое место");
+                using var parents = FileTree.PinParents(t.Path);
+                FileTree.Verify(t, r.At, default, exclusive: true);
+                if (TwinCheck.Refuse(t) is { } why) throw new IOException(why);
+                objects += t.Snapshot!.Count;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                failed++;
+                Console.WriteLine($"Пропуск {f.Kind}: {e.Message}");
+            }
+        }
+    using var process = Process.GetCurrentProcess();
+    Console.WriteLine($"Проверено объектов: {objects}; пропущено целей: {failed}; пик рабочего набора: {process.PeakWorkingSet64 / (1 << 20)} МиБ");
+    if (failed > 0) Environment.ExitCode = 1;
 }
 
 static string Gb(long b) => $"{b / 1e9:0.00} ГБ";

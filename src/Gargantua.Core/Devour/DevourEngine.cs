@@ -17,6 +17,8 @@ public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)
     {
         var clock = Stopwatch.StartNew();
         var before = FreeSpace();
+        var keep = quarantine.Reserved();
+        foreach (var path in findings.SelectMany(f => f.Targets).SelectMany(t => t.Keep)) keep.Add(path, 0);
         var outcomes = new List<DevourOutcome>();
         foreach (var f in findings.Where(f => f.Method != Method.Advice).OrderBy(ScanEngine.Rank))
         {
@@ -39,8 +41,8 @@ public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)
             string? held = null;
             try
             {
-                if (f.Prelude is { } command) Execute(command);
-                if (f.Recipe is { } recipe) WriteRecipe(recipe);
+                if (f.Targets.Any(t => keep.Touches(t.Path))) throw new InvalidOperationException("эта копия нужна для восстановления другой находки");
+                if (f.Recipe is { } recipe) WriteRecipe(recipe, f.Targets);
                 switch (f.Method)
                 {
                     case Method.Delete:
@@ -52,7 +54,7 @@ public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)
                         if (batch.Items.Count > 0) held = batch.Id;
                         break;
                     case Method.Squeeze:
-                        foreach (var t in f.Targets) SqueezeFolder(t.Path, tally, Gone, stop);
+                        foreach (var t in f.Targets) SqueezeFolder(t, tally, Gone, stop);
                         break;
                 }
             }
@@ -71,48 +73,47 @@ public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)
             outcomes.Where(o => o.QuarantineId is not null).Sum(o => o.Bytes), outcomes, drives);
     }
 
-    /// Сжимает папку на месте по тому же правилу, по которому строился прогноз.
-    public static void SqueezeFolder(string folder, Tally tally, Action<string, long>? onGone = null, CancellationToken stop = default)
+    /// Сжимаем только объекты прогноза по их прежним путям. Новые файлы сюда не попадают.
+    void SqueezeFolder(Target target, Tally tally, Action<string, long> onGone, CancellationToken stop)
     {
-        if (!PathGuard.Allows(folder)) { tally.Skip(folder, "защищённое место"); return; }
-        var quiet = DateTime.UtcNow.AddDays(-7);
-        const FileAttributes no = FileAttributes.Compressed | FileAttributes.Encrypted | FileAttributes.SparseFile | FileAttributes.ReparsePoint | FileAttributes.Offline;
-        var files = new DirectoryInfo(folder)
-            .EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
-            .Where(f => (f.Attributes & no) == 0 && f.LastWriteTimeUtc < quiet && Junk.Detectors.Squeeze.Suits(f.Name, f.Length) && !f.FullName.Contains(@"\steamapps\", StringComparison.OrdinalIgnoreCase));
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 3), CancellationToken = stop }, file =>
+        if (!PathGuard.Allows(target.Path) || target.Snapshot is not { } entries || target.Compressible is not { } selected)
+            throw new IOException("защищённое место или нет описи");
+        var files = entries.Where(e => e.Key.Length > 0 && e.Value.Size >= 0 && selected.Contains(e.Value.Id));
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 3), CancellationToken = stop }, entry =>
         {
+            var path = Path.Combine(target.Path, entry.Key);
             try
             {
-                var before = Squeezer.SizeOnDisk(file.FullName);
-                if (before < file.Length / 10 * 9) return; // уже сжат раньше
-                if (Squeezer.Squeeze(file.FullName) != SqueezeOutcome.Squeezed) return;
-                var won = Math.Max(0, before - Squeezer.SizeOnDisk(file.FullName));
+                if (!PathGuard.Allows(path) || !ScanContext.IsUnder(path, target.Path) || entry.Value.Link ||
+                    !Junk.Detectors.Squeeze.Suits(path, entry.Value.Size)) throw new IOException("файл нельзя сжать");
+                using var parents = FileTree.PinParents(path);
+                using var file = FileTree.Open(path, readOnly: true);
+                if (FileTree.Read(file, out var links, scannedAt) != entry.Value || links != 1) throw FileTree.Changed();
+                var before = Squeezer.SizeOnDisk(path);
+                if (before < entry.Value.Size / 10 * 9) return;
+                var result = Squeezer.Squeeze(file);
+                if (result == SqueezeOutcome.Skipped) throw new IOException("Windows не приняла сжатие");
+                if (result != SqueezeOutcome.Squeezed) return;
+                var won = Math.Max(0, before - Squeezer.SizeOnDisk(path));
                 tally.Gone(won);
-                onGone?.Invoke(file.FullName, won);
+                onGone(path, won);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { tally.Skip(file.FullName, e.Message); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { tally.Skip(path, e.Message); }
         });
     }
 
-    static void WriteRecipe(Recipe recipe)
+    static void WriteRecipe(Recipe recipe, IReadOnlyList<Target> targets)
     {
+        var folder = Path.GetDirectoryName(recipe.Path)!;
+        if (!PathGuard.Allows(recipe.Path) || Path.GetFileName(recipe.Path) != "requirements.gargantua.txt" ||
+            !targets.All(t => ScanContext.IsUnder(t.Path, folder))) throw new IOException("нельзя сохранить опись вне проекта");
+        using var parents = FileTree.PinParents(recipe.Path);
         var path = recipe.Path;
-        for (var i = 2; File.Exists(path); i++)
-        {
-            if (File.ReadAllText(path) == recipe.Text) return;
-            path = Path.Combine(Path.GetDirectoryName(recipe.Path)!, $"{Path.GetFileNameWithoutExtension(recipe.Path)}.{i}{Path.GetExtension(recipe.Path)}");
-        }
-        File.WriteAllText(path, recipe.Text);
-    }
-
-    static void Execute(string command)
-    {
-        var parts = command.Split(' ', 2);
-        using var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, parts[0]), parts.Length > 1 ? parts[1] : "") { CreateNoWindow = true, UseShellExecute = false })
-                      ?? throw new InvalidOperationException($"Не запустилось: {command}");
-        if (!p.WaitForExit(TimeSpan.FromMinutes(5))) { p.Kill(); throw new InvalidOperationException($"Не дождался: {command}"); }
-        if (p.ExitCode != 0) Log.Write($"{command}: код {p.ExitCode}");
+        for (var i = 2; File.Exists(path) || Directory.Exists(path); i++)
+            path = Path.Combine(folder, $"requirements.gargantua.{i}.txt");
+        using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        output.Write(System.Text.Encoding.UTF8.GetBytes(recipe.Text));
+        output.Flush(flushToDisk: true);
     }
 
     static Dictionary<char, long> FreeSpace() =>

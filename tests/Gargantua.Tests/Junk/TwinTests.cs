@@ -114,7 +114,7 @@ public class DuplicateFilesTests
 public class UnpackedArchivesTests
 {
     [Fact]
-    public void Archive_whose_every_file_lies_next_to_it_is_spent()
+    public void Archive_outside_downloads_is_verified_only_after_a_decision()
     {
         var f = Assert.Single(new Scene()
             .Zip(@"D:\pack\album.zip", 400 * MB, 30, new("album/", 0), new("album/1.wav", 300 * MB), new("album/2.wav", 200 * MB))
@@ -122,7 +122,9 @@ public class UnpackedArchivesTests
             .Run(new UnpackedArchives()));
 
         Assert.Equal([@"D:\pack\album.zip"], f.Paths());
-        Assert.True(f.Selected);
+        Assert.False(f.Selected);
+        Assert.Equal(Method.Quarantine, f.Method);
+        Assert.Equal(2, f.Targets[0].Unpacked?.Length);
     }
 
     [Fact]

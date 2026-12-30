@@ -7,7 +7,7 @@ namespace Gargantua.Tests.Junk;
 public class TornDownloadsTests
 {
     [Fact]
-    public void Half_downloaded_model_with_the_finished_one_nearby_falls_at_once()
+    public void A_nearby_model_does_not_prove_a_partial_download_is_spent()
     {
         var f = Assert.Single(new Scene()
             .File(@"E:\models\qwen\.cache\huggingface\download\abc.incomplete", 5 * GB, days: 30)
@@ -15,7 +15,8 @@ public class TornDownloadsTests
             .Run(new TornDownloads()));
 
         Assert.Equal([@"E:\models\qwen\.cache\huggingface\download\abc.incomplete"], f.Paths());
-        Assert.Equal(Tier.Falling, f.Tier);
+        Assert.Equal(Method.Quarantine, f.Method);
+        Assert.False(f.Selected);
         Assert.Contains(f.Facts, x => x.Contains("model.gguf"));
     }
 
@@ -50,14 +51,19 @@ public class StaleTempTests
             .Run(new StaleTemp()));
 
         Assert.Equal([@"D:\Temp\old"], f.Paths());
-        Assert.Equal(Tier.Falling, f.Tier);
+        Assert.Equal(Method.Quarantine, f.Method);
+        Assert.False(f.Selected);
     }
+
+    [Fact]
+    public void Working_directory_of_the_assistant_is_off_limits() =>
+        Assert.Empty(Base().File(@"D:\Temp\opencode\work\rescue.bin", 4 * GB, days: 180).Run(new StaleTemp()));
 }
 
 public class SpentInstallersTests
 {
     [Fact]
-    public void Installer_of_an_already_installed_version_is_spent()
+    public void A_matching_installer_is_offered_but_not_selected()
     {
         var f = Assert.Single(new Scene()
             .With(x => x with { Apps = [new("Quattro VPN", "0.35.10", null, null)] })
@@ -67,8 +73,15 @@ public class SpentInstallersTests
             .Run(new SpentInstallers()));
 
         Assert.Equal([@"C:\Users\me\Downloads\Quattro-0.35.10-Setup.exe"], f.Paths());
-        Assert.True(f.Selected);
+        Assert.False(f.Selected);
     }
+
+    [Fact]
+    public void Portable_program_with_a_matching_product_name_is_not_an_installer() =>
+        Assert.Empty(new Scene()
+            .With(x => x with { Apps = [new("Quattro VPN", "0.35.10", null, null)] })
+            .Exe(@"C:\Users\me\Downloads\QuattroPortable.exe", 30 * MB, "Quattro VPN", "0.35.10", days: 20)
+            .Run(new SpentInstallers()));
 
     [Fact]
     public void Mac_images_are_offered_but_never_preselected()

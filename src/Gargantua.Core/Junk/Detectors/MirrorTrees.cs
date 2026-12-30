@@ -4,7 +4,7 @@ using Gargantua.Core.Volume;
 namespace Gargantua.Core.Junk.Detectors;
 
 /// Целые папки, существующие дважды. Отпечаток папки складывается из имён, размеров и времени записи всего содержимого,
-/// поэтому миллионы файлов сравниваются без чтения с диска. Содержимое сверяется выборочно перед самим поглощением.
+/// поэтому миллионы файлов сравниваются без чтения с диска. Перед переносом сверяется содержимое каждого файла.
 public sealed class MirrorTrees : IDetector
 {
     const long Evidence = 4 << 20, MinBytes = 100 << 20;
@@ -72,18 +72,20 @@ public sealed class MirrorTrees : IDetector
             var files = nodes.Sum(n => n.Files);
             var sameDisk = stale.Ix == live.Ix;
             var unique = from.Files - files;
-            var sure = sameDisk && home is null;
+            var backup = new[] { from.Path, to.Path }.Any(path => path.Split('\\').Any(p =>
+                p.Contains("backup", StringComparison.OrdinalIgnoreCase) || p.Contains("резерв", StringComparison.OrdinalIgnoreCase)));
             var (staleName, liveName) = Say.Pair(from.Path, to.Path);
             yield return (to.Path, x.Make("mirror", Family.Twins, $"«{staleName}» повторяет «{liveName}»",
-                !sameDisk ? "Одно и то же лежит на двух дисках. Похоже на резервную копию, поэтому решать вам."
+                backup ? "Одна из папок похожа на резервную копию. Сохраните её, если она нужна для восстановления."
+                : !sameDisk ? "Одно и то же лежит на двух дисках. Похоже на резервную копию, поэтому решать вам."
                 : home is not null ? "Две копии одной программы на одном диске. Может, так и задумано, поэтому решать вам."
-                : "Одно и то же лежит на одном диске дважды. От поломки диска такая копия не спасает, а место занимает.",
+                : "У двух папок совпадает часть файлов. В разных проектах могут понадобиться обе копии. Проверьте, где они лежат.",
                 "Живая копия остаётся на месте. Перед поглощением сверю содержимое, несовпавшее не трону.",
                 [$"Лишняя: {from.Path}, последняя запись {Say.Date(from.Modified)}",
                  $"Живая: {to.Path}, последняя запись {Say.Date(to.Modified)}",
                  $"Совпало по имени, размеру и времени записи: {Say.Files(files)}",
                  unique > 0 ? $"Есть только в лишней: {Say.Files(unique)}, их не трогаю" : "Ничего уникального в лишней нет"],
-                Tier.Orbit, sure ? 0.93 : 0.6, nodes, selected: sure, anchor: from.Path) with
+                Tier.Orbit, sameDisk && home is null && !backup ? 0.8 : 0.6, nodes, selected: false, anchor: from.Path) with
             {
                 Targets = [.. matched.Select(m => x.Target(m.Stale) with { Twin = m.Live.Path })],
             });
@@ -123,7 +125,7 @@ public sealed class MirrorTrees : IDetector
         for (var at = n; !at.IsRoot; at = at.Parent)
             if (at.IsDir && Rebuildable.Contains(at.Name)) return false;
         var path = n.Path;
-        return !x.IsForeign(path) && !x.Facts.TempDirs.Any(t => ScanContext.IsUnder(path, t));
+        return !x.IsForeign(path) && !x.IsInstalled(path) && !x.Facts.TempDirs.Any(t => ScanContext.IsUnder(path, t));
     }
 
     /// Поднимаемся, пока имена совпадают: a\x\y и b\x\y приводят к паре (a, b).

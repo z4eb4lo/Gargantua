@@ -20,20 +20,29 @@ public sealed class Traces : IDetector
             {
                 if (root.Ix.IsDir(id) || root.Ix.Alloc(id) < 1 << 20) continue;
                 var file = new Node(root.Ix, id);
+                if (file.Ix.Links(id) > 1 || file.Ix.IsLink(id)) continue;
+                if (home == x.Facts.Windows && !Devour.PathGuard.Allows(file.Path)) continue;
                 switch (Path.GetExtension(file.Name).ToLowerInvariant())
                 {
-                    case ".dmp" or ".mdmp" or ".hdmp" when x.Days(file.Touched) > 3: dumps.Add(file); break;
-                    case ".log" or ".etl" or ".old" or ".trace" when file.Alloc >= LogBytes && x.Days(file.Touched) > 7: logs.Add(file); break;
+                    case ".dmp" or ".mdmp" or ".hdmp" when x.Days(file.Touched) > 3 &&
+                        (home == x.Facts.Windows || file.Parent.Is("CrashDumps") || file.Parent.Is("Dumps")):
+                        dumps.Add(file);
+                        break;
+                    case ".log" or ".etl" or ".trace" when file.Alloc >= LogBytes && x.Days(file.Touched) > 7 &&
+                        (file.Parent.Is("logs") || file.Parent.Is("log")) && !file.Parent.Has("CURRENT") &&
+                        !Path.GetFileNameWithoutExtension(file.Name).All(char.IsDigit):
+                        logs.Add(file);
+                        break;
                 }
             }
         }
         var all = dumps.Concat(logs).OrderByDescending(n => n.Alloc).ToArray();
         if (all.Length == 0) yield break;
         yield return x.Make("traces", Family.Traces, "Дампы падений и разросшиеся журналы",
-            "Снимки памяти упавших программ и логи, в которые давно никто не пишет. Нужны только разработчикам этих программ.",
-            "На работу программ не влияет.",
+            "Снимки памяти после сбоев и крупные файлы в папках журналов. Они могут понадобиться для диагностики.",
+            "Проверьте список. Выбранные файлы переместятся в карантин.",
             [$"Дампов: {dumps.Count}, журналов: {logs.Count}", .. all.Take(4).Select(n => $"{n.Name}: {Say.Size(n.Alloc)}, {Say.Date(n.Modified)}")],
-            Tier.Falling, 0.95, all, selected: true);
+            Tier.Orbit, 0.85, all, selected: false, anchor: "");
     }
 }
 
@@ -52,10 +61,10 @@ public sealed class UpdateLeftovers : IDetector
             nodes.AddRange(downloads.Children.Where(n => x.Days(n.Touched) > 10));
         if (nodes.Count == 0) yield break;
         yield return x.Make("windows-update", Family.Traces, "Остатки обновлений Windows",
-            "Установленные обновления оставили после себя скачанные пакеты и копию прошлой системы.",
-            nodes.Any(n => n.Is("Windows.old")) ? "Откатиться на предыдущую версию Windows будет нельзя." : "Установленные обновления остаются.",
+            "Здесь хранятся файлы обновлений и отката Windows. Оцените, нужны ли они вам, в разделе «Память» параметров Windows.",
+            nodes.Any(n => n.Is("Windows.old")) ? @"Перед очисткой средствами Windows проверьте Windows.old\Users: там могут быть личные файлы. Вернуться к прежней системе после удаления будет нельзя." : "Гаргантюа не меняет файлы обновлений.",
             nodes.OrderByDescending(n => n.Alloc).Take(5).Select(n => $"{n.Path}: {Say.Size(n.Alloc)}"),
-            Tier.Falling, 0.93, nodes, selected: true);
+            Tier.Distant, 0.7, nodes, selected: false, anchor: disk);
     }
 }
 
@@ -75,7 +84,7 @@ public sealed partial class GameTails : IDetector
             foreach (var id in ix.DirsNamed("steamapps").ToArray())
             {
                 var library = new Node(ix, id);
-                if (x.IsForeign(library.Parent.Path) && !library.Has("common")) continue;
+                if (Devour.PathGuard.PrivateArea(library.Path, x.Facts.UserProfile) || x.IsForeign(library.Parent.Path) && !library.Has("common")) continue;
                 var manifests = library.Children.Where(n => !n.IsDir && Regex.IsMatch(n.Name, @"^appmanifest_\d+\.acf$", RegexOptions.IgnoreCase)).ToArray();
                 if (manifests.Length == 0) continue;
                 var appIds = manifests.Select(n => Regex.Match(n.Name, @"\d+").Value).ToHashSet();
@@ -101,10 +110,10 @@ public sealed partial class GameTails : IDetector
                     if (side is { } s) tails.AddRange(s.Children.Where(n => n.IsDir && n.Files > 0 && n.Name.All(char.IsDigit) && n.Name != "0" && !appIds.Contains(n.Name)));
                 if (tails.Count == 0) continue;
                 yield return x.Make("game-tails", Family.Ghosts, "Хвосты удалённых игр",
-                    "Игры удалены, а их шейдеры, моды и обрезки папок остались. Манифестов этих игр в библиотеке Steam нет.",
-                    "Установленные игры не задеты.",
+                    "В этой библиотеке Steam нет манифестов для найденных папок. Такие файлы остаются после удаления или переноса игры.",
+                    "Внутри могут быть сохранения, моды и свои настройки. Проверьте папки перед переносом в карантин.",
                     [library.Path, .. tails.OrderByDescending(n => n.Alloc).Take(5).Select(n => $"{n.Parent.Name}\\{n.Name}: {Say.Size(n.Alloc)}")],
-                    Tier.Orbit, 0.92, tails, selected: true, anchor: library.Path);
+                    Tier.Orbit, 0.65, tails, selected: false, anchor: library.Path);
             }
     }
 }

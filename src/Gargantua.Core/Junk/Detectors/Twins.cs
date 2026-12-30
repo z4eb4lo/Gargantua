@@ -33,7 +33,7 @@ public sealed class DuplicateFiles : IDetector
                       : "Одни и те же файлы лежат здесь по нескольку раз. Может, так задумано, поэтому решать вам.",
                 "По одному экземпляру каждого файла остаётся. Перед поглощением сверю содержимое целиком.",
                 [place, $"Повторов: {swarm.Count()}", .. swarm.OrderByDescending(r => r.Extra.Alloc).Take(3).Select(r => $"{r.Extra.Name}, {Say.Size(r.Extra.Alloc)}, остаётся в {r.Keep.Parent.Path}")],
-                Tier.Orbit, clear ? 0.93 : 0.6, [.. swarm.Select(r => r.Extra)], selected: clear, anchor: place) with { Targets = [.. swarm.Select(r => Target(x, r))] };
+                Tier.Orbit, clear ? 0.93 : 0.6, [.. swarm.Select(r => r.Extra)], selected: clear, anchor: clear ? place : place + "|review") with { Targets = [.. swarm.Select(r => Target(x, r))] };
         }
     }
 
@@ -58,7 +58,9 @@ public sealed class DuplicateFiles : IDetector
             {
                 // Меньше баллов = место поприличнее, такую копию и оставляем.
                 var ranked = same.Select(p => p.Node).OrderBy(n => Untidiness(x, n)).ThenByDescending(n => n.Accessed).ThenBy(n => n.Path.Length).ToArray();
-                foreach (var extra in ranked[1..]) yield return new(extra, ranked[0], Untidiness(x, extra) > Untidiness(x, ranked[0]));
+                foreach (var extra in ranked[1..])
+                    yield return new(extra, ranked[0], extra.Parent.Path.Equals(Path.Combine(x.Facts.UserProfile, "Downloads"), StringComparison.OrdinalIgnoreCase) &&
+                        Untidiness(x, extra) > Untidiness(x, ranked[0]) && !MirrorTrees.LooksLikeCopy(ranked[0].Path));
             }
         }
     }
@@ -74,6 +76,7 @@ public sealed class DuplicateFiles : IDetector
 
     static bool Fits(ScanContext x, Node n)
     {
+        if (n.Ix.Links(n.Id) > 1 || (n.Ix.Flags(n.Id) & (Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) != 0) return false;
         var path = n.Path;
         return !x.IsForeign(path) && !x.IsInstalled(path) && !ProgramParts.Contains(Path.GetExtension(n.Name)) && Path.HasExtension(n.Name) &&
                !path.Contains(@"\node_modules\") && !path.Contains(@"\site-packages\") && !path.Contains(@"\.git\") && !path.Contains(@"\target\") && !path.Contains(@"\.cache\")
@@ -101,27 +104,10 @@ public sealed class UnpackedArchives : IDetector
 
     public IEnumerable<Finding> Detect(ScanContext x)
     {
-        var small = new List<Finding>();
-        foreach (var f in Find(x))
-            if (f.Selected && f.Bytes < OwnCard) small.Add(f);
-            else yield return f;
-        if (small.Count == 1) yield return small[0];
-        else if (small.Count > 1)
-            yield return small[0] with
-            {
-                Anchor = "", Title = $"Распакованные архивы, {Say.Count(small.Count, "штука", "штуки", "штук")}",
-                Why = "Эти архивы уже распаковали, дальше живут папки. Сами архивы больше не нужны.",
-                Facts = [.. small.OrderByDescending(f => f.Bytes).Take(5).Select(f => $"{f.Facts[0]}: {Say.Size(f.Bytes)}"), "Все файлы из архивов лежат рядом, размеры совпадают"],
-                Targets = [.. small.SelectMany(f => f.Targets)], Bytes = small.Sum(f => f.Bytes), Files = small.Count,
-            };
-    }
-
-    static IEnumerable<Finding> Find(ScanContext x)
-    {
         foreach (var ix in x.Volumes.Values)
             foreach (var id in ix.AllFiles())
             {
-                if (ix.Alloc(id) < MinBytes) continue;
+                if (ix.Alloc(id) < MinBytes || ix.Links(id) > 1 || (ix.Flags(id) & (Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) != 0) continue;
                 var file = new Node(ix, id);
                 var ext = Extensions.FirstOrDefault(e => file.Name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
                 if (ext is null || x.Days(file.Touched) < 3 || x.IsForeign(file.Path) || x.IsInstalled(file.Path)) continue;
@@ -130,8 +116,17 @@ public sealed class UnpackedArchives : IDetector
 
                 if (ext == ".zip" && x.Facts.ListZip(file.Path) is { Count: > 0 } entries)
                 {
+                    if (entries.Count(e => !e.Name.EndsWith('/')) > Devour.TwinCheck.MaxUnpacked)
+                    {
+                        if (folder is { } many && many.Created >= file.Created.AddMinutes(-10))
+                            yield return Report(x, file, many, "Слишком много файлов для одновременной проверки всех копий.", 0.5, false);
+                        continue;
+                    }
                     if (Unpacked(entries, file, folder) is not { } home) continue;
-                    yield return Report(x, file, home, $"Все {Say.Files(entries.Count(e => !e.Name.EndsWith('/')))} из архива лежат рядом, размеры совпадают", 0.94, true);
+                    var keep = entries.Where(e => !e.Name.EndsWith('/')).Select(e => Path.Combine(home.Path, e.Name.Replace('/', '\\'))).ToArray();
+                    if (keep.Length == 0 || keep.Any(p => !Devour.PathGuard.Local(p) || p.Equals(file.Path, StringComparison.OrdinalIgnoreCase))) continue;
+                    yield return Report(x, file, home, $"Все {Say.Files(keep.Length)} из архива лежат рядом, размеры совпадают", 0.94, true) with
+                        { Targets = [x.Target(file) with { Twin = home.Path, Unpacked = keep }] };
                 }
                 else if (folder is { } f && f.Size >= file.Size * 0.9 && f.Created >= file.Created.AddMinutes(-10))
                     yield return Report(x, file, f, $"Рядом папка с тем же именем, {Say.Size(f.Size)}, появилась после архива", 0.6, false);
@@ -153,9 +148,10 @@ public sealed class UnpackedArchives : IDetector
         return at;
     }
 
-    static Finding Report(ScanContext x, Node file, Node home, string proof, double confidence, bool selected) =>
+    static Finding Report(ScanContext x, Node file, Node home, string proof, double confidence, bool matched) =>
         x.Make("unpacked", Family.Twins, $"Распакованный архив «{file.Name}»",
-            "Архив уже распаковали, дальше живёт папка. Сам архив больше не нужен.",
-            "Распакованная папка остаётся на месте.",
-            [file.Path, proof, $"Папка: {home.Path}"], Tier.Orbit, confidence, [file], selected);
+            matched ? "Рядом есть файлы с теми же именами и размерами." : "Рядом есть одноимённая папка. Совпадение содержимого не проверено.",
+            matched ? "Перед переносом в карантин сверю содержимое каждого файла с архивом." : "Сравните архив с папкой вручную.",
+            [file.Path, proof, $"Папка: {home.Path}"], matched ? Tier.Orbit : Tier.Distant, confidence, [file],
+            selected: matched && file.Parent.Path.Equals(Path.Combine(x.Facts.UserProfile, "Downloads"), StringComparison.OrdinalIgnoreCase));
 }

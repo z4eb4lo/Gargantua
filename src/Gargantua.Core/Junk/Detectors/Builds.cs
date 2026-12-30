@@ -7,8 +7,8 @@ namespace Gargantua.Core.Junk.Detectors;
 /// Решает не название папки, а улики рядом: Cargo.toml, package.json, pyvenv.cfg.
 public sealed partial class BuildLeftovers : IDetector
 {
-    const long MinBytes = 50 << 20, OwnCard = 300 << 20;
-    const int AliveDays = 5, QuietDays = 21;
+    const long MinBytes = 50 << 20;
+    const int AliveDays = 5;
 
     sealed record Artifact(Node Dir, string What, string Rebuild, bool Exact, IReadOnlyList<Node> Targets, Node? Env = null);
 
@@ -18,7 +18,7 @@ public sealed partial class BuildLeftovers : IDetector
     static readonly HashSet<string> WebCaches = new(StringComparer.OrdinalIgnoreCase)
         { ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular" };
 
-    [GeneratedRegex(@"^(.+?)-(\d[^-]*)\.dist-info$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^([a-z0-9][a-z0-9._-]*?)-(\d[a-z0-9.+!_]*)(?:-py[\d.]+)?\.(?:dist|egg)-info$", RegexOptions.IgnoreCase)]
     private static partial Regex DistInfo();
 
     public string Label => "Сборки заброшенных проектов";
@@ -40,10 +40,10 @@ public sealed partial class BuildLeftovers : IDetector
             found.RemoveAll(a => a.Dir.Ix == ix && InsideTaken(ix, a.Dir.Id, taken));
         }
 
-        var small = new List<Finding>();
         foreach (var group in found.GroupBy(a => Project(a)))
         {
             var project = group.Key;
+            if (project.IsRoot || x.IsRunning(project.Path)) continue;
             var parts = group.Where(a => !a.Targets.Any(t => x.IsRunning(t.Path) || x.IsReferenced(t.Path))).ToArray();
             if (parts.Length == 0) continue;
             var nodes = parts.SelectMany(a => a.Targets).ToArray();
@@ -58,26 +58,15 @@ public sealed partial class BuildLeftovers : IDetector
             var what = string.Join(", ", parts.Select(a => a.What).Distinct());
             var finding = x.Make("build", Family.Builds, $"Сборка проекта «{Say.Place(project.Path)}»",
                 $"{Capital(what)}. Проект стоит без движения {Say.Days(idle)}, а результаты сборки лежат.",
-                exact ? $"Исходники остаются. Вернуть: {string.Join(", ", parts.Select(a => a.Rebuild).Distinct())}."
-                      : "Исходники остаются. Окружение уйдёт в карантин, рядом с проектом останется точный список пакетов, чтобы собрать его заново.",
+                envs.Length > 0 ? "Перед переносом оставлю в проекте список обнаруженных пакетов. Точное окружение можно вернуть из карантина."
+                    : exact ? $"Проверьте, нет ли внутри своих файлов. Вернуть можно из карантина. Для пересборки: {string.Join(", ", parts.Select(a => a.Rebuild).Distinct())}."
+                    : "Внутри могут быть настройки и зависимости без сохранённых версий. Проверьте содержимое перед переносом в карантин.",
                 [project.Path, $"{alive.What}: {Say.Date(alive.When)}",
                  .. nodes.OrderByDescending(n => n.Alloc).Take(4).Select(n => $"{Relative(project, n)}: {Say.Size(n.Alloc)}")],
-                exact ? Tier.Falling : Tier.Orbit, exact ? 0.95 : 0.85, nodes, selected: idle >= QuietDays, anchor: project.Path);
+                Tier.Orbit, exact ? 0.85 : 0.65, nodes, selected: false, anchor: project.Path);
             if (envs.Length > 0) finding = finding with { Recipe = PackageList(x, project, envs) };
-            if (finding.Bytes < OwnCard && exact && finding.Selected) small.Add(finding);
-            else yield return finding;
+            yield return finding;
         }
-
-        if (small.Count == 1) yield return small[0];
-        else if (small.Count > 1)
-            yield return small[0] with
-            {
-                Anchor = "", Title = $"Мелкие сборки, {Say.Count(small.Count, "проект", "проекта", "проектов")}",
-                Why = $"Промежуточные файлы проектов, которые стоят без движения дольше трёх недель. По отдельности мелочь, вместе уже нет.",
-                After = "Исходники остаются. При следующей сборке всё создастся заново.",
-                Facts = [.. small.OrderByDescending(f => f.Bytes).Take(5).Select(f => $"{f.Facts[0]}: {Say.Size(f.Bytes)}"), .. small.Count > 5 ? new[] { $"и ещё {small.Count - 5}" } : []],
-                Targets = [.. small.SelectMany(f => f.Targets)], Bytes = small.Sum(f => f.Bytes), Files = small.Sum(f => f.Files), Touched = small.Max(f => f.Touched),
-            };
     }
 
     /// Пакеты внутри установленной или переносной программы: часть программы, а не чей-то проект.
@@ -95,8 +84,9 @@ public sealed partial class BuildLeftovers : IDetector
                 return new(dir, "пакеты Node.js", locked ? "npm ci" : "npm install", locked, [dir]);
             case var web when WebCaches.Contains(web) && dir.Parent.Has("package.json"):
                 return new(dir, "кэш веб-сборки", "сборка создаст сама", true, [dir]);
-            case ".vs":
-                return new(dir, "кэш Visual Studio", "студия создаст сама", true, [dir]);
+            case ".vs" when (dir.Parent.Has("CMakeLists.txt") || dir.Parent.Children.Any(c => c.Name.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) || c.Name.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))) &&
+                !dir.Has("launch.vs.json") && !dir.Has("tasks.vs.json"):
+                return new(dir, "рабочие файлы Visual Studio", "", false, [dir]);
             case "obj" when IsDotnet(dir.Parent):
                 return new(dir, "промежуточные файлы .NET", "dotnet build", true, [dir]);
             case ".gradle" or "build" when dir.Parent.Has("build.gradle") || dir.Parent.Has("build.gradle.kts"):
@@ -106,13 +96,13 @@ public sealed partial class BuildLeftovers : IDetector
         }
         if (!dir.Has("pyvenv.cfg") || dir.Child("Lib")?.Child("site-packages") is null) return null;
         var children = dir.Children.ToArray();
-        var pure = dir.Name.Contains("env", StringComparison.OrdinalIgnoreCase) || children.All(c => EnvParts.Contains(c.Name) || c.Name.EndsWith(".dist-info", StringComparison.OrdinalIgnoreCase));
+        var pure = children.All(c => EnvParts.Contains(c.Name) || c.Name.EndsWith(".dist-info", StringComparison.OrdinalIgnoreCase));
         // Окружение, созданное прямо в корне проекта: забираем только его части, файлы проекта не трогаем.
         Node[] targets = pure ? [dir] : [.. children.Where(c => c.IsDir && c.Name.ToLowerInvariant() is "lib" or "scripts" or "include" or "share")];
         return new(dir, "виртуальное окружение Python", "pip install -r requirements.gargantua.txt", false, targets, dir);
     }
 
-    static bool IsDotnet(Node dir) => dir.Children.Any(c => !c.IsDir && Path.GetExtension(c.Name).ToLowerInvariant() is ".csproj" or ".fsproj" or ".vbproj" or ".vcxproj");
+    static bool IsDotnet(Node dir) => dir.Children.Any(c => !c.IsDir && Path.GetExtension(c.Name).ToLowerInvariant() is ".csproj" or ".fsproj" or ".vbproj");
 
     static bool InsideTaken(Volume.VolumeIndex ix, int id, HashSet<int> taken)
     {
@@ -142,20 +132,23 @@ public sealed partial class BuildLeftovers : IDetector
             {
                 if (skip.Contains(n.Id) || n.Is(".git") || n.Is("pyvenv.cfg") || n.Is("requirements.gargantua.txt")) continue;
                 if (n.IsDir) stack.Push(n);
-                else if (n.Modified > when) when = n.Modified;
+                else
+                {
+                    if (n.Touched > when) (when, what) = (n.Touched, "Изменение или создание исходников");
+                    if (n.Accessed > when) (when, what) = (n.Accessed, "Чтение исходников");
+                }
             }
         foreach (var a in parts)
         {
-            // Python читает pyvenv.cfg при каждом запуске, поэтому дата чтения и есть дата последнего запуска.
-            if (a.Env?.Child("pyvenv.cfg") is { } cfg) { if (cfg.Accessed > when) (when, what) = (cfg.Accessed, "Последний запуск окружения"); }
-            else if (a.Dir.Modified > when) (when, what) = (a.Dir.Modified, "Последняя сборка");
+            if (a.Dir.Touched > when) (when, what) = (a.Dir.Touched, "Изменение или создание сборки");
+            if (a.Dir.Accessed > when) (when, what) = (a.Dir.Accessed, "Последнее чтение сборки");
         }
         return (when, what);
     }
 
     static Recipe PackageList(ScanContext x, Node project, Node[] envs)
     {
-        var text = new StringBuilder($"# Пакеты окружений Python, снято Гаргантюа {x.Now.ToLocalTime():dd.MM.yyyy}.\n# Восстановить: python -m venv venv, затем pip install -r requirements.gargantua.txt\n");
+        var text = new StringBuilder($"# Пакеты окружений Python, снято Гаргантюа {x.Now.ToLocalTime():dd.MM.yyyy}.\n# Опись по именам каталогов. Источники и локальные установки могут отличаться. Для точного возврата используйте карантин.\n");
         foreach (var env in envs)
         {
             text.Append($"\n# {Relative(project, env)}");
@@ -163,7 +156,9 @@ public sealed partial class BuildLeftovers : IDetector
             text.Append(python.Success ? $", Python {python.Groups[1].Value}\n" : "\n");
             var packages = env.Child("Lib")!.Value.Child("site-packages")!.Value.Children
                 .Select(c => DistInfo().Match(c.Name)).Where(m => m.Success)
-                .Select(m => $"{m.Groups[1].Value}=={m.Groups[2].Value}").Order(StringComparer.OrdinalIgnoreCase);
+                .Select(m => $"{m.Groups[1].Value}=={m.Groups[2].Value}").Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (packages.Any(p => p.StartsWith("torch==", StringComparison.OrdinalIgnoreCase) && p.Contains("+cu")))
+                text.Append("# Для сборки PyTorch с CUDA проверьте исходный индекс пакетов (например, download.pytorch.org).\n");
             foreach (var p in packages) text.Append(p).Append('\n');
         }
         return new(Path.Combine(project.Path, "requirements.gargantua.txt"), text.ToString());

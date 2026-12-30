@@ -38,12 +38,17 @@ public static unsafe partial class Squeezer
         {
             // FileShare.Read: если кто-то пишет в файл, открыть не получится, и это правильно.
             using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var info = new CompressionInfo { Algorithm = 1 }; // LZX
-            var hr = WofSetFileDataLocation(file, ProviderFile, &info, (uint)sizeof(CompressionInfo));
-            if (hr == NotBeneficial) return SqueezeOutcome.NotWorth;
-            return hr >= 0 ? SqueezeOutcome.Squeezed : SqueezeOutcome.Skipped;
+            return Squeeze(file);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return SqueezeOutcome.Skipped; }
+    }
+
+    internal static SqueezeOutcome Squeeze(SafeFileHandle file)
+    {
+        var info = new CompressionInfo { Algorithm = 1 }; // LZX
+        var hr = WofSetFileDataLocation(file, ProviderFile, &info, (uint)sizeof(CompressionInfo));
+        if (hr == NotBeneficial) return SqueezeOutcome.NotWorth;
+        return hr >= 0 ? SqueezeOutcome.Squeezed : SqueezeOutcome.Skipped;
     }
 
     public static bool Release(string path)

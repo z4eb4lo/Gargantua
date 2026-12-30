@@ -2,28 +2,27 @@ using System.Text.RegularExpressions;
 
 namespace Gargantua.Core.Junk.Detectors;
 
-/// Корзины пользователей, которых больше нет: проводник их не показывает, «Очистка диска» не видит.
+/// Неизвестный SID не доказывает, что корзина никому не нужна.
 public sealed class DeadBins : IDetector
 {
-    public string Label => "Корзины исчезнувших пользователей";
+    public string Label => "Старые корзины на системном диске";
 
     public IEnumerable<Finding> Detect(ScanContext x)
     {
         if (x.Facts.LiveSids.Count == 0) yield break;
-        var dead = x.Volumes.Keys
-            .Select(d => x.Find($@"{d}:\$RECYCLE.BIN")).OfType<Node>()
-            .SelectMany(bin => bin.Children)
+        if (x.Find($@"{x.Facts.Windows[..2]}\$RECYCLE.BIN") is not { } bin) yield break;
+        var dead = bin.Children
             .Where(n => n.IsDir && n.Name.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) && !x.Facts.LiveSids.Contains(n.Name))
-            .Where(n => n.Files > 0)
+            .Where(n => n.Files > 0 && x.Days(n.Touched) >= 30 && !n.Is(x.Facts.UserSid))
             .OrderByDescending(n => n.Alloc).ToArray();
         if (dead.Length == 0) yield break;
 
-        yield return x.Make("dead-bins", Family.Ghosts, "Корзины исчезнувших пользователей",
-            "Остались от прошлых установок Windows. Хозяев этих корзин в системе больше нет, поэтому проводник их не показывает, а место они занимают.",
-            "Исчезнет то, что уже было выброшено в корзину. Текущей корзины это не касается.",
+        yield return x.Make("dead-bins", Family.Ghosts, "Корзины без локального профиля",
+            "На системном диске есть старые корзины, которым не соответствует ни один зарегистрированный профиль Windows.",
+            "Там могут оставаться чужие файлы. Гаргантюа только показывает объём.",
             dead.Take(4).Select(n => $"{n.Ix.Drive}: …{n.Name[^Math.Min(12, n.Name.Length)..]}: {Say.Size(n.Alloc)}, {Say.Files(n.Files)}")
-                .Append("Ни одного из этих SID нет среди учётных записей этого ПК"),
-            Tier.Falling, 1, dead, selected: true);
+                .Append("Проверены профили этой установки Windows"),
+            Tier.Distant, 0.6, dead, selected: false, anchor: "");
     }
 }
 
@@ -50,10 +49,10 @@ public sealed class ForgottenBin : IDetector
         }
         if (old.Count == 0) yield break;
         yield return x.Make("old-bin", Family.Ghosts, "Забытое в корзине",
-            $"Выброшено больше {KeepDays} дней назад и с тех пор не понадобилось.",
-            "Старое из корзины исчезнет насовсем, свежее останется.",
+            $"Эти файлы переместили в корзину больше {KeepDays} дней назад.",
+            "Проверьте содержимое в корзине Windows. Гаргантюа оставит файлы на месте.",
             [$"Самое старое лежит с {Say.Date(old.Min(n => n.Created))}", kept > 0 ? $"Не трогаю свежее: {kept}" : "Свежего в корзине нет"],
-            Tier.Falling, 0.97, old, selected: true);
+            Tier.Distant, 0.97, old, selected: false, anchor: "");
     }
 }
 
@@ -72,12 +71,12 @@ public sealed class OrphanInstallers : IDetector
         orphans = [.. orphans.Where(n => x.Days(n.Created) > 7).OrderByDescending(n => n.Alloc)];
         if (orphans.Length == 0) yield break;
 
-        yield return x.Make("orphan-msi", Family.Ghosts, "Осиротевшие установщики Windows",
-            "Windows хранит копию установщика каждой программы, а при обновлениях забывает удалять старые. На эти не ссылается ни один продукт.",
-            "Программы продолжат работать, обновляться и удаляться как раньше. На всякий случай файлы полежат в карантине.",
-            [$"Проверено через базу Windows Installer: {all.Length - orphans.Length} из {all.Length} нужны, {orphans.Length} ничьи",
+        yield return x.Make("orphan-msi", Family.Ghosts, "Кэш Windows Installer",
+            "В списке установленных продуктов нет прямых ссылок на эти пакеты. Отдельные обновления всё ещё могут зависеть от них.",
+            "Оставьте их на месте для ремонта и удаления программ. Гаргантюа их не перемещает.",
+            [$"Старых пакетов без найденных ссылок: {orphans.Length} из {all.Length}",
              .. orphans.Take(3).Select(n => $"{n.Name}: {Say.Size(n.Alloc)}, лежит с {Say.Date(n.Created)}")],
-            Tier.Orbit, 0.95, orphans, selected: true);
+            Tier.Distant, 0.5, orphans, selected: false, anchor: dir.Path);
     }
 }
 
@@ -89,30 +88,44 @@ public sealed partial class DriverWrappers : IDetector
     [GeneratedRegex(@"^(\d{3})\.(\d{2})(?!\d)")]
     private static partial Regex DriverVersion();
 
+    static readonly HashSet<string> Parts = new(StringComparer.OrdinalIgnoreCase)
+        { "Display.Driver", "HDAudio", "NVI2", "NVPCF", "PhysX", "PPC", "EULA.txt", "ListDevices.txt", "setup.cfg", "setup.exe" };
+
+    static bool Installer(Node dir) => dir.IsDir && dir.Child("setup.exe") is { IsDir: false } &&
+        dir.Children.All(c => Parts.Contains(c.Name) && !c.Ix.IsLink(c.Id));
+
     public IEnumerable<Finding> Detect(ScanContext x)
     {
         if (x.Facts.GpuDriver is not { } installed) yield break;
         var spent = new List<Node>();
+        var extracted = new List<Node>();
         if (x.Find(Path.Combine(x.Facts.ProgramData, @"NVIDIA Corporation\NVIDIA App\UpdateFramework\ota-artifacts\grd")) is { } grd)
         {
             var unpacked = grd.Child("post-processing");
             foreach (var pack in grd.Children.Where(n => n.IsDir && !n.Is("post-processing")))
             {
-                var version = pack.Children.Select(f => VersionOf(f.Name)).FirstOrDefault(v => v is not null);
-                if (version is null || version > installed) continue;
+                if (pack.Children.ToArray() is not [{ IsDir: false } exe] || exe.Ix.IsLink(exe.Id) ||
+                    !exe.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !exe.Name.Contains("-desktop-win", StringComparison.OrdinalIgnoreCase)) continue;
+                var version = VersionOf(exe.Name);
+                if (version is null || version > installed || x.Days(pack.Touched) < 7 || x.IsRunning(pack.Path)) continue;
                 spent.Add(pack);
-                if (unpacked?.Child(pack.Name) is { } body) spent.Add(body);
+                if (unpacked?.Child(pack.Name) is { } body && Installer(body) && x.Days(body.Touched) >= 7 && !x.IsRunning(body.Path)) extracted.Add(body);
             }
         }
         if (x.Find($@"{x.Facts.Windows[..2]}\NVIDIA\DisplayDriver") is { } old)
-            spent.AddRange(old.Children.Where(n => n.IsDir && VersionOf(n.Name) is { } v && v <= installed));
-        if (spent.Count == 0) yield break;
+            extracted.AddRange(old.Children.Where(n => n.IsDir && VersionOf(n.Name) is { } v && v <= installed && Installer(n) && x.Days(n.Touched) >= 7 && !x.IsRunning(n.Path)));
 
-        yield return x.Make("driver-wrappers", Family.Wrappers, "Обёртки установленного драйвера",
-            "NVIDIA App скачала пакет драйвера, распаковала, установила и оставила обе копии лежать.",
-            "Драйвер уже стоит и файлы установщика не использует. Понадобится переустановка: скачается заново.",
-            [$"Установлена версия {installed.Major}.{installed.Minor:00}, пакеты не новее её", $"Архивов и распакованных копий: {spent.Count}"],
-            Tier.Falling, 0.98, spent, selected: true);
+        var versionInfo = $"Установлена версия {installed.Major}.{installed.Minor:00}, пакеты не новее неё";
+        if (spent.Count > 0)
+            yield return x.Make("driver-wrappers", Family.Wrappers, "Скачанные установщики NVIDIA",
+                "В кэше NVIDIA App остались установщики уже выпущенных версий драйвера.",
+                "Установленный драйвер останется на месте. Для переустановки может потребоваться новая загрузка.",
+                [versionInfo, $"Установщиков: {spent.Count}"], Tier.Falling, 0.98, spent, selected: true, anchor: "");
+        if (extracted.Count > 0)
+            yield return x.Make("driver-unpacked", Family.Wrappers, "Распакованные пакеты NVIDIA",
+                "В папках установки остались модули драйвера. Внутри могут лежать и другие файлы.",
+                "Проверьте содержимое. Если файлы понадобятся, верните их из карантина.",
+                [versionInfo, $"Папок установки: {extracted.Count}"], Tier.Orbit, 0.9, extracted, selected: false, anchor: "");
     }
 
     static Version? VersionOf(string name) =>
@@ -128,13 +141,12 @@ public sealed class StuckImage : IDetector
     {
         if (x.Find($@"{x.Facts.Windows[..2]}\$WinREAgent") is not { } dir || dir.Files == 0 || x.Days(dir.Touched) < 7) yield break;
         var stuck = x.Facts.StuckMounts.Any(m => ScanContext.IsUnder(m, dir.Path));
-        yield return x.Make("stuck-image", Family.Ghosts, "Зависший образ восстановления",
-            "Обновление Windows чинило среду восстановления, оборвалось и бросило распакованный образ." +
-            (stuck ? " Он до сих пор числится подключённым, поэтому обычная чистка об него спотыкается." : ""),
-            "Временная папка исчезнет, сама среда восстановления лежит в другом месте и останется.",
-            [$"Последнее движение {Say.Date(dir.Touched)}", stuck ? "Подключение образа повреждено: сниму его штатной командой DISM" : "К системе не подключён",
+        yield return x.Make("stuck-image", Family.Ghosts, "Файлы среды восстановления",
+            "Здесь Windows готовит обновления среды восстановления. Давность файлов не гарантирует, что обновление завершилось.",
+            "Сначала проверьте состояние обновлений Windows. Гаргантюа оставит файлы и подключения образов без изменений.",
+            [$"Последнее движение {Say.Date(dir.Touched)}", stuck ? "Образ числится подключённым" : "Данных о подключении нет",
              Say.Files(dir.Files)],
-            Tier.Falling, 0.95, [dir], selected: true) with { Prelude = stuck ? "dism.exe /English /Cleanup-Mountpoints" : null };
+            Tier.Distant, 0.5, [dir], selected: false);
     }
 }
 
@@ -173,7 +185,7 @@ public sealed class Leftovers : IDetector
                 if (IsKnown(dir.Name, known, words) || x.IsReferenced(dir.Path) || x.IsRunning(dir.Path)) continue;
                 yield return x.Make("leftover", Family.Ghosts, $"След программы «{dir.Name}»",
                     "Папка осталась, а самой программы система не знает: её нет среди установленных, в автозапуске, службах и ярлыках.",
-                    "Уйдёт в карантин. Если что-то всё же использовало эту папку, вернёшь одной кнопкой.",
+                    "Внутри могут остаться настройки и документы. Проверьте содержимое перед переносом в карантин.",
                     [$"Последняя запись {Say.Date(dir.Modified)}", $"Нет совпадений среди {Say.Count(x.Facts.KnownNames.Count, "имени", "имён", "имён")} известных программ",
                      $"Нет ссылок среди {Say.Count(x.Facts.References.Count, "пути", "путей", "путей")} из реестра, служб и ярлыков"],
                     Tier.Orbit, 0.6, [dir], selected: false);

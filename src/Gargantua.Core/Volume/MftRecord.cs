@@ -54,6 +54,8 @@ public sealed class MftRecord
     public uint Created { get; private set; }
     public uint Modified { get; private set; }
     public uint Accessed { get; private set; }
+    public ushort Sequence { get; private set; }
+    public long Changed { get; private set; }
     public List<RecordName> Names { get; } = new(4);
 
     public string NameText(ReadOnlySpan<byte> raw, int i) => new(NameSpan(raw, i));
@@ -69,6 +71,7 @@ public sealed class MftRecord
         BaseRecord = 0;
         Size = Alloc = 0;
         Created = Modified = Accessed = 0;
+        Changed = Sequence = 0;
 
         if (raw.Length < 56 || U32(raw, 0) != Magic) return false;
         var state = U16(raw, 0x16);
@@ -76,7 +79,10 @@ public sealed class MftRecord
         if (!Unfix(raw)) return false;
 
         Flags = NodeFlags.Exists | ((state & 2) != 0 ? NodeFlags.Directory : 0);
-        BaseRecord = (int)(I64(raw, 0x20) & 0xFFFF_FFFF_FFFF);
+        Sequence = U16(raw, 0x10);
+        var parent = I64(raw, 0x20) & 0xFFFF_FFFF_FFFF;
+        if (parent > int.MaxValue) return false;
+        BaseRecord = (int)parent;
 
         var end = Math.Min(raw.Length, (int)U32(raw, 0x18));
         int at = U16(raw, 0x14);
@@ -85,9 +91,10 @@ public sealed class MftRecord
             var type = U32(raw, at);
             if (type == 0xFFFFFFFF) break;
             var len = (int)U32(raw, at + 4);
-            if (len < 24 || at + len > raw.Length) break;
+            if (len < 24 || len > end - at) return false;
 
             var attr = raw.Slice(at, len);
+            if (attr[8] == 0 && U32(attr, 0x10) > (long)len - U16(attr, 0x14)) return false;
             switch (type)
             {
                 case 0x10: Info(Resident(attr)); break;
@@ -122,6 +129,7 @@ public sealed class MftRecord
         if (body.Length < 0x24) return;
         Created = UnixTime.FromFileTime(I64(body, 0));
         Modified = UnixTime.FromFileTime(I64(body, 8));
+        Changed = I64(body, 0x10);
         Accessed = UnixTime.FromFileTime(I64(body, 0x18));
         var attrs = (FileAttributes)U32(body, 0x20);
         if ((attrs & FileAttributes.Hidden) != 0) Flags |= NodeFlags.Hidden;
@@ -186,7 +194,7 @@ public sealed class MftRecord
         if (attr[8] != 0) return default;
         var len = (int)U32(attr, 0x10);
         int at = U16(attr, 0x14);
-        return len < 0 || at + len > attr.Length ? default : attr.Slice(at, len);
+        return len < 0 || len > attr.Length - at ? default : attr.Slice(at, len);
     }
 
     static ushort U16(ReadOnlySpan<byte> b, int at) => BinaryPrimitives.ReadUInt16LittleEndian(b[at..]);

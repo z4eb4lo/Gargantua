@@ -5,9 +5,8 @@ namespace Gargantua.Core.Junk.Detectors;
 /// Кэши программ на движке Chromium и Electron. Узнаются по внутреннему устройству, а не по списку программ.
 public sealed class AppCaches : IDetector
 {
-    const long MinBytes = 50 << 20, OwnCard = 150 << 20;
-    static readonly HashSet<string> Companions = new(StringComparer.OrdinalIgnoreCase)
-        { "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GraphiteDawnCache", "ShaderCache", "component_crx_cache", "extensions_crx_cache" };
+    const long MinBytes = 50 << 20;
+    static readonly HashSet<string> Companions = new(StringComparer.OrdinalIgnoreCase) { "Code Cache" };
 
     public string Label => "Кэши программ";
 
@@ -24,31 +23,42 @@ public sealed class AppCaches : IDetector
                 var name = dir.Name;
                 var body =
                     name.Equals("Cache", StringComparison.OrdinalIgnoreCase) ? dir.Child("Cache_Data") :
-                    name.Equals("Service Worker", StringComparison.OrdinalIgnoreCase) ? dir.Child("CacheStorage") :
                     Companions.Contains(name) && IsProfile(dir.Parent) ? dir : (Node?)null;
-                if (body is { IsDir: true, Files: > 0 } b) parts.Add((AppName(home, b.Path), b));
+                if (body is not { IsDir: true, Files: > 0 } b || Devour.PathGuard.PrivateArea(b.Path, x.Facts.UserProfile)) continue;
+                if (!CacheOnly(b)) continue;
+                parts.Add((AppName(home, b.Path), b));
             }
         }
-        var small = new List<Node>();
-        var names = new List<string>();
         foreach (var app in parts.GroupBy(p => p.App, StringComparer.OrdinalIgnoreCase))
         {
             var nodes = app.Select(a => a.Dir).ToArray();
-            if (ScanContext.Reclaim(nodes) is < OwnCard and > 1 << 20) { small.AddRange(nodes); names.Add(app.Key); }
-            if (ScanContext.Reclaim(nodes) < OwnCard) continue;
+            if (ScanContext.Reclaim(nodes) < MinBytes) continue;
             var running = x.Facts.Running.Any(p => p.Contains(app.Key.Split(' ')[^1], StringComparison.OrdinalIgnoreCase));
             yield return x.Make("app-cache", Family.Caches, $"Кэш {app.Key}",
-                "Копии картинок, скриптов и страниц. Программа хранит их, чтобы не качать второй раз, и сама не ограничивает разумным объёмом.",
-                "Нужное докачается само. Входы в аккаунты, история и закладки лежат отдельно и остаются.",
+                "Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.",
+                "При следующем открытии страницы могут загружаться дольше. История и закладки лежат отдельно.",
                 [$"Кэшей внутри: {nodes.Length}, {Say.Files(nodes.Sum(n => n.Files))}",
-                 running ? "Программа сейчас запущена: занятые файлы пропущу" : "Программа закрыта, очистится целиком"],
-                Tier.Falling, 0.9, nodes, selected: true, anchor: app.Key);
+                 running ? "Программа может быть открыта. Сначала закройте её." : "Занятые или изменившиеся файлы пропущу."],
+                Tier.Falling, 0.9, nodes, selected: !running, anchor: app.Key);
         }
-        if (ScanContext.Reclaim(small) >= MinBytes)
-            yield return x.Make("app-caches", Family.Caches, $"Кэши помельче, {Say.Count(names.Count, "программа", "программы", "программ")}",
-                "Копии картинок и скриптов у программ, где их накопилось понемногу.", "Нужное докачается само. Входы в аккаунты и настройки остаются.",
-                [string.Join(", ", names.Take(8)) + (names.Count > 8 ? $" и ещё {names.Count - 8}" : ""), Say.Files(small.Sum(n => n.Files))],
-                Tier.Falling, 0.9, small, selected: true);
+    }
+
+    /// Совпадения имени папки мало: неизвестный файл, вложенный профиль или ссылка исключают весь каталог.
+    static bool CacheOnly(Node dir)
+    {
+        var index = false;
+        foreach (var id in dir.Ix.Walk(dir.Id))
+        {
+            var n = new Node(dir.Ix, id);
+            if (n.Ix.IsLink(id) || n.Ix.Links(id) > 1 || (n.Ix.Flags(id) & Volume.NodeFlags.Cloud) != 0) return false;
+            if (n.IsDir)
+            {
+                if (!n.Is("index-dir") && !(dir.Is("Code Cache") && (n.Is("js") || n.Is("wasm")))) return false;
+            }
+            else if (n.Is("index") || n.Is("the-real-index") || Regex.IsMatch(n.Name, @"^data_\d+$")) index = true;
+            else if (!Regex.IsMatch(n.Name, @"^(?:f_[a-f0-9]{6,8}|[a-f0-9]{16}_[0-9s])$", RegexOptions.IgnoreCase)) return false;
+        }
+        return index;
     }
 
     /// Рядом с настоящим кэшем Chromium всегда лежат его соседи по профилю.
@@ -82,26 +92,31 @@ public sealed class PackageCaches : IDetector
     {
         foreach (var (name, path) in x.Facts.CacheRoots)
         {
-            if (x.Find(path) is not { } root) continue;
+            if (x.Find(path) is not { IsDir: true, IsRoot: false } root || Devour.PathGuard.PrivateArea(root.Path, x.Facts.UserProfile)) continue;
             var units = Units(name, root).ToArray();
-            var cold = units.Where(u => u.Files > 0 && x.Days(u.Accessed) >= QuietDays && x.Days(u.Touched) >= QuietDays).ToArray();
+            var cold = units.Where(u => u.Files > 0 && x.Days(u.Accessed) >= QuietDays && x.Days(u.Touched) >= QuietDays &&
+                !x.IsRunning(u.Path) && !x.IsReferenced(u.Path) && !u.Ix.IsLink(u.Id) && u.Ix.Links(u.Id) == 1).ToArray();
             var bytes = ScanContext.Reclaim(cold);
             if (bytes < MinBytes) continue;
             yield return x.Make("package-cache", Family.Caches, $"Остывший кэш {name}",
-                $"Скачанные пакеты, которые не открывали больше {QuietDays} дней. Дата чтения у файлов на этом диске ведётся, так что это не догадка.",
-                "Понадобится пакет: скачается заново. Свежие остаются.",
+                $"По меткам файловой системы эти пакеты не менялись и не открывались не менее {QuietDays} дней. Windows может обновлять дату чтения с задержкой.",
+                "Проверьте, что пакеты ещё доступны для скачивания. Вернуть их можно из карантина.",
                 [root.Path, cold.Length == units.Length ? "Остыл целиком" : $"Остыло {cold.Length} из {Say.Count(units.Length, "записи", "записей", "записей")}",
                  $"Последнее обращение {Say.Date(cold.Max(u => u.Accessed))}"],
-                Tier.Falling, 0.92, cold, selected: true, anchor: root.Path);
+                Tier.Orbit, 0.8, cold, selected: false, anchor: root.Path);
         }
     }
 
-    /// Единица удаления: у NuGet это версия пакета, у остальных отдельный файл. Кэш uv связан внутренними ссылками, его берём только целиком.
+    /// Целые версии и каталоги загрузок. Распакованные исходники Cargo и исполняемые окружения npx оставляем.
     static IEnumerable<Node> Units(string name, Node root) => name switch
     {
-        "NuGet" => root.Children.Where(n => n.IsDir).SelectMany(n => n.Children).Where(n => n.IsDir),
-        "uv" => [root],
-        _ => root.Ix.Walk(root.Id).Where(id => !root.Ix.IsDir(id)).Select(id => new Node(root.Ix, id)),
+        "NuGet" => root.Children.Where(n => n.IsDir).SelectMany(n => n.Children).Where(n => n.IsDir && Version.TryParse(n.Name.Split('-')[0], out _)),
+        "Cargo" => root.Child("cache")?.Children.Where(n => n.IsDir).SelectMany(n => n.Children).Where(n => !n.IsDir && n.Name.EndsWith(".crate", StringComparison.OrdinalIgnoreCase)) ?? [],
+        "npm" => root.Children.Where(n => n.IsDir && n.Is("_cacache")),
+        "pip" => root.Children.Where(n => n.IsDir && (n.Is("http-v2") || n.Is("http") || n.Is("wheels"))),
+        "uv" when root.Has("CACHEDIR.TAG") => [root],
+        "Gradle" => root.Children.Where(n => n.IsDir && n.Name.StartsWith("build-cache-", StringComparison.OrdinalIgnoreCase)),
+        _ => [],
     };
 }
 
@@ -132,10 +147,10 @@ public sealed partial class OldVersions : IDetector
                 if (old.Length == 0 || ScanContext.Reclaim(old) < MinBytes) continue;
                 var app = folder.Is("Versions") || folder.Is("Application") ? folder.Parent.Name : folder.Name;
                 yield return x.Make("old-versions", Family.Wrappers, $"Прошлые версии {app}",
-                    "Обновлятор ставит новую версию рядом, а старую оставляет. Запускается только последняя.",
-                    "Работающая версия остаётся.",
+                    "Обновлятор хранит несколько версий программы рядом. На эти папки не нашлось прямых ссылок.",
+                    "Старые версии могут понадобиться для отката или ручного запуска. Проверьте их перед переносом в карантин.",
                     [folder.Path, .. old.Take(4).Select(n => $"{n.Name}: {Say.Size(n.Alloc)}, от {Say.Date(n.Modified)}"), "Ни ярлыки, ни автозапуск, ни службы на них не ссылаются"],
-                    Tier.Orbit, 0.93, old, selected: true, anchor: folder.Path);
+                    Tier.Orbit, 0.75, old, selected: false, anchor: folder.Path);
             }
         }
     }
@@ -150,11 +165,13 @@ public sealed partial class OldVersions : IDetector
         {
             // Номера у Roblox случайные, порядка в них нет: живая та, на которую ссылается система.
             var hashed = children.Where(n => Hashed().IsMatch(n.Name)).ToArray();
-            if (hashed.Length > 0 && x.Facts.References.Count > 0) return [.. hashed.Where(n => Free(n) && x.Days(n.Touched) > 3)];
+            var live = hashed.Where(n => !Free(n)).SelectMany(n => n.Children).Where(c => !c.IsDir && c.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                .Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (live.Count > 0) return [.. hashed.Where(n => Free(n) && x.Days(n.Touched) > 3 && n.Children.Any(c => !c.IsDir && live.Contains(c.Name)))];
         }
         if (!folder.Children.Any(n => !n.IsDir && n.Name.Equals("Update.exe", StringComparison.OrdinalIgnoreCase))) return [];
         var versions = children.Select(n => (Node: n, Match: Numbered().Match(n.Name))).Where(v => v.Match.Success)
-            .Select(v => (v.Node, Version: Version.Parse(v.Match.Groups[1].Value))).OrderByDescending(v => v.Version).ToArray();
+            .Select(v => (v.Node, Version: Version.TryParse(v.Match.Groups[1].Value, out var version) ? version : null)).Where(v => v.Version is not null).OrderByDescending(v => v.Version).ToArray();
         return [.. versions.Skip(1).Select(v => v.Node).Where(Free)];
     }
 }

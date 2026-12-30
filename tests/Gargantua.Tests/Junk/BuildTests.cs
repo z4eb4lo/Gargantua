@@ -13,13 +13,13 @@ public class BuildLeftoversTests
         .File(@"D:\code\game\target\debug\game.exe", 3 * GB, sourceDays);
 
     [Fact]
-    public void Build_output_of_a_quiet_project_falls_and_sources_stay()
+    public void Build_output_of_a_quiet_project_can_be_recovered()
     {
         var f = Assert.Single(Rust(60).Run(new BuildLeftovers()));
 
         Assert.Equal([@"D:\code\game\target"], f.Paths());
-        Assert.Equal(Tier.Falling, f.Tier);
-        Assert.True(f.Selected);
+        Assert.Equal(Method.Quarantine, f.Method);
+        Assert.False(f.Selected);
     }
 
     [Fact]
@@ -92,5 +92,7 @@ public class BuildLeftoversTests
 
         Assert.Equal([@"D:\web\.next", @"D:\web\node_modules"], f.Paths());
         Assert.Equal(400 * MB, f.Bytes);
+        Assert.False(f.Selected);
+        Assert.Equal(Method.Quarantine, f.Method);
     }
 }

@@ -1,4 +1,5 @@
 using System.Security.Principal;
+using Gargantua.Core.Devour;
 using Gargantua.Core.Volume;
 
 namespace Gargantua.Tests.Volume;
@@ -46,5 +47,7 @@ public class MftReaderTests
 
         Assert.Equal(real.Length, ix.Size(id));
         Assert.Equal(real.LastWriteTimeUtc, ix.Modified(id), TimeSpan.FromSeconds(1));
+        using var file = FileTree.Open(real.FullName);
+        Assert.Equal(FileTree.Read(file, out _), FileStamp.From(ix, id));
     }
 }

@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.IO.Hashing;
-using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -18,12 +17,6 @@ public static unsafe partial class FactsCollector
 {
     [GeneratedRegex(@"[A-Za-z]:\\[^""|<>*?\r\n]+?\.(?:exe|dll|sys|ocx|com|bat|cmd|ps1|vbs|jar|ico|lnk)", RegexOptions.IgnoreCase)]
     private static partial Regex AnyPath();
-
-    [LibraryImport("netapi32", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int NetUserEnum(string? server, int level, int filter, out nint buffer, int max, out int read, out int total, nint resume);
-
-    [LibraryImport("netapi32")]
-    private static partial int NetApiBufferFree(nint buffer);
 
     static FactsCollector() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -80,15 +73,6 @@ public static unsafe partial class FactsCollector
         var sids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         using (var list = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList"))
             foreach (var name in list?.GetSubKeyNames() ?? []) sids.Add(name);
-        if (NetUserEnum(null, 0, 0, out var buffer, -1, out var read, out _, 0) == 0)
-        {
-            for (var i = 0; i < read; i++)
-                if (Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, i * nint.Size)) is { } user)
-                    try { sids.Add(new NTAccount(Environment.MachineName, user).Translate(typeof(SecurityIdentifier)).Value); }
-                    catch (IdentityNotMappedException) { }
-            NetApiBufferFree(buffer);
-        }
-        else return new HashSet<string>(); // без списка учётных записей никого мёртвым не объявляем
         return sids;
     }
 

@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Gargantua.Core.Junk;
-using Gargantua.Core.Volume;
 
 namespace Gargantua.Core.Devour;
 
@@ -31,76 +30,64 @@ public sealed class Tally
 /// Удаляет насовсем. Живое не трогает: занятое, изменившееся после скана и всё, что лежит за ссылками.
 public sealed class Remover(DateTime scannedAt, Action<string, long>? onGone = null, CancellationToken stop = default)
 {
-    static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false, ReturnSpecialDirectories = false };
-
     public Tally Delete(Target target, Tally? tally = null)
     {
         tally ??= new();
         if (!PathGuard.Allows(target.Path)) { tally.Skip(target.Path, "защищённое место"); return tally; }
         try
         {
-            if (!target.IsDir) DeleteKnownFile(target, tally);
-            else if (new DirectoryInfo(target.Path) is { Exists: true } dir) DeleteFolder(dir, tally, 0);
+            using var parents = FileTree.PinParents(target.Path);
+            FileTree.Verify(target, scannedAt, stop);
+            EraseRecorded(target, tally);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { tally.Skip(target.Path, Reason(e, target.Path)); }
         return tally;
     }
 
-    /// Без оглядки на даты: для содержимого карантина, которое точно наше.
-    public static Tally Erase(string folder, Action<string, long>? onGone = null, CancellationToken stop = default)
+    /// Проходим только по именам из описи. Проверка и удаление относятся к одному открытому объекту.
+    internal void EraseRecorded(Target target, Tally tally)
     {
-        var tally = new Tally();
-        if (new DirectoryInfo(folder) is { Exists: true } dir) new Remover(DateTime.MaxValue, onGone, stop).DeleteFolder(dir, tally, 0);
-        return tally;
-    }
-
-    void DeleteKnownFile(Target target, Tally tally)
-    {
-        var file = new FileInfo(target.Path);
-        if (!file.Exists) return;
-        if (file.Length != target.Size || UnixTime.FromDate(file.LastWriteTimeUtc) != target.Modified) tally.Skip(target.Path, "изменился после скана");
-        else DeleteFile(file, tally);
-    }
-
-    void DeleteFolder(DirectoryInfo dir, Tally tally, int depth)
-    {
-        stop.ThrowIfCancellationRequested();
-        if (IsLink(dir)) { dir.Delete(false); return; } // снимаем ссылку, цель остаётся
-
-        var folders = new List<DirectoryInfo>();
-        foreach (var entry in dir.EnumerateFileSystemInfos("*", Everything))
-            if (entry is DirectoryInfo d) folders.Add(d);
-            else DeleteFile((FileInfo)entry, tally);
-
-        void Inner(DirectoryInfo d)
+        var root = target.Path;
+        var entries = target.Snapshot!;
+        var checkedFiles = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
+        if (TwinCheck.Compare(target, checkedFiles, stop) is { } reason) { tally.Skip(root, reason); return; }
+        var children = entries.Keys.Where(k => k.Length > 0).ToLookup(k => Path.GetDirectoryName(k) ?? "", StringComparer.Ordinal);
+        bool Remove(string relative)
         {
-            try { DeleteFolder(d, tally, depth + 1); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { tally.Skip(d.FullName, Reason(e, d.FullName)); }
+            stop.ThrowIfCancellationRequested();
+            var path = relative.Length == 0 ? root : Path.Combine(root, relative);
+            var expected = entries[relative];
+            var dir = expected.Size < 0;
+            try
+            {
+                using (var guard = !dir && target.Twin is not null ? TwinCheck.Pin(target, relative, checkedFiles, stop) : null)
+                using (var h = FileTree.Open(path, remove: true, pin: dir && !expected.Link))
+                {
+                    if (FileTree.Read(h, out var links, scannedAt) != expected) throw FileTree.Changed();
+                    if (!dir && links > 1) throw new IOException("у файла есть другие жёсткие ссылки");
+                    if (dir && !expected.Link)
+                    {
+                        var empty = true;
+                        foreach (var child in children[relative]) empty &= Remove(child);
+                        if (!empty) return false;
+                    }
+                    FileTree.Unlink(h);
+                }
+                if (!dir)
+                {
+                    tally.Gone(expected.Size);
+                    onGone?.Invoke(path, expected.Size);
+                }
+                return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                tally.Skip(path, Reason(e, path));
+                return false;
+            }
         }
-        if (depth < 2 && folders.Count > 1) Parallel.ForEach(folders, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = stop }, Inner);
-        else foreach (var d in folders) Inner(d);
-
-        if (dir.EnumerateFileSystemInfos("*", Everything).Any()) return; // внутри осталось живое
-        if ((dir.Attributes & FileAttributes.ReadOnly) != 0) dir.Attributes &= ~FileAttributes.ReadOnly;
-        dir.Delete(false);
+        Remove("");
     }
-
-    void DeleteFile(FileInfo file, Tally tally)
-    {
-        stop.ThrowIfCancellationRequested();
-        if (file.LastWriteTimeUtc > scannedAt || file.CreationTimeUtc > scannedAt) { tally.Skip(file.FullName, "появился или изменился после скана"); return; }
-        try
-        {
-            var size = (file.Length + 4095) / 4096 * 4096;
-            if ((file.Attributes & FileAttributes.ReadOnly) != 0) file.Attributes = FileAttributes.Normal;
-            File.Delete(file.FullName);
-            tally.Gone(size);
-            onGone?.Invoke(file.FullName, size);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { tally.Skip(file.FullName, Reason(e, file.FullName)); }
-    }
-
-    static bool IsLink(DirectoryInfo dir) => (dir.Attributes & FileAttributes.ReparsePoint) != 0 && dir.LinkTarget is not null;
 
     internal static string Reason(Exception e, string path)
     {

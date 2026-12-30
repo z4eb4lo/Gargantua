@@ -83,7 +83,8 @@ public static unsafe class MftReader
         foreach (var c in continuations.SelectMany(x => x)) Merge(store, c);
         foreach (var a in aliases.SelectMany(x => x)) store.Aliases.Add(a);
 
-        return new VolumeIndex(drive, store, info.TotalClusters * info.BytesPerCluster, info.FreeClusters * info.BytesPerCluster);
+        return new VolumeIndex(drive, store, info.TotalClusters * info.BytesPerCluster, info.FreeClusters * info.BytesPerCluster)
+            { Serial = (uint)info.Serial };
     }
 
     static VolumeData Describe(SafeFileHandle volume, char drive)
@@ -134,6 +135,8 @@ public static unsafe class MftReader
             return;
         }
         s.Flags[id] = r.Flags;
+        s.Sequence[id] = r.Sequence;
+        s.Changed[id] = r.Changed;
         s.Size[id] = r.Size;
         s.Clusters[id] = id == BadClusters ? 0 : s.ToClusters(r.Alloc);
         (s.Created[id], s.Modified[id], s.Accessed[id]) = (r.Created, r.Modified, r.Accessed);
@@ -148,7 +151,7 @@ public static unsafe class MftReader
 
     static void Merge(NodeStore s, Continuation c)
     {
-        if (c.Base >= s.Records || (s.Flags[c.Base] & NodeFlags.Exists) == 0) return;
+        if ((uint)c.Base >= s.Records || (s.Flags[c.Base] & NodeFlags.Exists) == 0) return;
         s.Size[c.Base] += c.Size;
         s.Clusters[c.Base] += (uint)c.Clusters;
         s.Flags[c.Base] |= c.Flags;

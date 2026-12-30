@@ -27,6 +27,9 @@ public sealed class VolumeIndex
     }
 
     public char Drive { get; }
+    internal uint Serial { get; init; }
+    internal ulong Reference(int id) => ((ulong)_s.Sequence[Target(id)] << 48) | (uint)Target(id);
+    internal long Changed(int id) => _s.Changed[Target(id)];
     public int Root => RootId;
     public long TotalBytes { get; }
     public long FreeBytes { get; }
@@ -222,6 +225,8 @@ internal sealed class NodeStore(int records, int clusterSize)
     public readonly uint[] Created = new uint[records], Modified = new uint[records], Accessed = new uint[records];
     public readonly NodeFlags[] Flags = new NodeFlags[records];
     public readonly ushort[] Links = new ushort[records];
+    public readonly ushort[] Sequence = new ushort[records];
+    public readonly long[] Changed = new long[records];
     public readonly NamePool Names = new();
     public readonly List<Alias> Aliases = [];
 

@@ -21,8 +21,13 @@ public enum Family { Ghosts, Drafts, Builds, Twins, Wrappers, Caches, Traces, Sq
 /// Что именно трогаем. Modified и Size запоминаются, чтобы не удалить файл, изменившийся после скана.
 public sealed record Target(string Path, bool IsDir, long Bytes, int Files, long Size, uint Modified)
 {
+    internal Dictionary<string, Devour.FileStamp>? Snapshot { get; init; }
+    internal IReadOnlySet<ulong>? Compressible { get; init; }
     /// Копия, которая остаётся. Если к моменту поглощения её нет или она изменилась, цель не трогаем.
     public string? Twin { get; init; }
+    /// Для ZIP сохраняем пути распакованных объектов. Папка с архивом может содержать и его самого.
+    internal string[]? Unpacked { get; init; }
+    internal IEnumerable<string> Keep => Unpacked ?? (Twin is null ? [] : [Twin]);
 }
 
 public sealed record Finding
@@ -46,8 +51,6 @@ public sealed record Finding
     public bool Selected { get; init; }
     /// Текст, который ляжет рядом после удаления: например список пакетов, чтобы собрать окружение заново.
     public Recipe? Recipe { get; init; }
-    /// Команда, без которой удаление невозможно (снять зависшее подключение образа).
-    public string? Prelude { get; init; }
     /// Для сжатия: ожидаемый размер после.
     public long? BytesAfter { get; init; }
 

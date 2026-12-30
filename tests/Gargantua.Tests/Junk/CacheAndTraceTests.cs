@@ -20,9 +20,24 @@ public class AppCachesTests
             .Run(new AppCaches()));
 
         Assert.Contains("Chrome", f.Title);
-        Assert.Equal(550 * MB, f.Bytes);
+        Assert.Equal(460 * MB, f.Bytes);
+        Assert.DoesNotContain(f.Paths(), p => p.Contains("CacheStorage"));
         Assert.DoesNotContain(f.Paths(), p => p.EndsWith("History"));
     }
+
+    [Fact]
+    public void Caches_of_open_browsers_are_not_preselected()
+    {
+        var f = Assert.Single(new Scene()
+            .With(x => x with { Running = [@"C:\Program Files\Google\Chrome\Application\chrome.exe"] })
+            .File($@"{Local}\Google\Chrome\User Data\Default\Cache\Cache_Data\data_3", 400 * MB)
+            .Run(new AppCaches()));
+        Assert.False(f.Selected);
+    }
+
+    [Fact]
+    public void Arbitrary_cache_data_folder_with_personal_files_stays() =>
+        Assert.Empty(new Scene().File($@"{Roaming}\Notes\Cache\Cache_Data\notes.sqlite", 400 * MB).Run(new AppCaches()));
 
     [Fact]
     public void Shader_cache_of_the_video_card_is_protected() =>
@@ -48,6 +63,8 @@ public class PackageCachesTests
             .Run(new PackageCaches()));
 
         Assert.Equal([@"D:\nuget\skia\2.88.0"], f.Paths());
+        Assert.False(f.Selected);
+        Assert.Equal(Method.Quarantine, f.Method);
     }
 
     [Fact]
@@ -72,7 +89,7 @@ public class OldVersionsTests
             .Run(new OldVersions()));
 
         Assert.Equal([$@"{app}\app-1.0.9002", $@"{app}\app-1.0.999"], f.Paths());
-        Assert.True(f.Selected);
+        Assert.False(f.Selected);
     }
 
     [Fact]
@@ -136,6 +153,8 @@ public class UpdateLeftoversTests
             .Run(new UpdateLeftovers()));
 
         Assert.Equal([@"C:\Windows.old", @"C:\Windows\SoftwareDistribution\Download\abc"], f.Paths());
+        Assert.Equal(Method.Advice, f.Method);
+        Assert.False(f.Selected);
     }
 }
 
@@ -157,7 +176,7 @@ public class GameTailsTests
             .Run(new GameTails()));
 
         Assert.Equal([$@"{Apps}\common\Dead by Daylight", $@"{Apps}\shadercache\381210", $@"{Apps}\workshop\content\381210"], f.Paths());
-        Assert.True(f.Selected);
+        Assert.False(f.Selected);
     }
 
     [Fact]

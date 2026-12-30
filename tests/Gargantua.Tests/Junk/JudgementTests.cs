@@ -27,28 +27,29 @@ public class JudgementTests
             .Run(new BuildLeftovers()));
 
     [Fact]
-    public void Environment_is_named_after_its_project_even_with_extra_files_inside()
+    public void An_extra_folder_in_a_python_environment_is_preserved()
     {
         var f = Assert.Single(new Scene()
             .File(@"D:\code\DeepCam\run.py", 100).File(@"D:\code\DeepCam\venv\pyvenv.cfg", 100)
             .File(@"D:\code\DeepCam\venv\Lib\site-packages\torch\a.dll", GB).File(@"D:\code\DeepCam\venv\models\note.txt", 10)
             .Run(new BuildLeftovers()));
 
-        Assert.Contains("DeepCam", f.Title);
-        Assert.Equal([@"D:\code\DeepCam\venv"], f.Paths());
+        Assert.Equal([@"D:\code\DeepCam\venv\Lib"], f.Paths());
+        Assert.False(f.Selected);
     }
 
     [Fact]
-    public void Many_small_builds_are_one_finding()
+    public void Small_builds_keep_independent_choices_when_new_projects_appear()
     {
         var scene = new Scene();
         foreach (var n in new[] { "lab1", "lab2", "lab3" })
             scene.File($@"D:\code\{n}\{n}.sln", 100).File($@"D:\code\{n}\.vs\index.db", 80 * MB);
 
-        var f = Assert.Single(scene.Run(new BuildLeftovers()));
+        var all = scene.Run(new BuildLeftovers());
 
-        Assert.Equal(3, f.Targets.Count);
-        Assert.Equal(240 * MB, f.Bytes);
+        Assert.Equal(3, all.Select(f => f.Id).Distinct().Count());
+        Assert.Equal(240 * MB, all.Sum(f => f.Bytes));
+        Assert.All(all, f => Assert.Single(f.Targets));
     }
 
     [Fact]
@@ -169,12 +170,12 @@ public class UntangleTests
     }
 
     [Fact]
-    public void Build_output_inside_the_living_copy_may_still_go()
+    public void Even_generated_files_inside_the_living_copy_are_protected()
     {
         var mirror = F("mirror", Tier.Orbit, 0.93, true, Method.Quarantine, T(@"D:\old\p", 100, @"D:\live\p"));
         var build = F("build", Tier.Falling, 0.95, true, Method.Delete, T(@"D:\live\p\target", 40));
 
-        Assert.Equal(2, ScanEngine.Untangle([build, mirror]).Count);
+        Assert.Equal(mirror, Assert.Single(ScanEngine.Untangle([build, mirror])));
     }
 
     [Fact]
@@ -187,14 +188,25 @@ public class UntangleTests
     }
 
     [Fact]
-    public void Outer_folder_promises_only_what_the_inner_finding_has_not_taken()
+    public void A_second_choice_cannot_implicitly_swallow_a_smaller_choice()
     {
         var inner = F("torn-download", Tier.Falling, 0.99, true, Method.Delete, T(@"E:\models\q\x.incomplete", 30));
         var outer = F("leftover", Tier.Orbit, 0.6, false, Method.Quarantine, T(@"E:\models\q", 100));
 
         var result = ScanEngine.Untangle([outer, inner]);
 
-        Assert.Equal(70, result.Single(f => f.Kind == "leftover").Bytes);
+        Assert.Equal(inner, Assert.Single(result));
+    }
+
+    [Fact]
+    public void Ignoring_a_project_keeps_it_out_of_other_folders_and_their_children()
+    {
+        var saved = F("build", Tier.Orbit, .8, false, Method.Quarantine, T(@"D:\project\obj", 40));
+        var old = F("leftover", Tier.Orbit, .7, false, Method.Quarantine, T(@"D:\project", 100));
+        var small = F("cache", Tier.Falling, .95, true, Method.Delete, T(@"D:\project\obj\files", 20));
+        var separate = F("test", Tier.Orbit, .7, false, Method.Quarantine, T(@"D:\project2", 10));
+        var chosen = ScanEngine.Untangle([small, old, separate, saved], f => f.Id == saved.Id);
+        Assert.Equal(separate, Assert.Single(chosen));
     }
 
     [Fact]
