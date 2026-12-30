@@ -72,7 +72,7 @@ static void Mft(char drive, string? csv)
     var ix = MftReader.Read(drive);
     sw.Stop();
     Console.WriteLine($"{drive}: {ix.Files(ix.Root):N0} файлов, {ix.DirCount:N0} папок, занято {Gb(ix.Alloc(ix.Root))}, " +
-                      $"{sw.Elapsed.TotalSeconds:0.0} с, память {(GC.GetTotalMemory(true) - before) >> 20} МБ, доп. ссылок {ix.Limit - ix.AllFiles().Count():N0}");
+                      $"{sw.Elapsed.TotalSeconds:0.0} с, память {(GC.GetTotalMemory(true) - before) >> 20} МБ, доп. ссылок {ix.AllFiles().Sum(id => Math.Max(0, ix.Links(id) - 1)):N0}");
     if (csv is null) return;
 
     // Сверка с WizTree по папкам двух верхних уровней.
