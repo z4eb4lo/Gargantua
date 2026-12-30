@@ -202,18 +202,21 @@ async function check() {
   expect(!document.querySelector('.panel .go button:enabled') && /игр/i.test(document.querySelector('.panel .go').innerText), 'Во время игры можно запустить нагрузку на все ядра')
   app.quasar = { ...app.quasar, game: null }
   const history = app.bench
+  const midnight = new Date().setHours(0, 0, 0, 0)
   const score = {
-    at: '2026-12-30T12:00:00Z', quasar: false, disks: [],
+    at: new Date(midnight - 1).toISOString(), quasar: false, disks: [],
     memory: { l1: 1.2, l2: 3, l3: 10, ram: 46, bandwidth: 39 },
     cpu: { single: 200, multi: 120, mhz: 4100, dip: 3250 },
   }
   app.bench = [score]
   await Promise.resolve()
   const results = () => document.querySelector('.panel [role=tabpanel]').innerText
+  expect(/вчера в 23:59/.test(results()), 'Вчерашний вечерний замер приписан сегодняшнему дню')
   expect(/нет (данных|замеров|результатов).*диск|диск.*(нет данных|не измер|не провер)/i.test(results()), 'Отсутствие замеров дисков оставило пустой раздел')
   expect(/0,6/.test(results()) && !/быстрее|перегрев|предел питания/i.test(results()) && /3\s*250/.test(results()), 'Многопоточный результат ниже одноядерного выдан за ускорение или падению частоты приписана причина')
-  app.bench = [{ ...score, disks: [{ letter: 'C', sequential: 510, random: 500 }, { letter: 'E', sequential: 6400, random: 100 }], cpu: { ...score.cpu, multi: 1600, dip: 4100 } }]
+  app.bench = [{ ...score, at: new Date(midnight).toISOString(), disks: [{ letter: 'C', sequential: 510, random: 500 }, { letter: 'E', sequential: 6400, random: 100 }], cpu: { ...score.cpu, multi: 1600, dip: 4100 } }, score]
   await Promise.resolve()
+  expect(/сегодня в 00:00/.test(results()) && /прошлый замер, вчера/.test(results()), 'История не различает замеры до и после местной полуночи')
   expect(/8,0/.test(results()) && /4\s*КБ/i.test(results()) && /5\s*раз|в\s*5[,.\s]|5\s*×/i.test(results()), 'В результатах потеряны сравнение потоков либо измеренный отклик на чтение случайного блока 4 КБ')
   app.bench = history
   app.part = null

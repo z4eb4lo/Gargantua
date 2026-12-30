@@ -36,7 +36,9 @@ export function day(iso: string | Date) {
 export const clock = (iso: string | Date) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
 
 export function ago(iso: string) {
-  const days = Math.floor((Date.now() - +new Date(iso)) / 864e5)
+  // Между соседними местными полуночами при переводе часов бывает 23 или 25 часов.
+  const date = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+  const days = (date(new Date()) - date(new Date(iso))) / 864e5
   if (days < 1) return 'сегодня'
   if (days === 1) return 'вчера'
   if (days < 45) return `${count(days, 'день', 'дня', 'дней')} назад`

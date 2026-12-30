@@ -22,10 +22,14 @@ async function check() {
   app.games = app.games.slice(0, 1)
   const lit = header('s1', true, 120, 100, 50)
   const dark = header('s3', false, 300, 180, 90)
-  app.sessions = [lit, dark]
+  const midnight = new Date().setHours(0, 0, 0, 0)
+  const yesterday = new Date(midnight - 1)
+  app.sessions = [{ ...lit, started: new Date(midnight).toISOString() }, { ...dark, started: yesterday.toISOString() }]
   await delay(500)
   expect(page().includes(first.gameName), 'При одной игре не видно её названия')
   expect(!el('.versus'), 'В сравнении засчитано время свёрнутого окна')
+  const dates = log().map(b => b.querySelector('span').innerText)
+  expect(dates[0].includes('сегодня') && dates[1].split(/\s/)[0] === String(yesterday.getDate()) && dates[1].includes('23:59'), 'Соседние записи по разные стороны полуночи показаны за один день')
   expect(document.documentElement.scrollWidth === innerWidth, `Архив увеличил ширину окна с ${innerWidth} до ${document.documentElement.scrollWidth}`)
   const mixed = { ...header('s2', true, 450, 225, 125), mixed: true }
   app.sessions = [lit, mixed, dark]
