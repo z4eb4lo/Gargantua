@@ -1,0 +1,204 @@
+﻿<#
+  Проверяет установку и откат на временных файлах и настоящих ярлыках.
+  Планировщик заменён объектом в памяти. Сначала соберите хост в Debug или передайте -Published.
+#>
+param([string]$Published = "$PSScriptRoot\..\src\Gargantua\bin\Debug\net10.0-windows\win-x64")
+
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Deployment.ps1"
+$names = 'Gargantua.exe', 'WebView2Loader.dll'
+foreach ($name in $names) { if (-not [IO.File]::Exists("$Published\$name")) { throw "Нужен файл $Published\$name" } }
+$shell = New-Object -ComObject WScript.Shell
+$root = Join-Path ([IO.Path]::GetTempPath()) "opencode\gargantua-check-$([guid]::NewGuid().ToString('N'))"
+$passed = 0
+$problems = @()
+
+function Assert([bool]$ok, [string]$why) { if (-not $ok) { throw $why } }
+function Refuses([scriptblock]$action) {
+    try { & $action } catch { return }
+    throw 'Вместо отказа операция завершилась успешно'
+}
+function Setup { Install-GargantuaFiles $source $target $links }
+function Uninstall { Remove-GargantuaFiles $state $target $links $tasks }
+function Fingerprint {
+    foreach ($path in @($exe, $loader) + $links) { (Get-FileHash -LiteralPath $path -ErrorAction Stop).Hash }
+}
+function Unchanged { Assert (((Fingerprint) -join ',') -eq $before) 'Изменилась установленная версия' }
+function AnotherBuild {
+    foreach ($name in $names) { [IO.File]::AppendAllText("$source\$name", 'second build') }
+}
+
+function Check([string]$title, [scriptblock]$action) {
+    $base = Join-Path $root ([guid]::NewGuid().ToString('N'))
+    $target = "$base\Папка программы"
+    $source = "$base\Сборка"
+    $state = "$base\Состояние"
+    $exe = "$target\Gargantua.exe"
+    $loader = "$target\WebView2Loader.dll"
+    $links = "$base\Тул· Гаргантюа.lnk", "$base\Гаргантюа.lnk"
+    $tasks = [pscustomobject]@{ Current = $null; Refuse = $false; ErrorOnRead = $false }
+    $tasks | Add-Member ScriptMethod GetTask {
+        param($name)
+        if ($this.ErrorOnRead) { throw 'Планировщик недоступен' }
+        if ($name -eq 'Gargantua') { return $this.Current }
+    }
+    $tasks | Add-Member ScriptMethod DeleteTask {
+        param($name, $flags)
+        if ($this.Refuse) { throw 'Доступ запрещён' }
+        if ($name -eq 'Gargantua' -and $flags -eq 0) { $this.Current = $null }
+    }
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $ours = [pscustomobject]@{ Xml = "<Task><Triggers><LogonTrigger><UserId>$sid</UserId></LogonTrigger></Triggers><Principals><Principal><UserId>$sid</UserId></Principal></Principals><Actions><Exec><Command>$exe</Command><Arguments>--tray</Arguments></Exec></Actions></Task>" }
+    try {
+        [void][IO.Directory]::CreateDirectory($source)
+        [void][IO.Directory]::CreateDirectory("$state\quarantine")
+        foreach ($name in $names) { [IO.File]::Copy("$Published\$name", "$source\$name") }
+        [IO.File]::WriteAllText("$state\settings.json", 'settings')
+        Setup
+        $before = (Fingerprint) -join ','
+        & $action
+        Assert ([IO.File]::ReadAllText("$state\settings.json") -eq 'settings') 'Потеряны настройки'
+        $script:passed++
+    } catch { $script:problems += "${title}: $($_.Exception.Message) (строка $($_.InvocationInfo.ScriptLineNumber))" }
+    finally { if ([IO.Directory]::Exists($base)) { [IO.Directory]::Delete($base, $true) } }
+}
+
+try {
+    Check 'Установка и удаление' {
+        Assert (@(Get-ChildItem -LiteralPath $target -Force).Count -eq 2) 'В папке программы лишние файлы'
+        foreach ($link in $links) {
+            $s = $shell.CreateShortcut($link)
+            Assert ($s.TargetPath -eq $exe -and $s.WorkingDirectory -eq $target -and -not $s.Arguments) 'Неверный ярлык'
+        }
+        $tasks.Current = $ours
+        Uninstall
+        Assert (-not $tasks.Current -and -not (Test-Path -LiteralPath $target)) 'Остались программа или задача'
+        foreach ($link in $links) { Assert (-not (Test-Path -LiteralPath $link)) 'Остался ярлык' }
+    }
+    Check 'Обновление двух файлов' {
+        AnotherBuild
+        Setup
+        foreach ($name in $names) { Assert ((Get-FileHash "$target\$name").Hash -eq (Get-FileHash "$source\$name").Hash) 'Старая сборка' }
+        Assert (@(Get-ChildItem -LiteralPath $target -Force).Count -eq 2) 'Осталась временная копия'
+    }
+    foreach ($what in 'loader', 'link') {
+        Check "Занят $what" {
+            AnotherBuild
+            $busy = if ($what -eq 'loader') { $loader } else { $links[1] }
+            $lock = [IO.File]::Open($busy, 'Open', 'Read', 'Read')
+            try { Refuses { Setup } } finally { $lock.Dispose() }
+            Unchanged
+            Assert (@(Get-ChildItem -LiteralPath $target -Force).Count -eq 2) 'После отката остались файлы'
+        }
+    }
+    Check 'Неполная сборка' {
+        AnotherBuild
+        [IO.File]::Delete("$source\WebView2Loader.dll")
+        Refuses { Setup }
+        Unchanged
+    }
+    Check 'Карантин с незавершённой описью' {
+        $path = "$state\quarantine\batch.json.new"
+        [IO.File]::WriteAllText($path, 'pending')
+        [IO.File]::SetAttributes($path, 'Hidden')
+        Refuses { Uninstall }
+        Unchanged
+    }
+    Check 'Не читается каталог описей' {
+        [IO.Directory]::Delete("$state\quarantine")
+        [IO.File]::WriteAllText("$state\quarantine", 'wrong type')
+        Refuses { Uninstall }
+        Unchanged
+    }
+    Check 'Остался журнал отката' {
+        [IO.File]::WriteAllText("$state\quasar.json", 'pending')
+        Refuses { Uninstall }
+        Unchanged
+    }
+    Check 'Папка карантина заменена переходом' {
+        $jump = "$state\quarantine"
+        [IO.Directory]::Delete($jump)
+        [void][IO.Directory]::CreateDirectory("$state\другая")
+        [void](New-Item -ItemType Junction -Path $jump -Target "$state\другая")
+        try {
+            Refuses { Uninstall }
+            Unchanged
+        } finally { [IO.Directory]::Delete($jump) }
+    }
+    Check 'Без папки карантина' {
+        [IO.Directory]::Delete("$state\quarantine")
+        Uninstall
+        Assert (-not (Test-Path -LiteralPath $target)) 'Нельзя удалить без карантина'
+    }
+    Check 'Планировщик не отвечает' {
+        $tasks.ErrorOnRead = $true
+        Refuses { Uninstall }
+        Unchanged
+    }
+    Check 'Планировщик отказал в удалении' {
+        $tasks.Current = $ours
+        $tasks.Refuse = $true
+        Refuses { Uninstall }
+        Unchanged
+    }
+    Check 'Чужая задача' {
+        $tasks.Current = [pscustomobject]@{ Xml = $ours.Xml.Replace('--tray', '--other') }
+        Uninstall
+        Assert ($null -ne $tasks.Current) 'Чужая задача удалена'
+    }
+    Check 'Другие файлы в папке установки' {
+        [IO.File]::WriteAllText("$target\чужой.txt", 'mine')
+        Uninstall
+        Assert ([IO.File]::ReadAllText("$target\чужой.txt") -eq 'mine') 'Чужой файл удалён'
+        Assert (-not (Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $loader)) 'Сама программа не удалена'
+    }
+    Check 'Другой ярлык с тем же именем' {
+        $s = $shell.CreateShortcut($links[1])
+        $s.TargetPath = "$source\Gargantua.exe"
+        $s.Save()
+        $hash = (Get-FileHash -LiteralPath $links[1]).Hash
+        Refuses { Setup }
+        Uninstall
+        Assert ((Get-FileHash -LiteralPath $links[1]).Hash -eq $hash) 'Чужой ярлык изменён'
+    }
+    Check 'Подменённый исполняемый файл' {
+        [IO.File]::WriteAllText($exe, 'other')
+        Refuses { Setup }
+        Refuses { Uninstall }
+        Assert ([IO.File]::ReadAllText($exe) -eq 'other') 'Чужая программа изменена'
+    }
+    Check 'Занятый файл при удалении' {
+        $tasks.Current = $ours
+        $lock = [IO.File]::Open($loader, 'Open', 'Read', 'Read')
+        try { Refuses { Uninstall } } finally { $lock.Dispose() }
+        Unchanged
+        Assert ($null -ne $tasks.Current) 'Задача удалена до готовности файлов'
+    }
+    Check 'Зависимости в существующем node_modules' {
+        $ui = "$base\ui"
+        [void][IO.Directory]::CreateDirectory("$ui\node_modules\old")
+        [IO.File]::WriteAllText("$ui\package.json", '{"name":"example","version":"1.0.0","private":true}')
+        [IO.File]::WriteAllText("$ui\package-lock.json", '{"name":"example","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"example","version":"1.0.0"}}}')
+        Push-Location $ui
+        try {
+            Install-UiPackages
+            Assert (-not (Test-Path -LiteralPath "$ui\node_modules\old")) 'Остались пакеты из старого lockfile'
+            [void][IO.Directory]::CreateDirectory("$ui\node_modules\.bin")
+            [IO.File]::WriteAllText("$ui\node_modules\.bin\vite.cmd", '')
+            [IO.File]::WriteAllText("$ui\node_modules\marker", 'current')
+            Install-UiPackages
+            Assert (Test-Path -LiteralPath "$ui\node_modules\marker") 'Пакеты заменены без изменения входных файлов'
+            [IO.File]::AppendAllText("$ui\package-lock.json", "`n")
+            Install-UiPackages
+            Assert (-not (Test-Path -LiteralPath "$ui\node_modules\marker")) 'Изменение lockfile не замечено'
+        } finally { Pop-Location }
+    }
+    Check 'Коды возврата команд сборки' {
+        Invoke-Step 'Успешная команда' { cmd /d /c 'exit /b 0' }
+        Refuses { Invoke-Step 'Отказ команды' { cmd /d /c 'exit /b 7' } }
+    }
+} finally {
+    if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root) }
+}
+"Установка: успешно $passed, ошибок $($problems.Count)"
+if ($problems.Count) { $problems; throw 'Установка не прошла проверку' }

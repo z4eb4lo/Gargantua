@@ -8,18 +8,25 @@
 param([switch]$Remove)
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Deployment.ps1"
+if (-not [Environment]::Is64BitProcess) { throw 'Запустите установку из 64-разрядного PowerShell.' }
 $root = Split-Path $PSScriptRoot
-$target = Join-Path $env:ProgramFiles 'Gargantua'
+$target = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Gargantua'
 $exe = Join-Path $target 'Gargantua.exe'
-$state = Join-Path $env:LOCALAPPDATA 'Gargantua'
+$state = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Gargantua'
 $links = @(
     Join-Path ([Environment]::GetFolderPath('Desktop')) 'Тул· Гаргантюа.lnk'
     Join-Path ([Environment]::GetFolderPath('Programs')) 'Гаргантюа.lnk'
 )
 
 function Stop-Gargantua {
-    if (-not (Get-Process Gargantua -ErrorAction SilentlyContinue)) { return }
-    if (Test-Path $exe) { & $exe --quit }
+    $running = @(Get-Process Gargantua -ErrorAction SilentlyContinue)
+    if (-not $running.Count) { return }
+    if (($running | Where-Object { $_.Path -ne $exe -or $_.SessionId -ne (Get-Process -Id $PID).SessionId }) -or
+        -not (Test-InstallPath $target -Directory) -or -not (Test-GargantuaFile $exe)) {
+        throw 'Открыт другой экземпляр Гаргантюа. Закройте его перед продолжением.'
+    }
+    & $exe --quit
     # Квазар перед выходом возвращает всё на место, поэтому ждём, а не убиваем.
     for ($i = 0; $i -lt 60; $i++) {
         if (-not (Get-Process Gargantua -ErrorAction SilentlyContinue)) { return }
@@ -28,49 +35,28 @@ function Stop-Gargantua {
     throw 'Гаргантюа ещё работает. Закройте её через значок у часов и повторите.'
 }
 
-function Invoke-Step([string]$name, [scriptblock]$work) {
-    Write-Host $name
-    $output = & $work 2>&1
-    if ($LASTEXITCODE) { $output | Out-Host; throw "$name не удалось" }
-}
-
 if ($Remove) {
-    $held = @(Get-ChildItem (Join-Path $state 'quarantine') -ErrorAction SilentlyContinue).Count
-    if ($held) { throw "В карантине ещё лежит находок: $held. Верните или распылите их в разделе «Излучение», потом удаляйте." }
     Stop-Gargantua
-    $ErrorActionPreference = 'Continue'
-    schtasks.exe /Delete /TN Gargantua /F 2>&1 | Out-Null
-    $ErrorActionPreference = 'Stop'
-    $links | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Remove-Item -LiteralPath $_ }
-    if (Test-Path $target) { Remove-Item -LiteralPath $target -Recurse }
+    $scheduler = New-Object -ComObject 'Schedule.Service'
+    $scheduler.Connect()
+    Remove-GargantuaFiles $state $target $links ($scheduler.GetFolder('\'))
     Write-Host "Удалено. Записи полётов и настройки остались в $state"
     return
 }
 
-$ErrorActionPreference = 'Continue' # npm и dotnet пишут в поток ошибок и обычные сообщения
-$out = Join-Path ([IO.Path]::GetTempPath()) 'gargantua-publish'
-if (Test-Path $out) { Remove-Item -LiteralPath $out -Recurse }
 Push-Location (Join-Path $root 'ui')
 try {
-    if (-not (Test-Path node_modules)) { Invoke-Step 'Ставлю пакеты интерфейса' { cmd /c 'npm ci --no-fund --no-audit' } }
-    Invoke-Step 'Собираю интерфейс' { cmd /c 'npm run build' }
+    Install-UiPackages
+    Invoke-Step 'Собираю интерфейс' { cmd /d /c 'npm run build' }
 }
 finally { Pop-Location }
-Invoke-Step 'Собираю программу' { dotnet publish (Join-Path $root 'src\Gargantua') -c Release -o $out --nologo }
-$ErrorActionPreference = 'Stop'
 
-Stop-Gargantua
-New-Item -ItemType Directory -Force $target | Out-Null
-# Программа это ровно два файла. Рядом с ними publish кладёт документацию и второй экземпляр загрузчика.
-'Gargantua.exe', 'WebView2Loader.dll' | ForEach-Object { Copy-Item (Join-Path $out $_) $target -Force }
-Remove-Item -LiteralPath $out -Recurse
-
-$shell = New-Object -ComObject WScript.Shell
-foreach ($link in $links) {
-    $s = $shell.CreateShortcut($link)
-    $s.TargetPath = $exe
-    $s.WorkingDirectory = $target
-    $s.Description = 'Чёрная дыра для мусора, квазар для игр'
-    $s.Save()
+$out = Join-Path (Join-Path $root 'src\Gargantua\bin') "publish-$([guid]::NewGuid().ToString('N'))"
+try {
+    Invoke-Step 'Собираю программу' { dotnet publish (Join-Path $root 'src\Gargantua') -c Release -o $out --nologo }
+    Stop-Gargantua
+    Install-GargantuaFiles $out $target $links
+} finally {
+    if (Test-InstallPath $out -Directory) { Remove-Item -LiteralPath $out -Recurse }
 }
 Write-Host "Готово: $exe"
