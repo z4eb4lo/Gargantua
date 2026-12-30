@@ -22,24 +22,32 @@ async function check() {
   app.games = app.games.slice(0, 1)
   const lit = header('s1', true, 120, 100, 50)
   const dark = header('s3', false, 300, 180, 90)
-  const midnight = new Date().setHours(0, 0, 0, 0)
-  const yesterday = new Date(midnight - 1)
-  app.sessions = [{ ...lit, started: new Date(midnight).toISOString() }, { ...dark, started: yesterday.toISOString() }]
-  await delay(500)
-  expect(page().includes(first.gameName), 'При одной игре не видно её названия')
-  expect(!el('.versus'), 'В сравнении засчитано время свёрнутого окна')
-  const dates = log().map(b => b.querySelector('span').innerText)
-  expect(dates[0].includes('сегодня') && dates[1].split(/\s/)[0] === String(yesterday.getDate()) && dates[1].includes('23:59'), 'Соседние записи по разные стороны полуночи показаны за один день')
-  expect(document.documentElement.scrollWidth === innerWidth, `Архив увеличил ширину окна с ${innerWidth} до ${document.documentElement.scrollWidth}`)
-  const today = new Date(midnight)
-  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
-  const months = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
-  const year = tomorrow.getFullYear() === today.getFullYear() ? '' : ` ${tomorrow.getFullYear()}`
-  const expected = `${tomorrow.getDate()} ${months[tomorrow.getMonth()]}${year}, 00:00`
-  app.sessions = [{ ...lit, started: tomorrow.toISOString() }, ...app.sessions.slice(1)]
-  await Promise.resolve()
-  const stamp = log()[0].querySelector('span').innerText.replace(/\s+/g, ' ').trim()
-  expect(stamp === expected && !stamp.includes('сегодня'), `Будущая сессия: ожидалось «${expected}», получено «${stamp}»`)
+  const PageDate = window.Date
+  const now = +new PageDate(2026, 11, 31, 23, 59, 59, 999)
+  try {
+    window.Date = class extends PageDate {
+      constructor(...args) { super(...(args.length ? args : [now])) }
+      static now() { return now }
+    }
+    const midnight = new Date().setHours(0, 0, 0, 0)
+    const yesterday = new Date(midnight - 1)
+    app.sessions = [{ ...lit, started: new Date(midnight).toISOString() }, { ...dark, started: yesterday.toISOString() }]
+    await delay(500)
+    expect(page().includes(first.gameName), 'При одной игре не видно её названия')
+    expect(!el('.versus'), 'В сравнении засчитано время свёрнутого окна')
+    const dates = log().map(b => b.querySelector('span').innerText.replace(/\s+/g, ' ').trim())
+    expect(dates[0] === 'сегодня, 00:00' && dates[1] === '30 декабря, 23:59', 'Соседние записи по разные стороны полуночи показаны за один день')
+    expect(document.documentElement.scrollWidth === innerWidth, `Архив увеличил ширину окна с ${innerWidth} до ${document.documentElement.scrollWidth}`)
+    const today = new Date(midnight)
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    const expected = '1 января 2027, 00:00'
+    app.sessions = [{ ...lit, started: tomorrow.toISOString() }, ...app.sessions.slice(1)]
+    await Promise.resolve()
+    const stamp = log()[0].querySelector('span').innerText.replace(/\s+/g, ' ').trim()
+    expect(stamp === expected && !stamp.includes('сегодня'), `Будущая сессия: ожидалось «${expected}», получено «${stamp}»`)
+  } finally {
+    window.Date = PageDate
+  }
   const mixed = { ...header('s2', true, 450, 225, 125), mixed: true }
   app.sessions = [lit, mixed, dark]
   await delay(80)
