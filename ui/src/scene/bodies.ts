@@ -116,6 +116,7 @@ export class Bodies implements Layer {
   devour(id: string, share: number) {
     const b = this.bodies.get(id)
     if (!b) return
+    if (this.stage.calm) { if (share >= 1) this.bodies.delete(id); return }
     b.goal = Math.max(b.goal, share)
     if (b.phase === 'arriving') b.phase = 'orbit'
     if (share >= 1) b.phase = 'falling'
@@ -136,7 +137,7 @@ export class Bodies implements Layer {
   }
 
   step(f: Frame) {
-    const { dt } = f, calm = f.calm ? 0.35 : 1
+    const { dt } = f, calm = f.calm ? 0 : 1
     this.shown += (this.presence - this.shown) * (1 - Math.exp(-dt * 3.4))
     this.escaping += (this.escape - this.escaping) * (1 - Math.exp(-dt * 1.8))
     this.dustNow += (this.dustGoal - this.dustNow) * (1 - Math.exp(-dt * 2))
@@ -153,6 +154,11 @@ export class Bodies implements Layer {
     this.spots.length = 0
     const counts = this.meshes.map(() => 0)
     for (const b of this.bodies.values()) {
+      if (f.calm) {
+        if (b.phase === 'falling') { this.bodies.delete(b.id); continue }
+        b.phase = 'orbit'
+        b.goal = b.sink = 0
+      }
       b.age += dt
       if (b.phase === 'arriving') { b.alpha = Math.min(1, b.age / 0.9); if (b.age > 2.6) b.phase = 'orbit' }
       else b.alpha += (1 - b.alpha) * (1 - Math.exp(-dt * 5))

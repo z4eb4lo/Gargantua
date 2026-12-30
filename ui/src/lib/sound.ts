@@ -13,6 +13,17 @@ class Sound {
 
   private ready() {
     if (!this.on || document.hidden) return null
+    // Удалённый сеанс может потерять аудиоустройство даже после открытия окна.
+    try { return this.prepare() }
+    catch {
+      this.on = false
+      void this.ctx?.close().catch(() => {})
+      this.ctx = this.charge = null
+      return null
+    }
+  }
+
+  private prepare() {
     if (!this.ctx) {
       const c = this.ctx = new AudioContext({ latencyHint: 'interactive' })
       const press = new DynamicsCompressorNode(c, { threshold: -14, ratio: 5, attack: 0.004, release: 0.22 })
@@ -35,9 +46,9 @@ class Sound {
       this.hall = new ConvolverNode(c, { buffer: ir })
       this.hall.connect(new GainNode(c, { gain: 0.8 })).connect(this.out)
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume()
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => { this.on = false })
     clearTimeout(this.sleep)
-    this.sleep = window.setTimeout(() => { if (!this.charge) void this.ctx?.suspend() }, 7000)
+    this.sleep = window.setTimeout(() => { if (!this.charge) void this.ctx?.suspend().catch(() => {}) }, 7000)
     return this.ctx
   }
 

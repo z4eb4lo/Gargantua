@@ -29,7 +29,16 @@ await call('Page.enable')
 for (const s of steps) {
   if (s.size) await call('Emulation.setDeviceMetricsOverride', { width: s.size[0], height: s.size[1], deviceScaleFactor: 1, mobile: false })
   if (s.media) await call('Emulation.setEmulatedMedia', { features: s.media })
-  if (s.go) { await call('Page.navigate', { url: s.go }); await sleep(300) }
+  if (s.go) {
+    let before
+    if (s.before) {
+      if (new URL(s.go).origin !== 'http://localhost:5199') throw Error('Подмена условий запуска доступна только на стенде')
+      const { result } = await call('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.origin === 'http://localhost:5199') { ${s.before} }` })
+      before = result.identifier
+    }
+    try { await call('Page.navigate', { url: s.go }); await sleep(300) }
+    finally { if (before) await call('Page.removeScriptToEvaluateOnNewDocument', { identifier: before }) }
+  }
   if (s.move) await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: s.move[0], y: s.move[1] })
   if (s.click) for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x: s.click[0], y: s.click[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 })
   if (s.press) await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: s.press[0], y: s.press[1], button: 'left', clickCount: 1 })

@@ -37,7 +37,7 @@
   <div class="scroll fade">
     <ul>
       {#each list as b, i (b.id)}
-        <li class={['rise', { busy: busy === b.id }]} style:--i={i} animate:flip={{ duration: 420 }} out:slide={{ duration: 300 }}>
+        <li class={['rise', { busy: busy === b.id }]} style:--i={i} animate:flip={{ duration: app.calm ? 0 : 420 }} out:slide={{ duration: app.calm ? 0 : 300 }}>
           <button class="title" aria-expanded={open === b.id} onclick={() => { open = open === b.id ? null : b.id; sound.tick() }}>
             <span>{b.title}</span>
             <small class="mono">{day(b.at)}, {b.pending || b.partial ? 'в описи: ' : ''}{files(b.files)}{#if b.count > 1}, {count(b.count, 'место', 'места', 'мест')}{/if}</small>
@@ -50,7 +50,7 @@
             {#if !b.pending}<HoldButton text="Удалить навсегда" danger disabled={blocked || app.quarantineIncomplete} done={() => act(b.id, () => app.purge(b))} />{/if}
           </div>
           {#if open === b.id}
-            <ul class="items mono" transition:slide={{ duration: 260 }}>
+            <ul class="items mono" transition:slide={{ duration: app.calm ? 0 : 260 }}>
               {#each b.items as p (p)}<li title={p}>{trail(p, 64)}</li>{/each}
               {#if b.items.length < b.count}<li>и ещё {num(b.count - b.items.length)}</li>{/if}
             </ul>

@@ -59,7 +59,7 @@
 
   // Лента едет за тем, что сейчас падает, если человек сам её не листает.
   const falling = $derived(app.job === 'devour' ? app.devourStep?.findingId : undefined)
-  $effect(() => { if (falling && list && !list.matches(':hover')) list.querySelector(`[data-id="${falling}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) })
+  $effect(() => { if (falling && list && !app.calm && !list.matches(':hover')) list.querySelector(`[data-id="${falling}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) })
 
   const RANKS = ['Голубая комета', 'Лиловая комета', 'Золотая комета']
   const skipped = $derived((app.meal?.outcomes ?? []).filter(o => o.skippedCount))
@@ -94,7 +94,7 @@
         {:else}
           <div class="sum"><b class="thin"><Digits value={gain.n} /></b><span>{gain.unit}<br><small>выбрано из {size(edible)}</small></span></div>
           <div class="bars" aria-hidden="true">
-            {#each groups as g (g.method)}<button tabindex="-1" class={g.method} style:flex-grow={Math.max(g.all, total * 0.03)} title="{g.name}: {size(g.all)}" onclick={() => list?.querySelector(`#g-${g.method}`)?.scrollIntoView({ behavior: 'smooth' })}><i style:scale="{g.all ? g.mine / g.all : 0} 1"></i></button>{/each}
+            {#each groups as g (g.method)}<button tabindex="-1" class={g.method} style:flex-grow={Math.max(g.all, total * 0.03)} title="{g.name}: {size(g.all)}" onclick={() => list?.querySelector(`#g-${g.method}`)?.scrollIntoView({ behavior: app.calm ? 'instant' : 'smooth' })}><i style:scale="{g.all ? g.mine / g.all : 0} 1"></i></button>{/each}
           </div>
         {/if}
       </div>

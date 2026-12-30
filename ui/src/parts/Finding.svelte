@@ -18,7 +18,12 @@
   const FEW = 5
   const shown = $derived(all ? f.targets : f.targets.slice(0, f.targets.length === FEW + 1 ? FEW + 1 : FEW))
 
-  $effect(() => { if (open) setTimeout(() => li?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 260) })
+  $effect(() => {
+    if (!open) return
+    const calm = app.calm
+    const timer = setTimeout(() => li?.scrollIntoView({ block: 'nearest', behavior: calm ? 'instant' : 'smooth' }), calm ? 0 : 260)
+    return () => clearTimeout(timer)
+  })
 </script>
 
 <li bind:this={li} data-id={f.id} class={{ open, picked, lit: app.hovered === f.id, done: course === 'done', eating: course === 'eating' }} onpointerenter={() => { app.hovered = f.id; app.pointed = false }} onpointerleave={() => { if (app.hovered === f.id) app.hovered = null }}>
@@ -42,7 +47,7 @@
   </div>
 
   {#if open}
-    <div class="more" transition:slide={{ duration: 260 }}>
+    <div class="more" transition:slide={{ duration: app.calm ? 0 : 260 }}>
       <p>{f.why}</p>
       {#if facts.length}<ul class="facts">{#each facts as x}<li>{x}</li>{/each}</ul>{/if}
       <p class="after"><b>{f.method === 'delete' ? 'Удалю безвозвратно.' : f.method === 'quarantine' ? 'В карантин до вашего решения.' : f.method === 'squeeze' ? 'Сожму на месте.' : 'Только совет.'}</b> {f.after}</p>

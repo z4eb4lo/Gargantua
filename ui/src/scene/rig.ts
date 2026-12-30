@@ -48,7 +48,10 @@ export class Rig {
       s.goal = k === 'az' ? to.az + turn : to[k]
       if (instantly) { s.x = s.goal; s.v = 0 }
     }
-    if (!this.held) { az.x += this.spin.az; this.springs.el.x += this.spin.el; this.spin.az = this.spin.el = this.spin.vaz = this.spin.vel = 0 }
+    if (!this.held) {
+      if (!instantly) { az.x += this.spin.az; this.springs.el.x += this.spin.el }
+      this.spin.az = this.spin.el = this.spin.vaz = this.spin.vel = 0
+    }
     this.spin.zoom.goal = 1
   }
 
@@ -70,6 +73,7 @@ export class Rig {
     const before = [...keys.map(k => this.now[k]), this.eye.x, this.eye.y, this.eye.z]
     for (const k of keys) this.now[k] = this.springs[k].step(dt)
     const s = this.spin
+    if (calm) { s.vaz = s.vel = s.zoom.v = 0; s.zoom.x = s.zoom.goal }
     if (!this.held) {
       s.az += s.vaz * dt; s.el += s.vel * dt
       const drag = Math.exp(-2.4 * dt)

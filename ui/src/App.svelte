@@ -18,9 +18,8 @@
 
   let canvas: HTMLCanvasElement
   let drawn = $state(false), lettered = $state(false)
+  let flat = $state(false), hidden = $state(document.hidden), startupError = $state('')
   const system = matchMedia('(prefers-reduced-motion: reduce)')
-  let systemCalm = $state(system.matches)
-  const calm = $derived(app.settings.reducedMotion || systemCalm)
 
   const scene = $derived<Scene>({
     section: app.section, scanning: app.job === 'scan', devouring: app.job === 'devour' && !app.flying, flying: app.flying || !!app.meal, scanned: !!app.scan, burning: app.burning,
@@ -30,19 +29,38 @@
   if (SECTIONS.some(s => s.id === start)) app.section = start
 
   onMount(() => {
-    void app.init().catch(e => app.say(`Движок не отвечает: ${e.message}`, true))
-    void typefaces().then(() => { lettered = true })
-    let close: (() => void) | undefined
-    void director.open(canvas, untrack(() => scene)).then(c => { close = c; drawn = true })
-    system.onchange = () => { systemCalm = system.matches }
-    return () => close?.()
+    const waiting = setTimeout(() => { startupError = 'Движок долго не отвечает. Можно подождать или попробовать заново.' }, 15000)
+    void app.init().catch(e => { startupError = `Движок не отвечает: ${e.message}` }).finally(() => clearTimeout(waiting))
+    const showText = () => { lettered = true }
+    const fonts = setTimeout(showText, 2300)
+    void typefaces().then(showText, showText).finally(() => clearTimeout(fonts))
+    // Потеря контекста не должна унести уже полученный результат или прервать операцию.
+    let closed = false
+    const fallback = () => {
+      if (closed || flat) return
+      flat = drawn = true
+      director.close()
+      if (!app.notice) app.say('3D недоступно. Можно продолжать работу без анимации.')
+    }
+    const slow = setTimeout(fallback, 12000)
+    canvas.addEventListener('webglcontextlost', fallback)
+    void director.open(canvas, untrack(() => scene), fallback).then(() => { drawn = true }, fallback).finally(() => clearTimeout(slow))
+    system.onchange = () => { app.systemCalm = system.matches }
+    return () => {
+      closed = true
+      clearTimeout(slow)
+      clearTimeout(waiting)
+      clearTimeout(fonts)
+      system.onchange = null
+      canvas?.removeEventListener('webglcontextlost', fallback)
+      director.close()
+    }
   })
 
-  $effect(() => { const s = scene; if (drawn) untrack(() => director.show(s)) })
-  $effect(() => { if (drawn && director.stage) director.stage.calm = calm })
-  $effect(() => { document.documentElement.dataset.burning = String(app.burning); document.documentElement.dataset.calm = String(calm) })
   // Окно спрятано: сцена не рисует ни одного кадра.
-  $effect(() => { const s = director.stage; if (!drawn || !s) return; if (app.visible) s.start(); else s.stop() })
+  $effect(() => { if (drawn) director.playback(app.visible && !hidden, app.calm) })
+  $effect(() => { const s = scene; if (drawn) director.show(s, app.calm) })
+  $effect(() => { document.documentElement.dataset.burning = String(app.burning); document.documentElement.dataset.calm = String(app.calm) })
   $effect(() => {
     const list = app.job === 'scan' ? app.found : app.scan?.findings ?? []
     const picked = new Set(app.job === 'scan' ? app.found.filter(f => f.selected).map(f => f.id) : app.picked)
@@ -87,8 +105,9 @@
 </script>
 
 <svelte:window onpointermove={move} onkeydown={keys} onresize={() => director.reframe()} onfocus={() => { if (director.stage) director.stage.focused = true }} onblur={() => { if (director.stage) director.stage.focused = false }} />
+<svelte:document onvisibilitychange={() => { hidden = document.hidden }} />
 
-<canvas bind:this={canvas} class={{ grabbing: !!grab, point: app.section === 'accretion' ? !!app.hovered : app.section === 'iron' && !!app.aimed }} onpointerdown={down} onpointerup={up} onpointercancel={up} onwheel={e => { hand()?.zoom(e.deltaY > 0 ? 1.08 : 0.925); director.stage?.wake(1) }}></canvas>
+<canvas bind:this={canvas} aria-hidden="true" class={{ flat, grabbing: !!grab, point: app.section === 'accretion' ? !!app.hovered : app.section === 'iron' && !!app.aimed }} onpointerdown={down} onpointerup={up} onpointercancel={up} onwheel={e => { hand()?.zoom(e.deltaY > 0 ? 1.08 : 0.925); director.stage?.wake(1) }}></canvas>
 
 {#if app.ready && drawn && lettered}
   <Header />
@@ -98,23 +117,34 @@
         {#if app.section === 'horizon'}<Horizon />
         {:else if app.section === 'accretion'}<Accretion />
         {:else if app.section === 'quasar'}<Quasar />
-        {:else if app.section === 'iron'}<Iron />
+        {:else if app.section === 'iron'}<Iron {flat} />
         {:else if app.section === 'blackbox'}<Blackbox />
         {:else if app.section === 'hawking'}<Hawking />{/if}
       </div>
     {/key}
   </main>
-  <Hole />
+  {#key flat}<Hole {flat} />{/key}
+{:else if startupError && !app.ready}
+  <div class="startup">
+    <h1>Гаргантюа</h1>
+    <p role="alert">{startupError}</p>
+    <button class="pill" onclick={() => location.reload()}>Повторить запуск</button>
+    <button class="link" aria-label="Спрятать в трей" onclick={() => app.window('close')}>Спрятать в трей</button>
+  </div>
 {/if}
 
 {#if app.notice}
   {#key app.notice.key}
-    <div class={['notice', { bad: app.notice.bad }]} in:fly={{ y: 16, duration: 400 }} out:fade={{ duration: 160 }} role={app.notice.bad ? 'alert' : 'status'}>{app.notice.text}<button aria-label="Закрыть" onclick={() => { app.notice = null; sound.tap(false) }}><Icon name="close" size={16} /></button></div>
+    <div class={['notice', { bad: app.notice.bad }]} in:fly={{ y: app.calm ? 0 : 16, duration: app.calm ? 0 : 400 }} out:fade={{ duration: 160 }} role={app.notice.bad ? 'alert' : 'status'}>{app.notice.text}<button aria-label="Закрыть" onclick={() => { app.notice = null; sound.tap(false) }}><Icon name="close" size={16} /></button></div>
   {/key}
 {/if}
 
 <style>
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  canvas.flat { visibility: hidden; }
+  .startup { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: min(580px, 85vw); padding: 48px; background: rgb(5 5 6 / .94); }
+  .startup p { margin: 12px 0 24px; color: var(--soft); overflow-wrap: anywhere; max-height: 45vh; overflow: auto; }
+  .startup .link { margin-left: 24px; min-height: 40px; }
   .grabbing { cursor: grabbing; }
   .point { cursor: pointer; }
   main { position: absolute; inset: 0; pointer-events: none; z-index: 1; }

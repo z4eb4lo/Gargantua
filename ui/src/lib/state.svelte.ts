@@ -25,11 +25,13 @@ const PAST = 90
 class App {
   ready = $state(false)
   preview = $state(false)
+  systemCalm = $state(matchMedia('(prefers-reduced-motion: reduce)').matches)
   section = $state<Section>('horizon')
   visible = $state(true)
   maximized = $state(false)
   version = $state('')
   settings = $state.raw<Settings>({ quasar: { off: [], auto: [], gpuWatts: 0, coreOffset: 0, memoryOffset: 0, record: true }, ignored: [], sound: true, reducedMotion: false })
+  readonly calm = $derived(this.systemCalm || this.settings.reducedMotion)
   autostart = $state(false)
   drives = $state.raw<Drive[]>([])
   games = $state.raw<Game[]>([])
@@ -192,13 +194,15 @@ class App {
     void this.run('devour', async () => {
       const r = await ask<Vault & { report: Meal; scan: Scan | null }>('devour', { ids })
       this.vault(r)
-      if (r.report.eaten > 0 && this.visible && this.section === 'accretion') {
+      if (r.report.eaten > 0 && this.visible && this.section === 'accretion' && director.stage?.animating) {
         await director.settled()
-        this.flying = true
-        const rank = rankOf(r.report.eaten)
-        sound.streak(1.7)
-        await new Promise<void>(land => director.comet(rank, land))
-        sound.impact(rank)
+        if (this.visible && this.section === 'accretion' && director.stage?.animating) {
+          this.flying = true
+          const rank = rankOf(r.report.eaten)
+          sound.streak(1.7)
+          await new Promise<void>(land => director.comet(rank, land))
+          if (this.visible && this.section === 'accretion' && director.stage?.animating) sound.impact(rank)
+        }
       }
       this.meal = r.report
       if (r.scan) this.adopt(r.scan, true)

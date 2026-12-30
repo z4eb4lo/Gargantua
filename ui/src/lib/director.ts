@@ -32,10 +32,12 @@ class Director {
   private scene: Scene | null = null
   private readonly frames = new Set<(shadow: Shadow, spots: Spot[]) => void>()
   private held = 0
+  private later = 0
 
-  async open(canvas: HTMLCanvasElement, first: Scene) {
+  async open(canvas: HTMLCanvasElement, first: Scene, fallback: () => void) {
     this.scene = first
     const stage = this.stage = new Stage(canvas, this.view(first).pose)
+    stage.onfailure = fallback
     const bodies = this.bodies = new Bodies(stage), twin = this.twin = new Twin(stage), comet = this.cometLayer = new Comet(stage)
     stage.layers.push(bodies, twin, comet)
     bodies.onsplash = b => sound.gulp(Math.min(1, Math.cbrt(b.bytes / 1024 ** 3) / 3))
@@ -43,12 +45,28 @@ class Director {
     // Первый кадр из темноты: дыра проявляется, а не выскакивает.
     stage.dim.x = 0
     await stage.prepare()
+    if (this.stage !== stage) return
     this.show(first, true)
-    stage.start()
     stage.wake(4)
-    // Комету и железо готовим заранее, но не вперемешку с первым появлением дыры.
-    const later = setTimeout(() => { void comet.compile(stage.renderer).then(() => twin.load()) }, 3500)
-    return () => { clearTimeout(later); stage.stop(); this.stage = this.bodies = this.twin = this.cometLayer = null }
+    // Текстуры компьютера загрузятся только по запросу раздела «Железо».
+    this.later = window.setTimeout(() => {
+      if (stage.animating) void comet.compile(stage.renderer).catch(() => { this.cometLayer = null })
+    }, 3500)
+  }
+
+  playback(visible: boolean, calm: boolean) {
+    if (!this.stage) return
+    this.stage.calm = calm
+    if (!visible || calm) this.cometLayer?.finish()
+    if (visible) this.stage.start(); else this.stage.stop()
+  }
+
+  close() {
+    clearTimeout(this.later)
+    this.playback(false, false)
+    const stage = this.stage
+    this.stage = this.bodies = this.twin = this.cometLayer = null
+    stage?.renderer.dispose()
   }
 
   onframe(fn: (shadow: Shadow, spots: Spot[]) => void) { this.frames.add(fn); return () => { this.frames.delete(fn) } }
@@ -76,7 +94,8 @@ class Director {
     const { stage, bodies } = this
     if (!stage || !bodies) return
     const v = this.view(s)
-    stage.rig.fly(v.pose, instantly)
+    if (s.section !== 'accretion') this.cometLayer?.finish()
+    stage.rig.fly(v.pose, instantly || stage.calm)
     stage.reach.goal = v.reach
     stage.stars.goal = v.stars
     stage.glow.goal = v.glow
@@ -114,6 +133,7 @@ class Director {
   /** Пока держат кнопку, выбранное подтягивается к краю. */
   tempt(ids: string[], share: number) {
     if (!this.stage || !this.bodies) return
+    if (this.stage.calm) return
     if (share <= 0) for (const id of ids) this.bodies.spare(id)
     else for (const id of ids) this.bodies.devour(id, share * 0.42)
     this.stage.feed.goal = share > 0 ? 0.6 * share : this.scene?.devouring ? 0.35 : 0
@@ -135,14 +155,16 @@ class Director {
   settled() {
     return new Promise<void>(done => {
       const start = performance.now()
-      const look = () => { if (!this.bodies?.falling || performance.now() - start > 6000 || document.hidden) done(); else setTimeout(look, 120) }
+      const look = () => { if (!this.stage?.animating || this.scene?.section !== 'accretion' || !this.bodies?.falling || performance.now() - start > 6000) done(); else setTimeout(look, 120) }
       look()
     })
   }
 
   comet(rank: Rank, land: () => void) {
-    if (!this.cometLayer || !this.stage || document.hidden) { land(); return }
-    this.cometLayer.launch(rank, land)
+    const comet = this.cometLayer
+    if (!comet || !this.stage?.animating) { land(); return }
+    const timeout = setTimeout(() => comet.finish(), 5000)
+    comet.launch(rank, () => { clearTimeout(timeout); land() })
   }
 }
 

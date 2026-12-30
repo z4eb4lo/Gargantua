@@ -100,7 +100,7 @@ export class Twin implements Layer {
     this.scene.add(this.group)
   }
 
-  /** Собрать заранее, пока человек читает главную: первый заход в раздел проходит без рывка. */
+  /** Загрузить один раз при первом открытии раздела. */
   load() { return this.loading ??= this.assemble() }
 
   private async assemble() {
@@ -192,8 +192,7 @@ export class Twin implements Layer {
 
   show(on: boolean) {
     this.wanted = on
-    if (on) void this.load()
-    else this.hovered = null
+    if (!on) this.hovered = null
     for (const p of this.pieces) if (p.arrive.goal !== +on) { p.arrive.goal = +on; p.delay = on ? 0.25 + p.order * 0.055 : 0; p.arrive.speed = on ? 3.4 : 6.5 }
   }
 
@@ -249,9 +248,14 @@ export class Twin implements Layer {
   step(f: Frame) {
     if (!this.crispActive) { this.places.length = 0; return }
     const { spin: s, camera: cam, chosen, space } = this, { dt } = f
-    const settled = this.pieces.every(p => p.arrive.x < 0.01)
+    const settled = f.calm || this.pieces.every(p => p.arrive.x < 0.01)
     for (const k of ['x', 'y', 'w', 'h'] as const) { space[k].goal = this.room[k]; if (settled) { space[k].x = this.room[k]; space[k].v = 0 } else space[k].step(dt) }
     const room = { x: space.x.x, y: space.y.x, w: space.w.x, h: space.h.x }
+    if (f.calm) {
+      s.vy = s.vp = s.zoom.v = 0
+      s.zoom.x = s.zoom.goal
+      if (this.homing && !s.held) s.yaw = s.pitch = 0
+    }
     const zoom = s.zoom.step(dt)
     if (!s.held) {
       s.yaw += s.vy * dt; s.pitch = T.MathUtils.clamp(s.pitch + s.vp * dt, -1.5, 1.5)
@@ -283,7 +287,10 @@ export class Twin implements Layer {
     const mine = new Map<PartId, Place>()
     const { width, height } = this.stage.canvas.getBoundingClientRect(), v = new T.Vector3()
     for (const p of this.pieces) {
-      if (p.delay > 0) p.delay -= dt
+      if (f.calm) {
+        p.delay = 0
+        for (const q of [p.arrive, ...p.springs, p.lit]) { q.x = q.goal; q.v = 0 }
+      } else if (p.delay > 0) p.delay -= dt
       else p.arrive.step(dt)
       const k = p.arrive.x, [x, y, z, a, b, c, size] = p.springs.map(q => q.step(dt)), w = p.order * 1.7
       p.near.goal = !chosen && this.hovered === p.part ? 1 : 0

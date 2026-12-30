@@ -70,4 +70,7 @@ p { text-wrap: pretty; }
 @keyframes rise { from { opacity: 0; translate: 0 14px; } }
 .rise { animation: rise .8s var(--ease) backwards; animation-delay: calc(var(--i, 0) * 45ms + var(--after, 120ms)); }
 @media (prefers-reduced-motion: reduce) { .rise { animation-duration: .01s; animation-delay: 0s; } }
-:root[data-calm='true'] .rise { animation-duration: .01s; animation-delay: 0s; }
+:root[data-calm='true'], :root[data-calm='true'] *, :root[data-calm='true'] *::before, :root[data-calm='true'] *::after {
+  transition-duration: 0s !important; transition-delay: 0s !important;
+  animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+}

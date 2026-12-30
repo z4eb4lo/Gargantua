@@ -36,6 +36,14 @@ export class Comet implements Layer {
     this.stage.wake(LAST)
   }
 
+  /** Отчёт уже готов. При остановке сцены отпускаем его и гасим вспышку. */
+  finish() {
+    if (this.time < 0) return
+    this.time = -1
+    this.stage.flash.x = this.stage.flash.v = 0
+    if (!this.struck) this.onimpact()
+  }
+
   step(f: Frame) {
     if (this.time < 0) return
     this.time += f.dt

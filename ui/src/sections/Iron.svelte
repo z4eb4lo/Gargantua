@@ -14,6 +14,9 @@
   import Checks from './iron/Checks.svelte'
   import Xray from './iron/Xray.svelte'
 
+  let { flat }: { flat: boolean } = $props()
+  let model = $state<'loading' | 'ready' | 'failed'>('loading')
+  const unavailable = $derived(flat || model === 'failed')
   const TABS = [{ id: 'checks', name: 'Осмотр' }, { id: 'bench', name: 'Замеры' }, { id: 'xray', name: 'Задержки' }] as const
   let tab = $state<(typeof TABS)[number]['id']>('checks')
 
@@ -35,6 +38,7 @@
   }
   const tags: Record<string, HTMLElement> = $state({}), lines: Record<string, SVGPathElement> = $state({}), widths: Record<string, number> = $state({})
   onMount(() => {
+    void director.twin?.load().then(() => { model = 'ready' }, () => { model = 'failed' })
     // Текст стоит на месте, двигается только начало линии. После поворота или смены размеров ищем свободные места заново.
     let slots: Map<string, Callout> | null = null, timer = 0
     const off = director.onframe(hole => {
@@ -75,9 +79,12 @@
 </script>
 
 <section in:fade={{ duration: 400, delay: 200 }}>
-  <svg class="lines" aria-hidden="true">{#each list as p (p.id)}<path bind:this={lines[p.id]} class={{ bad: p.grade === 'bad', aimed: app.aimed === p.id }} />{/each}</svg>
+  {#if unavailable || model === 'loading'}
+    <p class="model mono" role="status">{unavailable ? '3D-модель недоступна. Выберите деталь внизу, чтобы посмотреть её параметры.' : 'Собираю модель компьютера…'}</p>
+  {/if}
+  <svg class={['lines', { unused: unavailable }]} aria-hidden="true">{#each list as p (p.id)}<path bind:this={lines[p.id]} class={{ bad: p.grade === 'bad', aimed: app.aimed === p.id }} />{/each}</svg>
   {#each list as p (p.id)}
-    <button class={['tag', p.grade, { aimed: app.aimed === p.id }]} bind:this={tags[p.id]} tabindex="-1" onclick={() => choose(p.id)} onpointerenter={() => { app.aimed = p.id }} onpointerleave={() => { app.aimed = null }}>
+    <button class={['tag', p.grade, { aimed: app.aimed === p.id, unused: unavailable }]} bind:this={tags[p.id]} tabindex="-1" onclick={() => choose(p.id)} onpointerenter={() => { app.aimed = p.id }} onpointerleave={() => { app.aimed = null }}>
       <span bind:offsetWidth={widths[p.id]}><b>{p.label}</b><small class="mono">{p.brief}</small></span>
     </button>
   {/each}
@@ -106,7 +113,7 @@
   <div class="panel">
     <div class="top">
       {#key head}<h1 in:fade={{ duration: 400 }}>{head}</h1>{/key}
-      <p>{app.machine ? `${count(app.machine.checks.length, 'проверка', 'проверки', 'проверок')}, ${num(by('good'))} без замечаний. ` : ''}Выберите деталь своего ПК. Вращайте её мышью, приближайте колёсиком.</p>
+      <p>{app.machine ? `${count(app.machine.checks.length, 'проверка', 'проверки', 'проверок')}, ${num(by('good'))} без замечаний. ` : ''}Выберите деталь своего ПК.{unavailable ? '' : ' Вращайте её мышью, приближайте колёсиком.'}</p>
       <Tabs tabs={TABS} bind:at={tab} label="Железо" />
     </div>
     <div class="scroll fade" role="tabpanel">
@@ -123,6 +130,8 @@
   .scroll { margin: 0 calc(var(--edge) * -1 + 10px) 0 -8px; padding: 10px calc(var(--edge) - 16px) 34px 8px; }
 
   .lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .model { position: absolute; top: 33%; left: var(--edge); right: calc(var(--panel) + var(--edge)); text-align: center; color: var(--soft); }
+  .unused { display: none; }
   path { fill: none; stroke: rgb(244 239 230 / .42); stroke-width: 1; transition: stroke .25s; }
   path.bad { stroke: var(--danger); }
   path.aimed { stroke: var(--accent); }

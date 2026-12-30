@@ -9,6 +9,7 @@
   import { app } from '../lib/state.svelte'
   import Digits from './Digits.svelte'
 
+  let { flat }: { flat: boolean } = $props()
   let el: HTMLElement
   let was = { x: -1, y: -1, r: -1, free: -1 }
   onMount(() => director.onframe(s => {
@@ -35,7 +36,7 @@
   const hot = (on: boolean) => { director.warm(on); if (on) sound.tick() }
 </script>
 
-<div class="hole" bind:this={el}>
+<div class={['hole', { flat, side: app.section === 'quasar' || app.section === 'hawking' || mode === 'hold' || mode === 'eating' }]} bind:this={el}>
   {#if share > 0}
     <svg class="arc" viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true" transition:fade={{ duration: 200 }}>
       <circle r="1.045" pathLength="1" style:stroke-dasharray="{share} 1" />
@@ -92,6 +93,13 @@
 
 <style>
   .hole { --r: 200px; --free: .3; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
+  .flat { --r: min(16vh, 12vw); --free: 0; left: 50%; top: 37%; }
+  .flat.side { left: calc((100% - var(--panel)) / 2); top: 50%; }
+  .flat .face:has(> *)::before {
+    content: ''; pointer-events: none; position: absolute; inset: -4%; border-radius: 50%; z-index: -1;
+    background: var(--void); border: 1px solid var(--accent);
+    box-shadow: 0 -3px 4px var(--paper), 0 -5px 16px var(--accent), 0 0 60px color-mix(in srgb, var(--accent) 26%, transparent), inset 0 0 30px color-mix(in srgb, var(--accent) 12%, transparent);
+  }
   .face { position: absolute; width: calc(var(--r) * 1.86); height: calc(var(--r) * 1.86); translate: -50% -50%; }
   .face > * { padding-bottom: calc(var(--r) * var(--free) * 1.9); width: 100%; height: 100%; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(var(--r) * .055); pointer-events: auto; }
   button:focus-visible { outline-offset: -6px; border-radius: 50%; }

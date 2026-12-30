@@ -30,7 +30,7 @@
       <i aria-hidden="true">{#if c.grade === 'good'}<Icon name="check" size={14} />{/if}</i><span>{c.title}</span><em>{c.value}</em>
     </button>
     {#if open === c.id}
-      <div class="more" transition:slide={{ duration: 260 }}>
+      <div class="more" transition:slide={{ duration: app.calm ? 0 : 260 }}>
         <p>{c.why}</p>
         {#if c.warning}<p class="warning">{c.warning}</p>{/if}
         {#if c.fix || c.canUndo || c.goto}

@@ -62,6 +62,7 @@ export class Stage {
   focused = true
   /** Вызывается после каждого кадра: интерфейс двигает подписи вслед за сценой. */
   onframe: (frame: Frame, shadow: Shadow) => void = () => {}
+  onfailure?: () => void
 
   private readonly gl: T.WebGLRenderer
   /** Слоям с собственной геометрией: загрузить текстуры и собрать шейдеры заранее. */
@@ -97,7 +98,9 @@ export class Stage {
   readonly shadow: Shadow = { x: 0, y: 0, r: 0, free: 0 }
 
   constructor(readonly canvas: HTMLCanvasElement, start: Pose) {
-    this.gl = new T.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
+    const context = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' })
+    if (!context) throw Error('WebGL 2 недоступен')
+    this.gl = new T.WebGLRenderer({ canvas, context, depth: false })
     this.gl.autoClear = false
     this.gl.outputColorSpace = T.LinearSRGBColorSpace
     this.gl.toneMapping = T.NoToneMapping
@@ -148,14 +151,27 @@ export class Stage {
     this.deep = buffer(w, h, { minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: true })
   }
 
-  start() { if (!this.running) { this.running = true; this.last = 0; this.gl.setAnimationLoop(t => this.tick(t)) } }
+  start() {
+    if (this.running) return
+    this.running = true
+    this.last = 0
+    this.gl.setAnimationLoop(t => {
+      try { this.tick(t) }
+      catch (error) {
+        this.stop()
+        if (!this.onfailure) throw error
+        this.onfailure()
+      }
+    })
+  }
   stop() { this.running = false; this.gl.setAnimationLoop(null) }
+  get animating() { return this.running && !this.calm && !document.hidden }
   /** Что-то происходит: какое-то время рисуем на полной частоте. */
   wake(seconds = 2.5) { this.stir = Math.max(this.stir, seconds) }
 
   /** Экран 260 Гц незачем кормить 260 кадрами, когда ничего не движется: считаем каждый второй, четвёртый, восьмой. */
   private stride() {
-    const target = !this.focused ? 30 : this.stir > 0 || this.rig.motion > 0.02 ? 130 : 65
+    const target = !this.focused ? 24 : this.calm ? 30 : this.stir > 0 || this.rig.motion > 0.02 ? 130 : 65
     return Math.max(1, Math.round(1000 / this.beat / target))
   }
 
@@ -169,8 +185,7 @@ export class Stage {
     this.beatOnly(now)
     this.stir = Math.max(0, this.stir - dt)
     this.meter.begin()
-    this.draw(dt)
-    this.meter.end()
+    try { this.draw(dt) } finally { this.meter.end() }
     this.govern()
   }
 
@@ -196,7 +211,7 @@ export class Stage {
   private draw(dt: number) {
     const { gl, rig } = this
     this.frame++
-    this.time += this.calm ? dt * 0.35 : dt
+    if (!this.calm) this.time += dt
     for (const s of [this.heat, this.feed, this.jets, this.dim, this.glow, this.stars, this.reach, this.flash]) s.step(dt)
     rig.step(dt, this.calm)
 
