@@ -227,6 +227,128 @@ public class ManifestTests : OnDisk
         Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
     }
 
+    (Batch Batch, string Folder, string[] Left) InterruptTree()
+    {
+        Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
+        foreach (var name in new[] { "one", "two", "three" }) Put(@"tree\sub\" + name, name);
+        var b = Q.Swallow(Of(Method.Quarantine, Aim("tree")), out _, stop: Stop);
+        Assert.Throws<OperationCanceledException>(() =>
+            Q.Purge(b.Id, (_, _) => throw new OperationCanceledException(Stop), Stop));
+        var saved = Assert.Single(Q.List());
+        Assert.True(saved.Partial);
+        var folder = Path.Combine(Assert.Single(saved.Items).At, "sub");
+        var left = Directory.GetFiles(folder);
+        Assert.Equal(2, left.Length);
+        return (saved, folder, left);
+    }
+
+    void AssertRetained(Batch b)
+    {
+        Assert.True(File.Exists(Record(b)));
+        Assert.True(File.Exists(Record(b) + ".bak"));
+        var saved = Assert.Single(Q.List());
+        Assert.Equal(b.Id, saved.Id);
+        Assert.True(saved.Partial);
+        Assert.Single(saved.Items);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_moved_descendant_prevents_writing_off_an_interrupted_tree(bool removeRoot, bool restore)
+    {
+        var (b, folder, left) = InterruptTree();
+        var item = b.Items[0];
+        var name = Path.GetFileName(left[0]);
+        var original = item.Snapshot![@"sub\" + name];
+        File.Move(left[0], At("kept"));
+        if (removeRoot)
+        {
+            File.Delete(left[1]);
+            Directory.Delete(folder);
+            Directory.Delete(item.At);
+        }
+
+        if (restore)
+        {
+            var back = Q.Restore(b.Id);
+            Assert.Equal(0, back.Returned);
+            Assert.Contains(back.Failed, s => s.Path == item.From);
+        }
+        else
+        {
+            var done = Q.Purge(b.Id, stop: Stop);
+            Assert.Equal(0, done.Files);
+            Assert.Single(done.Skipped);
+        }
+        AssertRetained(b);
+        Assert.Equal(name, File.ReadAllText(At("kept")));
+        var kept = FileTree.Inspect(At("kept"), Stop)[""];
+        Assert.Equal((original.Volume, original.Id), (kept.Volume, kept.Id));
+        if (removeRoot)
+        {
+            File.Delete(At("kept"));
+            Assert.Empty(Q.Purge(b.Id, stop: Stop).Skipped);
+        }
+        else
+        {
+            Assert.Equal(Path.GetFileName(left[1]), File.ReadAllText(left[1]));
+            var back = Q.Restore(b.Id);
+            Assert.Equal(1, back.Returned);
+            Assert.Contains("прервано", Assert.Single(back.Failed).Reason);
+            Assert.Equal(Path.GetFileName(left[1]), File.ReadAllText(At(@"tree\sub\" + Path.GetFileName(left[1]))));
+            Assert.Equal(name, File.ReadAllText(At("kept")));
+        }
+        Assert.Empty(Q.List());
+        Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Confirmed_losses_allow_finishing_an_interrupted_tree(bool removeRoot, bool restore)
+    {
+        var (b, folder, left) = InterruptTree();
+        if (removeRoot)
+        {
+            foreach (var file in left) File.Delete(file);
+            Directory.Delete(folder);
+            Directory.Delete(b.Items[0].At);
+        }
+        if (restore)
+        {
+            var back = Q.Restore(b.Id);
+            Assert.Equal(0, back.Returned);
+            Assert.Contains("прервано", Assert.Single(back.Failed).Reason);
+        }
+        else
+        {
+            var done = Q.Purge(b.Id, stop: Stop);
+            Assert.Equal(removeRoot ? 0 : 2, done.Files);
+            Assert.Empty(done.Skipped);
+        }
+        Assert.False(Directory.Exists(b.Items[0].At));
+        Assert.Empty(Q.List());
+        Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
+    }
+
+    [Fact]
+    public void A_missing_nested_folder_must_itself_be_gone_before_retry()
+    {
+        var (b, folder, left) = InterruptTree();
+        foreach (var file in left) File.Delete(file);
+        Directory.Move(folder, At("kept"));
+        Assert.Single(Q.Purge(b.Id, stop: Stop).Skipped);
+        AssertRetained(b);
+        Assert.True(Directory.Exists(b.Items[0].At));
+        Directory.Delete(At("kept"));
+        Assert.Empty(Q.Purge(b.Id, stop: Stop).Skipped);
+        Assert.False(Directory.Exists(b.Items[0].At));
+        Assert.Empty(Q.List());
+    }
+
     [Theory]
     [InlineData("moved", true)]
     [InlineData("moved", false)]

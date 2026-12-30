@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gargantua.Core.Junk;
+using Gargantua.Core.Volume;
 
 namespace Gargantua.Core.Devour;
 
@@ -328,8 +329,26 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         catch (IOException e) when (e.HResult == unchecked((int)0x80070002)) { return true; }
     }
 
-    static bool AlreadyPurged(Batch batch, Held item) =>
-        batch.Partial && item.Snapshot is { } snapshot && FileTree.ConfirmGone(item.At, snapshot[""]);
+    static bool AlreadyPurged(Batch batch, Held item, CancellationToken stop = default)
+    {
+        if (!batch.Partial || item.Snapshot is not { } snapshot || !FileTree.ConfirmGone(item.At, snapshot[""])) return false;
+        CheckMissing(item.At, snapshot, null, stop);
+        return true;
+    }
+
+    static void CheckMissing(string root, Dictionary<string, FileStamp> snapshot,
+        Dictionary<string, FileStamp>? current, CancellationToken stop)
+    {
+        // Корень проверен отдельно. Ключи описи служат только для сравнения, не для открытия путей.
+        foreach (var (key, was) in snapshot)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (key.Length == 0 || current?.ContainsKey(key) == true) continue;
+            if (!MftReader.ConfirmedAbsent(root[0], was.Volume, was.Id))
+                throw new IOException("не удалось подтвердить удаление вложенного объекта, опись сохранена");
+        }
+        stop.ThrowIfCancellationRequested();
+    }
 
     public Tally Purge(string id, Action<string, long>? onGone = null, CancellationToken stop = default, string? revision = null)
     {
@@ -357,9 +376,9 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                     try
                     {
                         saved = FileTree.PinParents(item.At);
-                        if (AlreadyPurged(batch, item)) { gone.Add(item.At); continue; }
+                        if (AlreadyPurged(batch, item, stop)) { gone.Add(item.At); continue; }
                         var current = FileTree.Inspect(item.At, stop, verifyStreams: true);
-                        CheckStored(item, current, batch.Partial);
+                        CheckStored(item, current, batch.Partial, stop);
                         var t = new Target(item.At, item.IsDir, item.Bytes, item.Files, 0, 0)
                             { Twin = item.Twin, Unpacked = item.Unpacked, Snapshot = current };
                         var skipped = total.SkippedCount;
@@ -383,7 +402,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         finally { Active.TryRemove(Records, out _); }
     }
 
-    static void CheckStored(Held item, Dictionary<string, FileStamp> current, bool partial)
+    static void CheckStored(Held item, Dictionary<string, FileStamp> current, bool partial, CancellationToken stop)
     {
         if (item.Snapshot is not { } snapshot) throw new IOException("старая опись без номеров файлов: сначала восстановите порцию");
         if (!partial && snapshot.Count != current.Count) throw FileTree.Changed();
@@ -394,6 +413,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             if (partial && now.Size < 0) was = was with { Changed = now.Changed };
             if (was != now) throw FileTree.Changed();
         }
+        if (partial && snapshot.Count != current.Count) CheckMissing(item.At, snapshot, current, stop);
     }
 
     static Batch Remaining(Batch batch, IReadOnlyList<Held> items) => batch with
