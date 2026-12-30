@@ -48,6 +48,15 @@ public class FirmwareTests
     }
 
     [Fact]
+    public void Missing_configured_speed_is_not_the_rated_speed()
+    {
+        var f = Firmware.Parse(Table(Module(8192, 3200, 0, "ChannelA-DIMM0", "Kingston", "KF3200"),
+            (17, 0x20, [(0x0C, Word(8192)), (0x15, Word(3200))], [])));
+        Assert.Equal(2, f.Memory.Count);
+        Assert.All(f.Memory, s => Assert.Equal((3200, 0), (s.RatedMts, s.ActualMts)));
+    }
+
+    [Fact]
     public void Broken_table_gives_an_empty_answer_instead_of_a_crash()
     {
         Assert.Empty(Firmware.Parse([]).Memory);
@@ -93,6 +102,17 @@ public class QuietCardTests
         GpuReading[] now = [At(48, 0), At(0, 60), At(60, 2)];
         Assert.Equal((17.0, 0), MachineReader.Quiet(now, At(17, 0)));
         Assert.Equal(0, MachineReader.Quiet(now, null).Watts);
+    }
+
+    [Fact]
+    public void Missing_load_rules_out_a_quiet_window()
+    {
+        var gap = At(60, 0) with { Load = null };
+        GpuReading[] now = [At(51, 0), gap];
+        Assert.Equal((0.0, 0), MachineReader.Quiet(now, null));
+        Assert.Equal((18.0, 1), MachineReader.Quiet(now, At(18, 1)));
+        Assert.Equal((80.0, 5), MachineReader.Quiet([.. now, At(80, 5)], null));
+        Assert.Equal((0.0, 0), MachineReader.Quiet([gap], At(18, 1)));
     }
 
     [Fact]
@@ -162,6 +182,33 @@ public class AuditorTests
         Assert.Equal(Grade.Note, check.Grade);
         Assert.Null(check.Fix);
         Assert.DoesNotContain("×0", check.Value);
+    }
+
+    [Fact]
+    public void Gpu_link_separates_current_generation_from_limit()
+    {
+        var c = Get(Healthy with { Gpu = Healthy.Gpu! with { PcieGen = 1 } }, "gpu-link")!;
+        Assert.Equal("PCIe 1.0 ×8", c.Value);
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.Contains("4.0", c.Why);
+        Assert.Contains("нагруз", c.Why);
+        Assert.Equal(Grade.Good, Get(Healthy, "gpu-link")!.Grade);
+    }
+
+    [Fact]
+    public void Missing_current_generation_is_unknown()
+    {
+        var c = Get(Healthy with { Gpu = Healthy.Gpu! with { PcieGen = 0 } }, "gpu-link")!;
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.DoesNotContain("PCIe 0", c.Value);
+    }
+
+    [Fact]
+    public void Small_bar_reports_measured_size_without_promising_frames()
+    {
+        var c = Get(Healthy with { Gpu = Healthy.Gpu! with { Bar1 = 512L << 20 } }, "rebar")!;
+        Assert.Contains("512", c.Why);
+        Assert.DoesNotContain("процентов кадров", c.Why);
     }
 
     [Fact]
@@ -252,6 +299,32 @@ public class AuditorTests
     }
 
     [Fact]
+    public void Unknown_speed_does_not_diagnose_xmp()
+    {
+        var c = Get(Healthy with { Firmware = Healthy.Firmware with { Memory = [Stick("ChannelA-DIMM0", actual: 0), Stick("ChannelB-DIMM1")] } }, "ram")!;
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.DoesNotContain("0 МТ/с", c.Value);
+        Assert.DoesNotContain("XMP", c.Why);
+    }
+
+    [Fact]
+    public void Unlabelled_slots_do_not_prove_single_channel()
+    {
+        var c = Get(Healthy with { Firmware = Healthy.Firmware with { Memory = [Stick("BANK 0"), Stick("BANK 1")] } }, "ram")!;
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.DoesNotContain("один канал", c.Value);
+    }
+
+    [Fact]
+    public void Two_mixed_sticks_are_not_four()
+    {
+        var c = Get(Healthy with { Firmware = Healthy.Firmware with { Memory = [Stick("Controller0-ChannelA-DIMM0"), Stick("ChannelB-DIMM1", "Samsung")] } }, "ram")!;
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.Contains("Samsung", c.Why);
+        Assert.DoesNotContain("четыре", c.Why, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Screen_below_its_best_rate_can_be_fixed_in_one_click()
     {
         var c = Get(Healthy with { Screen = new(2560, 1440, 60) }, "screen")!;
@@ -306,6 +379,40 @@ public class AuditorTests
         Assert.Equal(Grade.Bad, c.Grade);
         Assert.Equal("accretion", c.Goto);
     }
+
+    [Fact]
+    public void Missing_volume_and_smart_do_not_imply_zero_free_bytes()
+    {
+        var disk = Healthy.Disks[0] with { Health = null };
+        var m = Healthy with { Disks = [disk], Volumes = [] };
+        var c = Get(m, "disk-E")!;
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.DoesNotContain("свободно 0", c.Value);
+        Assert.Equal(Grade.Bad, Get(m with { Volumes = [new('E', 1000, 0)] }, "disk-E")!.Grade);
+        Assert.Equal(Grade.Bad, Get(m with { Disks = [disk with { Health = new(35, 100, 4, null, 0) }] }, "disk-E")!.Grade);
+    }
+
+    [Theory]
+    [InlineData(0, 4, 4)]
+    [InlineData(4, 0, 4)]
+    [InlineData(4, 4, 0)]
+    public void Partial_nvme_link_cannot_grade_the_slot(int width, int maxGen, int maxWidth)
+    {
+        var c = Get(Healthy with { NvmeLinks = [new(4, width, maxGen, maxWidth)] }, "nvme-slot")!;
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.DoesNotContain("×0", c.Value);
+    }
+
+    [Fact]
+    public void Unmapped_links_are_not_assigned_to_the_first_nvme()
+    {
+        var second = Healthy.Disks[0] with { Number = 1, Letters = "F" };
+        Assert.Null(Get(Healthy with { Disks = [.. Healthy.Disks, second], NvmeLinks = [new(4, 4, 4, 4), new(3, 2, 4, 4)] }, "nvme-slot"));
+    }
+
+    [Fact]
+    public void Nvme_alone_does_not_rule_out_a_bottleneck() =>
+        Assert.DoesNotContain("упирается не в диск", Get(Healthy, "game-disk")!.Why);
 
     [Fact]
     public void Drive_in_a_slow_slot_is_noticed()

@@ -57,7 +57,7 @@ public static unsafe partial class Firmware
                     var bytes = size == seeExtended && fields.Length >= 0x20 ? (long)BinaryPrimitives.ReadUInt32LittleEndian(fields[0x1C..]) << 20
                         : (size & inKilobytes) != 0 ? (long)(size & 0x7FFF) << 10 : (long)size << 20;
                     var rated = Word(fields, 0x15);
-                    memory.Add(new(Text(fields, 0x10), Text(fields, 0x17), Text(fields, 0x1A), bytes, rated, Word(fields, 0x20) is > 0 and var now ? now : rated));
+                    memory.Add(new(Text(fields, 0x10), Text(fields, 0x17), Text(fields, 0x1A), bytes, rated, Word(fields, 0x20)));
                     break;
             }
             if (type == endType) break;

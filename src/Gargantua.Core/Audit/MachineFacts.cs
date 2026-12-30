@@ -66,7 +66,7 @@ public static unsafe partial class MachineReader
         var readings = now.Where(r => r.Watts > 0 && double.IsFinite(r.Watts) && r.Load is >= 0 and <= 100).ToArray();
         if (readings.Length == 0) return default;
         // На RTX 5050 мощность усреднена за секунду. Всплеск влияет и на соседние отсчёты.
-        if (now.Any(r => r.Load is >= Resting and <= 100))
+        if (now.Any(r => r.Load is not (>= 0 and < Resting)))
         {
             if (before is { Load: >= 0 and < Resting, Watts: > 0 } && double.IsFinite(before.Watts))
                 return (before.Watts, before.Load.Value);

@@ -77,15 +77,16 @@ public static class Auditor
     static Check? GpuLink(MachineFacts m)
     {
         if (m.Gpu is not { } g) return null;
-        if (g.PcieMaxWidth <= 0 || g.PcieWidth <= 0 || g.PcieMaxGen <= 0)
+        if (g.PcieMaxWidth <= 0 || g.PcieWidth <= 0 || g.PcieMaxGen <= 0 || g.PcieGen <= 0)
             return new("gpu-link", "gpu", "Шина видеокарты", Grade.Note, "нет данных", "Драйвер не сообщил ширину или поколение шины PCIe.");
         // У младших карт дорожек восемь физически, хотя драйвер рапортует о шестнадцати.
         var lanes = g.PcieMaxWidth;
         foreach (var name in (string[])["5050", "5060", "4060", "3050", "7600", "6600"]) if (g.Name.Contains(name)) lanes = Math.Min(lanes, 8);
         var full = g.PcieWidth >= lanes;
-        return new("gpu-link", "gpu", "Шина видеокарты", full ? Grade.Good : Grade.Bad, $"PCIe {g.PcieMaxGen}.0 ×{g.PcieWidth}",
-            full ? "Полная ширина для этой карты, поколение ограничено платой. Узкого места здесь нет."
-                 : $"Карта умеет ×{lanes}, а работает на ×{g.PcieWidth}. Обычно помогает переставить её в верхний слот и почистить контакты.");
+        var grade = !full ? Grade.Bad : g.PcieGen < g.PcieMaxGen ? Grade.Note : Grade.Good;
+        return new("gpu-link", "gpu", "Шина видеокарты", grade, $"PCIe {g.PcieGen}.0 ×{g.PcieWidth}",
+            $"Максимум по данным драйвера — PCIe {g.PcieMaxGen}.0. Под нагрузкой режим может измениться. " +
+            (full ? "Ширина шины соответствует карте." : $"Карта поддерживает ×{lanes}. Проверьте ширину слота по инструкции к плате."));
     }
 
     static Check? ReBar(MachineFacts m)
@@ -94,9 +95,9 @@ public static class Auditor
         if (g.Bar1 <= 0 || g.Vram <= 0)
             return new("rebar", "gpu", "Resizable BAR", Grade.Note, "нет данных", "Драйвер не сообщил размер окна BAR1 или объём видеопамяти.");
         var on = g.Bar1 >= g.Vram * 9 / 10;
-        return new("rebar", "gpu", "Resizable BAR", on ? Grade.Good : Grade.Bad, on ? "включён" : "выключен",
-            on ? $"Процессор видит всю видеопамять сразу: {Say.Size(g.Bar1)}."
-               : "Процессор видит видеопамять через окно в 256 МБ. Включается в BIOS: Above 4G Decoding и Re-Size BAR Support. Даёт несколько процентов кадров.");
+        return new("rebar", "gpu", "Resizable BAR", on ? Grade.Good : Grade.Note, on ? "вероятно включён" : "малое окно",
+            $"Размер окна BAR1 по данным драйвера: {Say.Size(g.Bar1)}." +
+            (on ? "" : " Проверьте в BIOS настройки Above 4G Decoding и Re-Size BAR Support."));
     }
 
     static Check? Scheduling(MachineFacts m) => m.HardwareScheduling switch
@@ -132,18 +133,19 @@ public static class Auditor
         if (sticks.Count == 0) return null;
         var (actual, rated) = (sticks.Min(s => s.ActualMts), sticks.Min(s => s.RatedMts));
         var kits = sticks.Select(s => (s.Maker, s.Part)).Distinct().ToArray();
-        var channels = sticks.GroupBy(s => s.Slot.Contains("ChannelB", StringComparison.OrdinalIgnoreCase) || s.Slot.Contains("B", StringComparison.Ordinal) && !s.Slot.Contains("ChannelA", StringComparison.OrdinalIgnoreCase)).Select(g => g.Sum(s => s.Bytes)).ToArray();
-        var value = $"{sticks.Sum(s => s.Bytes) >> 30} ГБ, {actual} МТ/с";
+        var channels = sticks.Select(s => s.Slot.Contains("ChannelA-", StringComparison.OrdinalIgnoreCase) ? "A"
+            : s.Slot.Contains("ChannelB-", StringComparison.OrdinalIgnoreCase) ? "B" : null).Distinct().ToArray();
+        var value = $"{sticks.Sum(s => s.Bytes) >> 30} ГБ" + (actual > 0 ? $", {actual} МТ/с" : ", скорость неизвестна");
+        var mixed = kits.Length > 1 ? $" Разные комплекты: {string.Join(" и ", kits.Select(k => $"{k.Maker} {k.Part}"))}." : "";
 
-        if (channels.Length == 1)
-            return new("ram", "ram", "Оперативная память", Grade.Bad, value + ", один канал", "Все модули стоят в одном канале, и процессор получает половину скорости памяти. Переставьте один модуль во второй канал: A2 и B2.");
-        if (rated > 0 && actual < rated * 95 / 100)
-            return new("ram", "ram", "Оперативная память", Grade.Bad, $"{value} из {rated}", "Память работает медленнее паспорта: в BIOS не включён профиль XMP.");
-        if (kits.Length > 1)
-            return new("ram", "ram", "Оперативная память", Grade.Note, value,
-                $"Двухканальный режим работает. Модули от разных комплектов: {string.Join(" и ", kits.Select(k => $"{k.Maker} {k.Part}"))}. " +
-                (actual > rated ? $"Паспорт у них {rated}, а работают на {actual}: память уже разогнана, и четыре модуля дальше почти не гонятся." : "Четыре разных модуля выше паспорта почти не гонятся."));
-        return new("ram", "ram", "Оперативная память", Grade.Good, value, "Два канала, скорость паспортная или выше.");
+        if (channels.Length == 1 && channels[0] is not null)
+            return new("ram", "ram", "Оперативная память", Grade.Bad, value + ", один канал", "Все модули стоят в одном канале. Проверьте расположение модулей по инструкции к плате." + mixed);
+        if (actual > 0 && rated > 0 && actual < rated * 95 / 100)
+            return new("ram", "ram", "Оперативная память", Grade.Bad, $"{value} из {rated}", "Память работает медленнее паспорта. Проверьте настройки XMP в BIOS." + mixed);
+        var known = !channels.Contains(null);
+        var grade = known && actual > 0 && rated > 0 && kits.Length == 1 ? Grade.Good : Grade.Note;
+        return new("ram", "ram", "Оперативная память", grade, value,
+            (known ? "Модули установлены в каналах A и B." : "По обозначениям слотов каналы определить не удалось.") + mixed);
     }
 
     static Check Screen(MachineFacts m)
@@ -172,28 +174,32 @@ public static class Auditor
         }
         var story = facts.Count > 0 ? char.ToUpper(facts[0][0]) + string.Join(", ", facts)[1..] + "." : "Диск не сообщает о своём здоровье.";
         var volume = m.Volumes.FirstOrDefault(v => d.Letters.Contains(v.Letter));
-        var free = volume.Total > 0 ? volume.Free * 100.0 / volume.Total : 100;
+        double? free = volume.Total > 0 ? volume.Free * 100.0 / volume.Total : null;
         var name = $"{(d.Letters.Length > 0 ? d.Letters[0] + ": " : "")}{d.Model}";
 
         if (h is { LifeLeft: < 10 } or { Bad: >= 20 })
             return new(id, id, name, Grade.Bad, h.LifeLeft is { } l and < 10 ? $"ресурс {l} %" : $"сбойных блоков: {h.Bad}", story + " Диск на исходе: перенесите важное и замените его.");
-        if (free < 10)
-            return new(id, id, name, Grade.Bad, $"свободно {Say.Size(volume.Free)} ({free.ToString("0.#", Ru)} %)",
-                story + (d.Kind == DiskKind.Hdd ? " На почти полном жёстком диске файлы рвутся на куски, и он теряет скорость в разы." : " Почти полный SSD пишет медленнее и быстрее изнашивается.")) { Goto = "accretion" };
+        if (free is < 10)
+            return new(id, id, name, Grade.Bad, $"свободно {Say.Size(volume.Free)} ({free.Value.ToString("0.#", Ru)} %)",
+                story + " На томе осталось меньше 10 % свободного места.") { Goto = "accretion" };
         if (h is { Bad: > 0 } || h?.PowerOnHours > 60_000)
             return new(id, id, name, Grade.Warn, h!.LifeLeft is { } v ? $"ресурс {v} %, {(h.PowerOnHours / 8766.0).ToString("0.0", Ru)} года работы" : $"{(h.PowerOnHours / 8766.0).ToString("0.0", Ru)} года работы",
                 story + (d.Letters.Contains('C') ? " На нём живёт Windows. Работает, но возраст почтенный: держите копию важного и планируйте переезд на NVMe." : " Работает, но держать на нём единственную копию важного не стоит."));
-        return new(id, id, name, Grade.Good, h?.LifeLeft is { } ok ? $"ресурс {ok} %" : $"свободно {Say.Size(volume.Free)}", story);
+        if (free is null)
+            return new(id, id, name, Grade.Note, h?.LifeLeft is { } life ? $"ресурс {life} %" : "нет данных о месте", story + " Свободное место определить не удалось.");
+        return new(id, id, name, h is null ? Grade.Note : Grade.Good, h?.LifeLeft is { } ok ? $"ресурс {ok} %" : $"свободно {Say.Size(volume.Free)}", story);
     }
 
     static Check? NvmeSlot(MachineFacts m)
     {
-        if (m.NvmeLinks.Count == 0 || m.Disks.FirstOrDefault(d => d.Kind == DiskKind.Nvme) is not { } disk) return null;
-        var l = m.NvmeLinks.MinBy(l => l.Gen * l.Width);
+        if (m.NvmeLinks.Count != 1 || m.Disks.Where(d => d.Kind == DiskKind.Nvme).ToArray() is not [var disk]) return null;
+        var l = m.NvmeLinks[0];
         var part = "disk-" + (disk.Letters.Length > 0 ? disk.Letters : disk.Number.ToString());
+        if (l.Gen <= 0 || l.Width <= 0 || l.MaxGen <= 0 || l.MaxWidth <= 0)
+            return new("nvme-slot", part, "Слот NVMe", Grade.Note, "нет данных", "Не удалось сравнить текущий и максимальный режимы PCIe.");
         return l.Gen >= l.MaxGen && l.Width >= l.MaxWidth
-            ? new("nvme-slot", part, "Слот NVMe", Grade.Good, $"PCIe {l.Gen}.0 ×{l.Width}", "Диск стоит в самом быстром слоте и работает на полной скорости.")
-            : new("nvme-slot", part, "Слот NVMe", Grade.Warn, $"PCIe {l.Gen}.0 ×{l.Width} из {l.MaxGen}.0 ×{l.MaxWidth}", "Диск умеет быстрее, чем даёт слот. Переставьте его в верхний разъём M.2, он подключён прямо к процессору.");
+            ? new("nvme-slot", part, "Слот NVMe", Grade.Good, $"PCIe {l.Gen}.0 ×{l.Width}", "Режим PCIe соответствует заявленному максимуму.")
+            : new("nvme-slot", part, "Слот NVMe", Grade.Warn, $"PCIe {l.Gen}.0 ×{l.Width} из {l.MaxGen}.0 ×{l.MaxWidth}", "Режим PCIe ниже заявленного максимума. Проверьте характеристики разъёма M.2 по инструкции к плате.");
     }
 
     static Check? GameDisk(MachineFacts m)
@@ -201,8 +207,8 @@ public static class Auditor
         if (m.GameDrive is not { } letter || m.Disks.FirstOrDefault(d => d.Letters.Contains(letter)) is not { } d) return null;
         return d.Kind switch
         {
-            DiskKind.Hdd => new("game-disk", "disk-" + d.Letters, "Где живёт Genshin", Grade.Warn, $"жёсткий диск {letter}:", "Мир подгружается на ходу, и медленный диск даёт рывки при беге и телепортах. Перенесите игру на SSD через HoYoPlay."),
-            _ => new("game-disk", "disk-" + d.Letters, "Где живёт Genshin", Grade.Good, d.Kind == DiskKind.Nvme ? $"NVMe {letter}:" : $"SSD {letter}:", "Подгрузка мира упирается не в диск."),
+            DiskKind.Hdd => new("game-disk", "disk-" + d.Letters, "Где живёт Genshin", Grade.Warn, $"жёсткий диск {letter}:", "При подгрузке мира возможны задержки. Игру можно перенести на SSD через HoYoPlay."),
+            _ => new("game-disk", "disk-" + d.Letters, "Где живёт Genshin", Grade.Good, d.Kind == DiskKind.Nvme ? $"NVMe {letter}:" : $"SSD {letter}:", "Игра установлена на твердотельном накопителе. Скорость подгрузки не измерялась."),
         };
     }
 
