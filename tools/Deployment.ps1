@@ -132,7 +132,7 @@ function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links
         if ((Test-InstallPath $records -Directory) -and [IO.Directory]::GetFileSystemEntries($records).Length) {
             throw 'В карантине остались описи. Проверьте раздел «Излучение» и верните нужные файлы перед удалением программы.'
         }
-        foreach ($journal in 'quasar.json', 'quasar.json.new') {
+        foreach ($journal in 'quasar.json', 'quasar.json.new', 'quasar.json.new.new') {
             if (Test-InstallPath (Join-Path $state $journal)) { throw 'Остался журнал квазара. Запустите программу и дождитесь возврата настроек.' }
         }
     }

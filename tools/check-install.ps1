@@ -115,6 +115,11 @@ try {
         Refuses { Uninstall }
         Unchanged
     }
+    Check 'Прервано уточнение журнала отката второй ступени' {
+        [IO.File]::WriteAllText("$state\quasar.json.new.new", 'pending')
+        Refuses { Uninstall }
+        Unchanged
+    }
     Check 'Папка карантина заменена переходом' {
         $jump = "$state\quarantine"
         [IO.Directory]::Delete($jump)

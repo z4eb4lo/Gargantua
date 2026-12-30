@@ -243,8 +243,49 @@ public sealed class HardwareStageTests
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
 
-    [Fact]
-    public void Rollback_remembers_the_measured_limit_in_memory_if_the_journal_is_locked()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Refused_apply_only_retries_cleanup_even_after_restart(bool power, bool restart)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "quasar.json");
+        var card = new Card();
+        var other = new Card();
+        FileStream? held = null;
+        var reads = 0;
+        card.OnPowerRead = () =>
+        {
+            if (++reads != 2) return;
+            held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            (card.Watts, card.Core) = (125, 45);
+        };
+        QuasarEngine Start() => new(power
+            ? [new GpuClocksStage(other), new GpuPowerStage(card)]
+            : [new GpuPowerStage(other), new GpuClocksStage(card)], new(path));
+        try
+        {
+            var engine = Start();
+            Assert.Equal([StageStatus.Applied, StageStatus.Failed], engine.Ignite(Game).Select(r => r.Status));
+            Assert.NotNull(held);
+            held.Dispose();
+            if (restart) engine = Start();
+            engine.Extinguish();
+            Assert.Equal(0, card.Writes);
+            Assert.Equal((125, 45), (card.Watts, card.Core));
+            Assert.Equal((130, -30, 75), (other.Watts, other.Core, other.Memory));
+            Assert.False(File.Exists(path));
+        }
+        finally { held?.Dispose(); if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Rollback_remembers_the_measured_limit_if_the_journal_is_locked(bool restart, bool manual)
     {
         var card = new Card();
         var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
@@ -262,10 +303,72 @@ public sealed class HardwareStageTests
                 Assert.Equal(original, File.ReadAllText(path));
             }
             card.RoundReturn = false;
+            if (manual) card.Watts = 125;
+            if (restart) engine = new([new GpuPowerStage(card)], new(path));
             Assert.True(engine.Tick());
-            Assert.Equal(130, card.Watts);
+            Assert.Equal(manual ? 125 : 130, card.Watts);
             Assert.False(engine.HasLeftovers);
             Assert.False(File.Exists(path));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Theory]
+    [InlineData("родитель")]
+    [InlineData("снимок")]
+    [InlineData("после чтения")]
+    [InlineData("обрыв")]
+    public void Recovery_refuses_a_mismatched_or_damaged_revision(string conflict)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(folder, "quasar.json");
+            var card = new Card();
+            QuasarEngine Start() => new([new GpuPowerStage(card)], new(path));
+            var engine = Start();
+            engine.Ignite(Game);
+            card.RoundReturn = true;
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read)) engine.Extinguish();
+            card.RoundReturn = false;
+            var next = conflict == "после чтения" ? Start() : null;
+            if (conflict == "родитель") File.AppendAllText(path, " ");
+            else if (conflict == "обрыв") File.WriteAllText(path + ".new.new", "{");
+            else File.WriteAllText(path + ".new", File.ReadAllText(path + ".new").Replace("130", "120"));
+            var files = Directory.GetFiles(folder).ToDictionary(p => p, File.ReadAllText);
+            next ??= Start();
+            next.Recover();
+            Assert.Equal(128, card.Watts);
+            Assert.NotNull(next.JournalError);
+            foreach (var (file, text) in files) Assert.Equal(text, File.ReadAllText(file));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Locked_journal_keeps_both_intermediate_values_across_restart(bool manual)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(folder, "quasar.json");
+            var card = new Card();
+            QuasarEngine Start() => new([new GpuPowerStage(card), new GpuClocksStage(card)], new(path));
+            var engine = Start();
+            engine.Ignite(Game);
+            card.RoundReturn = true;
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.All(engine.Extinguish(), r => Assert.Equal(StageStatus.Failed, r.Status));
+            Assert.Equal((128, -30, 0), (card.Watts, card.Core, card.Memory));
+            if (manual) (card.Memory, card.Watts) = (150, 125);
+            card.RoundReturn = false;
+            var next = Start();
+            next.Recover();
+            Assert.Equal(manual ? (125, -30, 150) : (130, -30, 75), (card.Watts, card.Core, card.Memory));
+            Assert.True(next.CanIgnite);
+            Assert.Empty(Directory.GetFiles(folder));
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }

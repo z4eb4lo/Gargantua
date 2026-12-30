@@ -19,6 +19,7 @@ public sealed class QuasarEngineTests : IDisposable
     {
         /// Не откатывается, пока это так.
         public bool Stuck;
+        public Action? BeforeWrite;
         public string Id => id;
         public string Title => "Ступень " + id;
         public string About => "";
@@ -27,6 +28,7 @@ public sealed class QuasarEngineTests : IDisposable
         public string Apply(Ignition x, string snapshot)
         {
             Assert.Contains(id, File.ReadAllText(Path.Combine(t._folder, "quasar.json")));
+            BeforeWrite?.Invoke();
             t._world[id] = "стало";
             t._log.Add("+" + id);
             return breaks ? throw new InvalidOperationException("железо упёрлось") : "стало";
@@ -403,6 +405,49 @@ public sealed class QuasarEngineTests : IDisposable
         Assert.Empty(_log);
         Assert.Equal(text, File.ReadAllText(path));
         Assert.Equal(StageStatus.Failed, Assert.Single(q.Last).Status);
+    }
+
+    [Fact]
+    public void Refusal_by_the_driver_after_begin_is_cleanup_only_even_if_delete_fails()
+    {
+        var path = Path.Combine(_folder, "quasar.json");
+        FileStream? held = null;
+        var knob = new Knob("a", this)
+        {
+            BeforeWrite = () =>
+            {
+                held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                throw new StageChangedException("Временная схема уже занята");
+            }
+        };
+        try { Assert.Equal(StageStatus.Failed, Assert.Single(Engine(knob).Ignite(On())).Status); }
+        finally { held?.Dispose(); }
+        Assert.NotNull(held);
+        _world["a"] = "вручную";
+        Engine(knob).Recover();
+        Assert.Empty(_log);
+        Assert.Equal("вручную", _world["a"]);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void Unrelated_new_file_beside_a_valid_old_journal_blocks_recovery_without_losing_either()
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "quasar.json");
+        const string old = """[{"Stage":"a","Snapshot":"исходное","At":"2026-01-02T03:04:05Z"}]""";
+        File.WriteAllText(path, old);
+        var other = old.Replace("исходное", "постороннее");
+        File.WriteAllText(path + ".new", other);
+        var q = Engine(new Knob("a", this));
+        q.Recover();
+        Assert.Empty(_log);
+        Assert.Contains("quasar.json", q.JournalError);
+        Assert.Equal(old, File.ReadAllText(path));
+        Assert.Equal(other, File.ReadAllText(path + ".new"));
+        File.Delete(path + ".new");
+        Engine(new Knob("a", this)).Recover();
+        Assert.Equal("исходное", _world["a"]);
     }
 
     [Fact]

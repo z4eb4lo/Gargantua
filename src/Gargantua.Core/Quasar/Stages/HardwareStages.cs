@@ -36,11 +36,13 @@ public sealed class PowerStage : IStage
         return Plan.With(now.ToString());
     }
 
-    public string Apply(Ignition x, string snapshot)
+    public string Apply(Ignition x, string snapshot) => Apply(x, snapshot, () => { });
+    public string Apply(Ignition x, string snapshot, Action begin)
     {
         var original = Guid.Parse(snapshot);
         if (Plan.Recheck(PowerPlans.Active) != original || Plan.Recheck(() => PowerPlans.Exists(Ours)))
             throw new StageChangedException("Состав планов питания уже изменился");
+        begin();
         try { PowerPlans.Duplicate(original, Ours, Temporary); }
         catch (Win32Exception e) when (e.NativeErrorCode == 183) { throw new StageChangedException("Временная схема уже занята"); }
         CheckName();
@@ -106,12 +108,14 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
         return p;
     }
 
-    public string Apply(Ignition x, string snapshot)
+    public string Apply(Ignition x, string snapshot) => Apply(x, snapshot, () => { });
+    public string Apply(Ignition x, string snapshot, Action begin)
     {
         var (before, goal) = Journal.ReadSnapshot<Power>(snapshot);
         var p = Plan.Recheck(() => Current(gpu!));
         if (p.CurrentWatts != before || !p.Contains(goal))
             throw new StageChangedException("Лимит мощности или его диапазон уже изменился");
+        begin();
         gpu!.SetPower(goal);
         var now = gpu.Power().CurrentWatts;
         return now == goal ? $"{before} → {now} Вт" : throw new InvalidOperationException($"карта осталась на {now} Вт");
@@ -175,7 +179,8 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
         return JsonSerializer.Serialize(new Was(core.Mhz, memory.Mhz));
     }
 
-    public string Apply(Ignition x, string snapshot)
+    public string Apply(Ignition x, string snapshot) => Apply(x, snapshot, () => { });
+    public string Apply(Ignition x, string snapshot, Action begin)
     {
         var was = Journal.ReadSnapshot<Was>(snapshot);
         Plan.Recheck(() => GpuPowerStage.Current(gpu!));
@@ -184,6 +189,7 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
         if (was.AppliedCore is not int targetCore || was.AppliedMemory is not int targetMemory ||
             Outside(targetCore, currentCore) || Outside(targetMemory, currentMemory))
             throw new InvalidOperationException("Выбранные частоты вне диапазона карты");
+        begin();
         if (currentCore.Mhz != targetCore)
         {
             gpu!.SetOffset(false, targetCore);
@@ -246,11 +252,13 @@ public sealed class ScreenStage : IStage
         return Plan.With(JsonSerializer.Serialize(change), JsonSerializer.Serialize(change with { Pending = true }));
     }
 
-    public string Apply(Ignition x, string snapshot)
+    public string Apply(Ignition x, string snapshot) => Apply(x, snapshot, () => { });
+    public string Apply(Ignition x, string snapshot, Action begin)
     {
         var (before, best, _, _) = Journal.ReadSnapshot<Change>(snapshot);
         if (Display.Current() != before || Display.BestHz(before) != best || !Display.Supports(before))
             throw new StageChangedException("Режим экрана уже сменился");
+        begin();
         if (!Display.SetHz(best, expected: before) || Display.Current() != (before with { Hz = best }))
             throw new InvalidOperationException($"Экран не принял {best} Гц");
         return $"{before.Hz} → {best} Гц";
