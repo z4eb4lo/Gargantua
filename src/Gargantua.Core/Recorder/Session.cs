@@ -17,7 +17,11 @@ public static class FrameStats
     {
         if (ms.Length == 0) return default;
         double total = 0;
-        foreach (var f in ms) total += f;
+        foreach (var f in ms)
+        {
+            if (f <= 0 || !float.IsFinite(f)) return Of([.. ms.ToArray().Where(x => x > 0 && float.IsFinite(x))]);
+            total += f;
+        }
         var sorted = ms.ToArray();
         Array.Sort(sorted);
         return new(ms.Length, ms.Length * 1000 / total, Slowest(sorted, 0.01), Slowest(sorted, 0.001), sorted[^1], Stutters(ms));
@@ -38,12 +42,21 @@ public static class FrameStats
         double sum = 0;
         for (var i = 0; i < ms.Length; i++)
         {
-            var near = Math.Min(i, Window);
-            var mean = near == 0 ? ms[i] : sum / near;
-            if (near == Window && ms[i] > mean * 2.5 && ms[i] > mean + 4) count++;
-            // Сам рывок в среднее не попадает, иначе он спрячет соседний.
-            var add = ms[i] > mean * 2.5 && near == Window ? mean : ms[i];
-            sum += add - (near == Window ? sum / Window : 0);
+            if (i >= Window)
+            {
+                var mean = sum / Window;
+                var limit = Math.Max(mean * 2.5, mean + 4);
+                // После отдельного рывка частота быстро возвращается. При смене сцены меняется и само среднее.
+                if (ms[i] > limit)
+                {
+                    var end = Math.Min(ms.Length, i + 6);
+                    var next = i + 1;
+                    while (next < end && ms[next] > limit) next++;
+                    if (next < end || i == ms.Length - 1) count++;
+                }
+                sum -= ms[i - Window];
+            }
+            sum += ms[i];
         }
         return count;
     }
@@ -66,6 +79,8 @@ public sealed record Sample
     public int CpuMhz { get; init; }
     public int FreeRam { get; init; }
     public bool Front { get; init; }
+    /// В старых записях известен только режим всей сессии.
+    public bool? Quasar { get; init; }
 }
 
 public sealed record Session
@@ -75,13 +90,26 @@ public sealed record Session
     public required string GameName { get; init; }
     public DateTime Started { get; init; }
     public int Seconds { get; init; }
+    public int ActiveSeconds { get; init; }
     public bool Quasar { get; init; }
+    public bool Mixed { get; init; }
     public int GpuLimit { get; init; }
     public int VramTotal { get; init; }
     public int RefreshHz { get; init; }
     public int FpsCap { get; init; }
     public FrameSummary Summary { get; init; }
     public IReadOnlyList<Sample> Samples { get; init; } = [];
+
+    internal Session WithActivity()
+    {
+        var (on, off) = (0, 0);
+        foreach (var s in Samples)
+            if (s.Front && s.Fps > 1)
+            {
+                if (s.Quasar ?? Quasar) on++; else off++;
+            }
+        return this with { ActiveSeconds = on + off, Quasar = on > 0, Mixed = on > 0 && off > 0 };
+    }
 }
 
 public enum Bottleneck { Unknown, Gpu, Cpu, Cap, Mixed }
@@ -102,25 +130,28 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
         string Percent(double share) => string.Create(Ru, $"{Math.Round(share * 100)} %");
         int Mean(Func<Sample, double> of) => (int)Math.Round(play.Average(of));
 
-        var cap = s.FpsCap > 0 ? s.FpsCap : s.RefreshHz;
+        var cap = s.FpsCap > 0 ? s.FpsCap : s.Mixed ? 0 : s.RefreshHz;
         var capped = cap > 1 ? Share(x => Math.Abs(x.Fps - cap) <= cap * 0.03) : 0;
         var hasGpu = Share(x => x.GpuMhz > 0 || x.GpuLoad > 0 || x.GpuTemp > 0 || x.GpuWatts > 0) > 0.5;
         var gpu = Share(x => x.GpuLoad >= 95);
         var cpu = Share(x => x.GpuLoad < 93 && x.CpuPeak >= 85);
 
         var notes = new List<Note>();
-        if (Share(x => (x.Brakes & (GpuBrake.SwThermal | GpuBrake.HwThermal | GpuBrake.HwSlowdown)) != 0) is > 0.02 and var hot)
-            notes.Add(new("heat", $"Видеокарта сбрасывала частоту из-за нагрева {Percent(hot)} времени, максимум {play.Max(x => x.GpuTemp)} °C."));
+        var hottest = play.Max(x => x.GpuTemp);
+        if (Share(x => (x.Brakes & (GpuBrake.SwThermal | GpuBrake.HwThermal)) != 0) is > 0.02 and var hot)
+            notes.Add(new("heat", $"Видеокарта снижала частоту из-за нагрева {Percent(hot)} времени{(hottest > 0 ? $", максимум {hottest} °C" : "")}."));
+        else if (Share(x => (x.Brakes & (GpuBrake.HwSlowdown | GpuBrake.HwPowerBrake)) != 0) is > 0.02 and var slowed)
+            notes.Add(new("slowdown", $"Аппаратное ограничение частоты видеокарты действовало {Percent(slowed)} времени. Причину по этой записи определить нельзя."));
         if (Share(x => (x.Brakes & GpuBrake.PowerCap) != 0) is > 0.1 and var power)
-            notes.Add(new("power", $"Видеокарта упиралась в лимит {s.GpuLimit} Вт {Percent(power)} времени."));
+            notes.Add(new("power", $"Видеокарта упиралась в лимит мощности{(!s.Mixed && s.GpuLimit > 0 ? $" {s.GpuLimit} Вт" : "")} в течение {Percent(power)} времени."));
         if (s.VramTotal > 0 && Share(x => x.Vram > s.VramTotal * 0.94) is > 0.05 and var full)
             notes.Add(new("vram", $"Видеопамять была заполнена почти целиком {Percent(full)} времени. Помогут текстуры на ступень ниже."));
         if (Share(x => x.FreeRam < 2048) is > 0.05 and var tight)
             notes.Add(new("ram", $"Свободной ОЗУ оставалось меньше 2 ГБ {Percent(tight)} времени."));
 
         if (Hitches(s, play) is { } hitches) notes.Add(hitches);
-        if (notes.All(n => n.Kind != "heat") && play.Max(x => x.GpuTemp) is > 0 and var max)
-            notes.Add(new("calm", $"Максимальная температура видеокарты за время записи: {max} °C."));
+        if (notes.All(n => n.Kind != "heat") && hottest > 0)
+            notes.Add(new("calm", $"Максимальная температура видеокарты за время записи: {hottest} °C."));
 
         if (!hasGpu) return new(Bottleneck.Unknown, "Мало данных о видеокарте", "Кадры записаны, но без показаний видеокарты трудно понять, что ограничивало скорость.", notes);
         if (gpu > 0.5) return new(Bottleneck.Gpu, "Упёрлись в видеокарту", $"Загрузка карты была не ниже 95 % в течение {Percent(gpu)} времени. Попробуйте снизить качество теней или масштаб рендеринга.", notes);
@@ -147,28 +178,39 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
 public sealed class SessionStore(string folder)
 {
     const string Suffix = ".json.gz";
-    static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault, NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
+    static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
+    static readonly char[] Invalid = Path.GetInvalidFileNameChars();
+    static bool ValidId(string id) => !string.IsNullOrWhiteSpace(id) && id.IndexOfAny(Invalid) < 0;
 
-    public void Save(Session s)
+    public Session Save(Session s)
     {
+        if (!ValidId(s.Id)) throw new ArgumentException("Недопустимое имя записи.", nameof(s));
+        s = s.WithActivity();
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, s.Id + Suffix);
-        using (var file = File.Create(path + ".new"))
-        using (var zip = new GZipStream(file, CompressionLevel.Optimal))
-        using (var writer = new StreamWriter(zip))
+        var temp = Path.Combine(folder, $"{Guid.NewGuid():N}.new");
+        var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
         {
-            writer.WriteLine(JsonSerializer.Serialize(s with { Samples = [] }, Json));
-            writer.WriteLine(JsonSerializer.Serialize(s.Samples, Json));
+            using (file)
+            using (var zip = new GZipStream(file, CompressionLevel.Optimal))
+            using (var writer = new StreamWriter(zip))
+            {
+                writer.WriteLine(JsonSerializer.Serialize(s with { Samples = [] }, Json));
+                writer.WriteLine(JsonSerializer.Serialize(s.Samples, Json));
+            }
+            File.Move(temp, path);
+            return s;
         }
-        File.Move(path + ".new", path, true);
+        catch { File.Delete(temp); throw; }
     }
 
     public IReadOnlyList<Session> List() => !Directory.Exists(folder) ? [] :
         [.. Directory.EnumerateFiles(folder, "*" + Suffix).Select(f => Read(f, false)).OfType<Session>().OrderByDescending(s => s.Started)];
 
-    public Session? Load(string id) => Path.GetFileName(id) == id ? Read(Path.Combine(folder, id + Suffix), true) : null;
+    public Session? Load(string id) => ValidId(id) ? Read(Path.Combine(folder, id + Suffix), true) : null;
 
-    public void Delete(string id) { if (Path.GetFileName(id) == id) File.Delete(Path.Combine(folder, id + Suffix)); }
+    public void Delete(string id) { if (ValidId(id)) File.Delete(Path.Combine(folder, id + Suffix)); }
 
     static Session? Read(string path, bool samples)
     {
@@ -176,8 +218,18 @@ public sealed class SessionStore(string folder)
         {
             using var reader = new StreamReader(new GZipStream(File.OpenRead(path), CompressionMode.Decompress));
             var head = JsonSerializer.Deserialize<Session>(reader.ReadLine() ?? "", Json);
-            return samples && head is not null ? head with { Samples = JsonSerializer.Deserialize<Sample[]>(reader.ReadLine() ?? "[]", Json) ?? [] } : head;
+            if (head is null || !ValidId(head.Id) || !string.Equals(Path.GetFileName(path), head.Id + Suffix, StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(head.GameId) || string.IsNullOrWhiteSpace(head.GameName) || head.Samples is not { Count: 0 }
+                || head.Seconds <= 0 || head.Summary is not { Frames: > 0, Fps: > 0 } m
+                || !double.IsFinite(m.Fps) || !double.IsFinite(m.Low1) || !double.IsFinite(m.Low01) || !double.IsFinite(m.Worst)) return null;
+            // В старом заголовке время игры можно оценить по числу кадров и средней частоте.
+            if (!samples) return head.ActiveSeconds > 0 ? head :
+                head with { ActiveSeconds = (int)Math.Min(head.Seconds, Math.Round(m.Frames / m.Fps)) };
+            var data = JsonSerializer.Deserialize<Sample[]>(reader.ReadLine() ?? "", Json);
+            if (data is not { Length: > 0 } || data.Any(x => x is null || x.Fps < 0 || !double.IsFinite(x.Fps)
+                || !double.IsFinite(x.Worst) || !double.IsFinite(x.GpuWatts))) return null;
+            return (head with { Samples = data }).WithActivity();
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or JsonException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
     }
 }

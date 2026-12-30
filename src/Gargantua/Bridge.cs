@@ -162,7 +162,7 @@ public sealed class Bridge : IDisposable
 
     object Games()
     {
-        var played = _agent.Sessions.List().GroupBy(s => s.GameId).ToDictionary(g => g.Key, g => g.Sum(s => s.Seconds));
+        var played = _agent.Sessions.List().GroupBy(s => s.GameId).ToDictionary(g => g.Key, g => g.Sum(s => (long)s.ActiveSeconds));
         return _agent.Library().Select(g => new { g.Id, g.Name, g.Source, Seconds = played.GetValueOrDefault(g.Id) });
     }
 

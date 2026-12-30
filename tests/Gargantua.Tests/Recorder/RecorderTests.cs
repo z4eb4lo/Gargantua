@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text.Json;
 using Gargantua.Core.Platform;
 using Gargantua.Core.Recorder;
 
@@ -43,6 +45,21 @@ public class FrameStatsTests
         Assert.Equal(1, FrameStats.Of(hitch).Stutters);
 
         Assert.Equal(0, FrameStats.Of([.. Frames(2000, 5), .. Frames(2000, 11)]).Stutters);
+    }
+
+    [Fact]
+    public void A_sustained_drop_from_250_to_60_fps_does_not_count_every_frame_as_a_stutter()
+    {
+        var frames = Frames(1200, 16.67f);
+        frames[900] = 100;
+        Assert.Equal(1, FrameStats.Of([.. Frames(400, 4), .. frames]).Stutters);
+    }
+
+    [Fact]
+    public void Bad_timestamps_cannot_spoil_the_whole_recording()
+    {
+        Assert.Equal(FrameStats.Of([5, 6]), FrameStats.Of([5, 0, float.NaN, -4, 6, float.PositiveInfinity]));
+        Assert.Equal(default, FrameStats.Of([0, -1]));
     }
 
     [Fact]
@@ -109,6 +126,25 @@ public class VerdictTests
     }
 
     [Fact] public void Overheating_is_reported() => Assert.Contains(Verdict.Of(Play(brakes: GpuBrake.SwThermal, temp: 84)).Notes, n => n.Kind == "heat");
+
+    [Theory]
+    [InlineData(GpuBrake.HwSlowdown)]
+    [InlineData(GpuBrake.HwSlowdown | GpuBrake.HwPowerBrake)]
+    public void A_non_specific_hardware_slowdown_is_not_diagnosed_as_overheating(GpuBrake brake)
+    {
+        var notes = Verdict.Of(Play(brakes: brake)).Notes;
+        Assert.DoesNotContain(notes, n => n.Kind == "heat");
+        Assert.Contains(notes, n => n.Kind == "slowdown");
+    }
+
+    [Fact]
+    public void Missing_sensor_readings_are_not_reported_as_zero_degree_or_zero_watt_limits()
+    {
+        var v = Verdict.Of(Play(temp: 0, brakes: GpuBrake.HwThermal | GpuBrake.PowerCap) with { GpuLimit = 0 });
+        Assert.Contains(v.Notes, n => n.Kind == "heat");
+        Assert.Contains(v.Notes, n => n.Kind == "power");
+        Assert.DoesNotContain(v.Notes, n => n.Text.Contains("0 °C") || n.Text.Contains("0 Вт"));
+    }
 
     [Fact] public void Full_video_memory_is_reported() => Assert.Contains(Verdict.Of(Play(vram: 7900)).Notes, n => n.Kind == "vram");
 
@@ -185,5 +221,104 @@ public class SessionStoreTests : IDisposable
 
         Assert.Empty(store.List());
         Assert.Null(store.Load("broken"));
+    }
+
+    static Session Recording(string id) => new()
+    {
+        Id = id, GameId = "test", GameName = "Проба", Seconds = 2, Started = DateTime.UtcNow,
+        Summary = new(200, 200, 170, 160, 6.25, 0),
+        Samples = [new() { T = 1, Fps = 200, Front = true }, new() { T = 2, Fps = 20 }],
+    };
+
+    void Archive(string id, string header, string? samples)
+    {
+        Directory.CreateDirectory(_folder);
+        using var file = File.Create(Path.Combine(_folder, id + ".json.gz"));
+        using var zip = new GZipStream(file, CompressionLevel.Fastest);
+        using var writer = new StreamWriter(zip);
+        writer.WriteLine(header);
+        if (samples is not null) writer.WriteLine(samples);
+    }
+
+    [Fact]
+    public void Unusable_headers_and_duplicate_internal_ids_do_not_break_the_list()
+    {
+        var store = new SessionStore(_folder);
+        var good = Recording("good");
+        store.Save(good);
+        Archive("copy", JsonSerializer.Serialize(good with { Samples = [] }), "[]");
+        Archive("bad", """{"Id":"bad","GameId":null,"GameName":"Проба","Summary":{"Fps":200}}""", null);
+        Archive("nan", """{"Id":"nan","GameId":"test","GameName":"Проба","Summary":{"Frames":123,"Fps":"NaN"}}""", null);
+        Archive("inf", """{"Id":"inf","GameId":"test","GameName":"Проба","Summary":{"Frames":123,"Fps":1e999}}""", null);
+        Assert.Equal("good", Assert.Single(store.List()).Id);
+        Assert.Null(store.Load("copy"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[]")]
+    [InlineData("[null]")]
+    [InlineData("""[{"T":1,"Fps":1e999}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"GpuWatts":"NaN"}]""")]
+    public void A_missing_or_invalid_sample_stream_is_never_passed_to_the_graph(string? samples)
+    {
+        var store = new SessionStore(_folder);
+        Archive("test", JsonSerializer.Serialize(Recording("test") with { Samples = [] }), samples);
+        Assert.Equal("test", Assert.Single(store.List()).Id);
+        Assert.Null(store.Load("test"));
+    }
+
+    [Fact]
+    public void Saving_the_same_recording_name_does_not_overwrite_the_original()
+    {
+        var store = new SessionStore(_folder);
+        var s = Recording("flight");
+        store.Save(s);
+        Assert.Throws<IOException>(() => store.Save(s with { GameName = "Вторая" }));
+        Assert.Equal(s.GameName, store.Load("flight")!.GameName);
+        Assert.Single(Directory.GetFiles(_folder));
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    public void The_session_header_counts_only_seconds_with_frames_in_focus(bool one, bool two, bool mixed)
+    {
+        var store = new SessionStore(_folder);
+        var saved = store.Save(Recording("modes") with
+        {
+            Seconds = 4,
+            Samples = [
+                new() { T = 1, Fps = 200, Front = true, Quasar = one },
+                new() { T = 2, Fps = 20, Quasar = true },
+                new() { T = 3, Fps = 200, Front = true, Quasar = two },
+                new() { T = 4, Front = true, Quasar = false },
+            ],
+        });
+        foreach (var s in new[] { saved, Assert.Single(store.List()), store.Load(saved.Id)! })
+            Assert.Equal((2, one || two, mixed), (s.ActiveSeconds, s.Quasar, s.Mixed));
+    }
+
+    [Fact]
+    public void Loading_the_old_format_keeps_its_profile_and_excludes_background_intervals()
+    {
+        var store = new SessionStore(_folder);
+        Archive("old", """{"Id":"old","GameId":"test","GameName":"Проба","Seconds":2,"Quasar":true,"Summary":{"Frames":200,"Fps":200}}""",
+            """[{"T":1,"Front":true,"Fps":200},{"T":2,"Fps":20}]""");
+        var restored = store.Load("old")!;
+        Assert.Equal(1, Assert.Single(store.List()).ActiveSeconds);
+        Assert.True(restored.Quasar);
+        Assert.Equal(1, restored.ActiveSeconds);
+    }
+
+    [Theory]
+    [InlineData("другой/сеанс")]
+    [InlineData("поток:архив")]
+    public void A_game_identifier_is_not_a_path(string id)
+    {
+        var store = new SessionStore(_folder);
+        Assert.Throws<ArgumentException>(() => store.Save(Recording(id)));
+        Assert.Null(store.Load(id));
     }
 }

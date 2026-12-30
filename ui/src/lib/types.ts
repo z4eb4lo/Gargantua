@@ -67,11 +67,11 @@ export interface FrameSummary { frames: number; fps: number; low1: number; low01
 /** Видеопамять и ОЗУ в записях полётов хранятся в мегабайтах. */
 export interface Sample {
   t: number; fps: number; worst: number; gpuLoad: number; gpuWatts: number; gpuTemp: number; gpuMhz: number; vram: number; brakes: string | number
-  cpuLoad: number; cpuPeak: number; cpuMhz: number; freeRam: number; front: boolean
+  cpuLoad: number; cpuPeak: number; cpuMhz: number; freeRam: number; front: boolean; quasar: boolean | null
 }
 export interface Session {
   id: string; gameId: string; gameName: string; started: string; seconds: number; quasar: boolean; gpuLimit: number; vramTotal: number; refreshHz: number; fpsCap: number
-  summary: FrameSummary; samples: Sample[]
+  activeSeconds: number; mixed: boolean; summary: FrameSummary; samples: Sample[]
 }
 export interface Verdict { bottleneck: 'unknown' | 'gpu' | 'cpu' | 'cap' | 'mixed'; headline: string; detail: string; notes: { kind: string; text: string }[] }
 

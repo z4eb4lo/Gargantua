@@ -10,7 +10,7 @@
   const LEFT = 118, RIGHT = 92, STRIP = 40, GAP = 8, AXIS = 24
   const all = $derived([
     { name: 'Карта', get: (i: number) => s.samples[i].gpuLoad, max: 100, show: (v: number) => `${num(v)} %` },
-    { name: 'Главный поток', get: (i: number) => s.samples[i].cpuPeak, max: 100, show: (v: number) => `${num(v)} %` },
+    { name: 'Пик ЦП', get: (i: number) => s.samples[i].cpuPeak, max: 100, show: (v: number) => `${num(v)} %` },
     { name: 'Нагрев карты', get: (i: number) => (s.samples[i].gpuTemp - 35) / 50, max: 1, show: (v: number) => `${num(v * 50 + 35)} °C` },
     { name: 'Видеопамять', get: (i: number) => s.samples[i].vram, max: s.vramTotal || 8192, show: (v: number) => `${num(v / 1024, 1)} ГБ` },
   ])
@@ -21,6 +21,13 @@
   const HITCH = 40
   const top = $derived.by(() => { const by = s.samples.map(x => x.fps).sort((a, b) => a - b); return Math.max(60, by[Math.floor(by.length * 0.995)] ?? 60) * 1.08 })
   const now = $derived(at === null ? null : s.samples[at])
+  const details = $derived(now ? [
+    `${span(now.t)}, ${num(now.fps)} FPS, худший кадр ${num(now.worst, 1)} мс`,
+    now.front ? '' : 'свёрнута', `Пик ЦП ${num(now.cpuPeak)} %`, now.cpuMhz > 0 ? `${num(now.cpuMhz)} МГц` : '',
+    now.gpuMhz > 0 ? `Видеокарта ${num(now.gpuLoad)} %, ${num(now.gpuMhz)} МГц` : '',
+    now.gpuTemp > 0 ? `${num(now.gpuTemp)} °C` : '', now.gpuWatts > 0 ? `${num(now.gpuWatts)} Вт` : '',
+    now.vram > 0 ? `Видеопамять ${num(now.vram / 1024, 1)} ГБ` : '',
+  ].filter(Boolean).join(', ') : `В среднем ${num(s.summary.fps)} FPS. Выберите секунду стрелками.`)
 
   $effect(() => {
     if (!width || !height || !n) return
@@ -34,15 +41,15 @@
     g.textBaseline = 'middle'
 
     // Сетка по круглым значениям и время снизу.
-    const step = top > 300 ? 100 : top > 160 ? 60 : 30
+    const step = top > 900 ? Math.ceil(top / 600) * 100 : top > 300 ? 100 : top > 160 ? 60 : 30
     g.textAlign = 'right'
     for (let f = step; f < top; f += step) {
       g.strokeStyle = 'rgb(244 239 230 / .075)'; g.beginPath(); g.moveTo(LEFT, y(f)); g.lineTo(LEFT + w, y(f)); g.stroke()
       g.fillStyle = 'rgb(244 239 230 / .5)'; g.fillText(String(f), LEFT - 14, y(f))
     }
-    const every = [60, 120, 300, 600, 900, 1800, 3600].find(t => n / t <= 9) ?? 7200
+    const every = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find(t => n / t <= 9) ?? 7200
     g.textAlign = 'center'
-    for (let t = every; t < n - every * 0.35; t += every) { g.fillStyle = 'rgb(244 239 230 / .42)'; g.fillText(`${Math.round(t / 60)} мин`, x(t), height - 9) }
+    for (let t = every; t < n - every * 0.35; t += every) { g.fillStyle = 'rgb(244 239 230 / .58)'; g.fillText(span(s.samples[t].t), x(t), height - 9) }
 
     // Свёрнутая игра: эти секунды в счёт не идут.
     g.fillStyle = 'rgb(244 239 230 / .045)'
@@ -86,12 +93,20 @@
     const share = (e.offsetX - LEFT) / (width - LEFT - RIGHT)
     at = share < -0.01 || share > 1.01 ? null : Math.round(clamp(share) * (n - 1))
   }
+
+  function keys(e: KeyboardEvent) {
+    const i = at ?? 0
+    const next: Record<string, number> = { Home: 0, End: n - 1, ArrowLeft: i - 1, ArrowDown: i - 1, ArrowRight: i + 1, ArrowUp: i + 1, PageUp: i + 60, PageDown: i - 60 }
+    if (!n || !Object.hasOwn(next, e.key)) return
+    e.preventDefault()
+    at = clamp(next[e.key], 0, n - 1)
+  }
 </script>
 
-<div bind:clientWidth={width} bind:clientHeight={height} role="img" aria-label="Кадры и датчики по времени: в среднем {num(s.summary.fps)} кадров в секунду, один процент медленных {num(s.summary.low1)}">
+<div bind:clientWidth={width} bind:clientHeight={height} role="slider" tabindex="0" aria-label="Кадры и датчики по времени" aria-valuemin={0} aria-valuemax={Math.max(0, n - 1)} aria-valuenow={at ?? 0} aria-valuetext={details} onkeydown={keys} onfocus={() => { at ??= 0 }} onblur={() => { at = null }}>
   <canvas bind:this={canvas} onpointermove={move} onpointerleave={() => { at = null }}></canvas>
   {#if now && at !== null}
-    <p class="mono" style:left="{clamp(LEFT + at / Math.max(1, n - 1) * (width - LEFT - RIGHT), LEFT + 110, width - RIGHT - 130)}px"><b>{span(now.t)}</b> {num(now.fps)} FPS, худший кадр {num(now.worst, 1)} мс{#if !now.front}, свёрнута{/if}</p>
+    <p class="mono" style:left="{clamp(LEFT + at / Math.max(1, n - 1) * (width - LEFT - RIGHT), 320, width - 320)}px"><b>{span(now.t)}</b> {num(now.fps)} FPS, худший кадр {num(now.worst, 1)} мс{#if !now.front}, свёрнута{/if}{#if now.gpuMhz > 0} · GPU {num(now.gpuMhz)} МГц{/if}{#if now.cpuMhz > 0} · ЦП {num(now.cpuMhz)} МГц{/if}</p>
   {/if}
 </div>
 

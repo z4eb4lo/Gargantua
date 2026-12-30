@@ -113,6 +113,7 @@ public sealed class QuasarController : IDisposable
             Changed?.Invoke();
             _engine.Extinguish();
             (Mood, Since, ByHand) = (QuasarMood.Off, null, false);
+            if (!_closing && _watcher.Now is not null) _recorder.MarkQuasar(false);
         }
         Changed?.Invoke();
     }

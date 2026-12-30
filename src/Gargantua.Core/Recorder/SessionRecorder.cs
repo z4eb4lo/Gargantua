@@ -44,13 +44,13 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
         }
     }
 
-    /// Был ли квазар зажжён: отмечается, как только это стало известно.
+    /// Режим ближайшего отсчёта. Если человек менял его во время игры, запись не участвует в сравнении.
     public void MarkQuasar(bool on)
     {
         lock (_gate)
         {
             if (_tape is null) return;
-            _tape.Quasar |= on;
+            _tape.Quasar = on;
             // Ко времени Stop игровой режим уже вернёт исходную частоту.
             _tape.RefreshHz = Display.Current().Hz;
             try { _tape.GpuLimit = gpu?.Power().CurrentWatts ?? 0; }
@@ -73,7 +73,7 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
             var g = p.Gpu;
             tape.Samples.Add(new()
             {
-                T = (int)(p.At - tape.Started).TotalSeconds, Fps = Math.Round(fps, 1), Worst = Math.Round(worst, 2), Front = front,
+                T = (int)(p.At - tape.Started).TotalSeconds, Fps = Math.Round(fps, 1), Worst = Math.Round(worst, 2), Front = front, Quasar = tape.Quasar,
                 GpuLoad = g?.Load ?? 0, GpuWatts = Math.Round(g?.Watts ?? 0, 1), GpuTemp = g?.Temperature ?? 0, GpuMhz = g?.CoreMhz ?? 0, Vram = (int)((g?.VramUsed ?? 0) >> 20), Brakes = g?.Brakes ?? 0,
                 CpuLoad = p.Cpu.Load, CpuPeak = p.Cpu.Peak, CpuMhz = p.Cpu.Mhz, FreeRam = (int)(p.Memory.Available >> 20),
             });
@@ -103,7 +103,6 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
             Quasar = tape.Quasar, GpuLimit = tape.GpuLimit, VramTotal = (int)((gpu?.Card().Vram ?? 0) >> 20), RefreshHz = tape.RefreshHz,
             Summary = FrameStats.Of(tape.Frames.ToArray()), Samples = tape.Samples,
         };
-        store.Save(session);
-        return session;
+        return store.Save(session);
     }
 }

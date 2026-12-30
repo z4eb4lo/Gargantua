@@ -3,30 +3,38 @@
   import Digits from '../parts/Digits.svelte'
   import Flight from '../parts/Flight.svelte'
   import HoldButton from '../parts/HoldButton.svelte'
-  import { ago, clock, day, hours, num } from '../lib/format'
+  import { ago, clock, day, hours, num, span } from '../lib/format'
   import { app } from '../lib/state.svelte'
   import { sound } from '../lib/sound'
   import type { Session, Verdict } from '../lib/types'
 
   /** Каким цветом отмечена заметка. Остальные нейтральны. */
-  const TONE: Record<string, string> = { calm: 'good', heat: 'warn', vram: 'warn', ram: 'warn', hitch: 'warn' }
+  const TONE: Record<string, string> = { calm: 'good', heat: 'warn', slowdown: 'warn', vram: 'warn', ram: 'warn', hitch: 'warn' }
   let chosen = $state<string | null>(null)
   const id = $derived(app.sessions.some(s => s.id === chosen) ? chosen : app.sessions[0]?.id ?? null)
-  let flight = $state.raw<{ session: Session; verdict: Verdict } | null>(null)
+  let retry = $state(0)
+  let flight = $state.raw<{ session: Session; verdict: Verdict } | null>()
   $effect(() => {
-    if (!id) { flight = null; return }
+    void retry
+    const key = id
+    flight = undefined
+    if (!key) return
     let gone = false
-    void app.session(id).then(f => { if (!gone && f) flight = f })
+    void app.session(key).then(f => { if (!gone) flight = f?.session.id === key ? f : null })
     return () => { gone = true }
   })
   const s = $derived(flight?.session), v = $derived(flight?.verdict)
+  const profile = (x: Session) => x.mixed ? 'Смена режима' : x.quasar ? 'С квазаром' : 'Без квазара'
+  const several = $derived(app.sessions.some(x => x.gameId !== app.sessions[0]?.gameId))
 
   // Сравнение честное, если в той же игре налетали достаточно и с квазаром, и без него.
   const versus = $derived.by(() => {
     if (!s) return null
     const mean = (on: boolean) => {
-      const list = app.sessions.filter(x => x.gameId === s.gameId && x.quasar === on), time = list.reduce((a, x) => a + x.seconds, 0)
-      return time < 300 ? null : { fps: list.reduce((a, x) => a + x.summary.fps * x.seconds, 0) / time, low: list.reduce((a, x) => a + x.summary.low1 * x.seconds, 0) / time, time }
+      const list = app.sessions.filter(x => x.gameId === s.gameId && !x.mixed && x.quasar === on)
+      const time = list.reduce((a, x) => a + x.activeSeconds, 0)
+      const average = (key: 'fps' | 'low1') => list.reduce((a, x) => a + x.summary[key] * x.activeSeconds, 0) / time
+      return time >= 300 ? { fps: average('fps'), low: average('low1'), time } : null
     }
     const lit = mean(true), dark = mean(false)
     return lit && dark ? { lit, dark, top: Math.max(lit.fps, dark.fps) } : null
@@ -36,13 +44,14 @@
 <section>
   {#if s && v}
     {#key s.id}
-      <div class="word" in:fade={{ duration: 400 }}>
+      <div class="word scroll" in:fade={{ duration: 400 }}>
+        <div class="game mono"><strong title={s.gameName}>{s.gameName}</strong> · {profile(s)}</div>
         <h1>{v.headline}.</h1>
         <p>{v.detail}</p>
         <ul>{#each v.notes as n (n.text)}<li class={TONE[n.kind]}>{n.text}</li>{/each}</ul>
       </div>
       <div class="score" in:fade={{ duration: 400 }}>
-        <div class="main"><b class="thin"><Digits value={num(s.summary.fps)} /></b><span>кадров в секунду<br><small>в среднем за {hours(s.seconds)}</small></span></div>
+        <div class="main"><b class="thin"><Digits value={num(s.summary.fps)} /></b><span>кадров в секунду<br><small>в игре {span(s.activeSeconds)} из {span(s.seconds)}</small></span></div>
         <dl class="mono">
           <div><dt>1 % медленных</dt><dd>{num(s.summary.low1)}</dd></div>
           <div><dt>0,1 % медленных</dt><dd>{num(s.summary.low01)}</dd></div>
@@ -54,28 +63,40 @@
             {#each [['С квазаром', versus.lit, true], ['Без него', versus.dark, false]] as const as [name, x, on] (name)}
               <span>{name}</span><i class={{ on }}><u style:scale="{x.fps / versus.top} 1"></u><u class="low" style:scale="{x.low / versus.top} 1"></u></i><span class="mono">{num(x.fps)} и {num(x.low)}</span>
             {/each}
-            <small>Средний FPS и 1 % медленных кадров по всем записям игры.</small>
+            <small>Средний FPS и 1 % медленных по записям без смены режима. В игре: {hours(versus.lit.time)} и {hours(versus.dark.time)}.</small>
           </div>
         {/if}
       </div>
       <div class="flight" in:fade={{ duration: 500, delay: 100 }}><Flight {s} /></div>
     {/key}
+  {:else if app.sessions.length}
+    <div class="none">
+      {#if flight === null}
+        <h1 role="alert">Не удалось прочитать запись.</h1>
+        <p>Файл может быть занят, перемещён или повреждён.</p>
+        <p><button class="link" onclick={() => retry++}>Попробовать ещё раз</button></p>
+      {:else}
+        <p role="status">Открываю запись…</p>
+      {/if}
+    </div>
+  {/if}
+  {#if app.sessions.length}
     <div class="log">
       <ul class="scroll">
         {#each app.sessions as x (x.id)}
-          <li><button class={{ here: x.id === id }} aria-pressed={x.id === id} onclick={() => { chosen = x.id; sound.tick() }}>
-            <span>{ago(x.started) === 'сегодня' ? `сегодня, ${clock(x.started)}` : day(x.started)}{#if x.quasar}<i title="С квазаром"></i>{/if}</span>
-            <small class="mono">{app.games.length > 1 && app.sessions.some(o => o.gameId !== x.gameId) ? x.gameName + ', ' : ''}{num(x.summary.fps)} FPS, {hours(x.seconds)}</small>
+          <li><button class={{ here: x.id === id }} title="{x.gameName} · {profile(x)}" aria-pressed={x.id === id} onclick={() => { chosen = x.id; sound.tick() }}>
+            <span>{ago(x.started) === 'сегодня' ? 'сегодня' : day(x.started)}, {clock(x.started)}{#if x.quasar}<i class={{ mixed: x.mixed }} title={profile(x)}></i>{/if}</span>
+            <small class="mono">{several ? x.gameName + ', ' : ''}{num(x.summary.fps)} FPS, {hours(x.activeSeconds)}</small>
           </button></li>
         {/each}
       </ul>
-      {#key s.id}<HoldButton text="Стереть запись" danger disabled={app.preview || id !== s.id} done={() => app.forget(s.id)} />{/key}
+      {#if s}{#key s.id}<HoldButton text="Стереть запись" danger disabled={app.preview || id !== s.id || !app.visible || app.section !== 'blackbox'} done={() => app.forget(s.id)} />{/key}{/if}
     </div>
-  {:else if !app.sessions.length}
+  {:else}
     <div class="none">
       <h1 class="rise">Полётов ещё не было.</h1>
-      <p class="rise" style:--i={2}>Запустите Genshin, поиграйте хотя бы минуту и закройте. Здесь появятся каждый кадр, температуры и частоты, а ещё ответ на главный вопрос: во что упирается игра на этом компьютере.</p>
-      <p class="rise mono" style:--i={4}>{app.settings.quasar.record ? 'Запись включена, начнётся сама.' : 'Запись выключена.'}{#if !app.settings.quasar.record} <button class="link" onclick={() => app.change({ quasar: { record: true } })}>Включить</button>{/if}</p>
+      <p class="rise" style:--i={2}>Оставьте Гаргантюа в трее и запустите игру из библиотеки. После выхода здесь появятся график FPS, показания датчиков и разбор рывков. Для записи нужна минута с кадрами игры на переднем плане.</p>
+      <p class="rise mono" style:--i={4}>{app.settings.quasar.record ? 'Запись включена, начнётся сама.' : 'Запись выключена.'}{#if !app.settings.quasar.record && !app.preview} <button class="link" onclick={() => app.change({ quasar: { record: true } })}>Включить</button>{/if}</p>
     </div>
   {/if}
 </section>
@@ -84,9 +105,12 @@
   section { position: absolute; inset: 0; pointer-events: none; display: grid; grid-template: "word . score" minmax(300px, 35vh) "flight flight flight" minmax(0, 1fr) "log log log" auto / minmax(0, 1fr) clamp(300px, 24vw, 460px) minmax(0, 1fr); gap: 0 20px; padding: calc(var(--bar) + 20px) var(--edge) 22px; }
   section::before { content: ''; position: absolute; inset: 34% 0 0; z-index: -1; background: linear-gradient(to bottom, transparent, rgb(5 5 6 / .82) 24%, rgb(5 5 6 / .92)); }
   .word, .score { position: relative; }
-  .word::before, .score::before { content: ''; position: absolute; inset: -90px -110px -70px; z-index: -1; background: radial-gradient(closest-side, rgb(5 5 6 / .82), rgb(5 5 6 / .6) 55%, transparent); }
+  section::after, .score::before { content: ''; position: absolute; inset: -90px -110px -70px; z-index: -1; background: radial-gradient(closest-side, rgb(5 5 6 / .82), rgb(5 5 6 / .6) 55%, transparent); }
+  section::after { grid-area: word; }
   h1 { font-size: clamp(30px, 2.7vw, 54px); font-weight: 230; line-height: 1.08; letter-spacing: -.03em; }
-  .word { grid-area: word; max-width: 560px; }
+  .word { grid-area: word; max-width: 560px; padding-right: 10px; pointer-events: auto; }
+  .game { display: flex; align-items: baseline; gap: .75em; margin-bottom: 10px; white-space: nowrap; color: var(--soft); }
+  .game strong { color: var(--accent); font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
   .word > p { margin-top: 14px; color: var(--soft); font-size: 14.5px; }
   .word ul { margin-top: 12px; display: grid; gap: 5px; font-size: 13.5px; color: var(--soft); }
   .word li { position: relative; padding-left: 18px; }
@@ -121,10 +145,16 @@
   .log .here { background: rgb(244 239 230 / .10); }
   .log span { display: flex; align-items: center; gap: 8px; font-size: 14px; }
   .log span i { width: 6px; height: 6px; border-radius: 50%; background: var(--quasar); box-shadow: 0 0 8px var(--quasar); }
-  .log small { color: var(--faint); font-size: 11.5px; }
+  .log span i.mixed { background: linear-gradient(90deg, var(--quasar) 50%, var(--ember) 50%); }
+  .log small { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; color: var(--soft); font-size: 11.5px; }
+  .log button:focus-visible { outline-offset: -2px; }
 
   .none { grid-area: flight; align-self: center; justify-self: center; text-align: center; max-width: 660px; }
   .none p { margin-top: 18px; color: var(--soft); }
   .none .mono { color: var(--faint); }
-  @media (max-height: 860px) { .versus small, .word li:nth-child(n + 3) { display: none; } }
+  @media (max-height: 860px) {
+    .word > p, .word ul { margin-top: 9px; }
+    .game { margin-bottom: 6px; }
+    .versus { margin-top: 14px; }
+  }
 </style>

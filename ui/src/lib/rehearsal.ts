@@ -20,14 +20,16 @@ function flight(id: string, days: number, seconds: number, boosted: boolean): Se
     load_ += (0.86 + 0.1 * Math.random() - load_) * 0.2
     const fps = (boosted ? 214 : 176) * (1 - 0.36 * city) + wave(t, 13, 8) + (Math.random() - 0.5) * 14
     samples.push({
+      quasar: boosted,
       t, fps, worst: 1000 / fps * (hitch ? 4 + Math.random() * 5 : 1.5 + Math.random() * 0.8), gpuLoad: Math.round(100 * Math.min(1, load_ * (1 - 0.18 * city))), gpuWatts: (boosted ? 132 : 122) * load_, gpuTemp: Math.min(71, 50 + t / 16) + wave(t, 40),
       gpuMhz: 2790 + wave(t, 30, 20), vram: Math.round(5500 + t * 0.3), brakes: load_ > 0.93 ? 'powerCap' : 'none', cpuLoad: Math.round(46 + 12 * city), cpuPeak: Math.round(83 + 15 * city), cpuMhz: 4190, freeRam: 17600, front: t % 700 < 670,
     })
   }
-  const by = samples.map(s => s.fps).sort((a, b) => a - b), mean = by.reduce((a, b) => a + b) / by.length
+  const by = samples.filter(s => s.front).map(s => s.fps).sort((a, b) => a - b), mean = by.reduce((a, b) => a + b) / by.length
   return {
     id, gameId: 'genshin', gameName: 'Genshin Impact', started: new Date(Date.now() - days * 864e5).toISOString(), seconds, quasar: boosted, gpuLimit: boosted ? 140 : 130, vramTotal: 8151, refreshHz: 260, fpsCap: 0,
-    summary: { frames: Math.round(mean * seconds), fps: mean, low1: mean * (boosted ? 0.68 : 0.56), low01: mean * (boosted ? 0.44 : 0.3), worst: 61.4, stutters: boosted ? 14 : 57 }, samples,
+    activeSeconds: by.length, mixed: false,
+    summary: { frames: Math.round(mean * by.length), fps: mean, low1: mean * (boosted ? 0.68 : 0.56), low01: mean * (boosted ? 0.44 : 0.3), worst: 61.4, stutters: boosted ? 14 : 57 }, samples,
   }
 }
 

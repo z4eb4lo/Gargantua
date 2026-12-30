@@ -83,7 +83,7 @@ public sealed class Shell : ApplicationContext
     void OnRecorded(Session s)
     {
         var v = Verdict.Of(s);
-        Toast.Show($"{s.GameName}: {s.Summary.Fps:0} FPS", $"{s.Seconds / 60} мин, 1 % кадров {s.Summary.Low1:0}. {v.Headline}", Glyph.Ember, () => ShowWindow("blackbox"));
+        Toast.Show($"{s.GameName}: {s.Summary.Fps:0} FPS", $"{s.ActiveSeconds / 60} мин игры, 1 % медленных — {s.Summary.Low1:0} FPS. {v.Headline}", Glyph.Ember, () => ShowWindow("blackbox"));
     }
 
     void OnSessionEnding(object sender, Microsoft.Win32.SessionEndingEventArgs e) => _agent.Quasar.Extinguish();
