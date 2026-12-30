@@ -408,6 +408,43 @@ public sealed class QuasarEngineTests : IDisposable
     }
 
     [Fact]
+    public void An_exclusive_writer_cannot_inherit_a_revision_for_the_old_journal()
+    {
+        var path = Path.Combine(_folder, "quasar.json");
+        var journal = new Journal(path);
+        journal.Put("a", "было-a");
+        var changed = System.Text.Encoding.UTF8.GetBytes("""[{"Stage":"a","Snapshot":"чужое","At":"2026-01-02T03:04:05Z"}]""");
+        using (var file = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.None))
+        {
+            file.SetLength(0);
+            file.Write(changed);
+            file.Flush(true);
+            Assert.Throws<InvalidOperationException>(() => journal.Remember("a", "уточнение"));
+        }
+        var engine = Engine(new Knob("a", this));
+        engine.Recover();
+        Assert.Empty(_log);
+        Assert.NotNull(engine.JournalError);
+        Assert.NotNull(journal.Check());
+        Assert.Equal(changed, File.ReadAllBytes(path));
+        Assert.True(File.Exists(path + ".new"));
+    }
+
+    [Fact]
+    public void An_exclusive_lock_does_not_allow_overwriting_someone_elses_temporary_file()
+    {
+        var path = Path.Combine(_folder, "quasar.json");
+        var journal = new Journal(path);
+        journal.Put("a", "было-a");
+        File.WriteAllText(path + ".new", "чужие данные");
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Throws<InvalidOperationException>(() => journal.Remember("a", "уточнение"));
+        Assert.Equal("чужие данные", File.ReadAllText(path + ".new"));
+        Assert.False(File.Exists(path + ".new.new"));
+        Assert.NotNull(new Journal(path).Error);
+    }
+
+    [Fact]
     public void Refusal_by_the_driver_after_begin_is_cleanup_only_even_if_delete_fails()
     {
         var path = Path.Combine(_folder, "quasar.json");

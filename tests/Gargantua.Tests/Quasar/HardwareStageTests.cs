@@ -282,10 +282,13 @@ public sealed class HardwareStageTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void Rollback_remembers_the_measured_limit_if_the_journal_is_locked(bool restart, bool manual)
+    [InlineData(false, false, FileShare.Read)]
+    [InlineData(true, false, FileShare.Read)]
+    [InlineData(true, true, FileShare.Read)]
+    [InlineData(false, false, FileShare.None)]
+    [InlineData(true, false, FileShare.None)]
+    [InlineData(true, true, FileShare.None)]
+    public void Rollback_remembers_the_measured_limit_if_the_journal_is_locked(bool restart, bool manual, FileShare sharing)
     {
         var card = new Card();
         var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
@@ -296,12 +299,12 @@ public sealed class HardwareStageTests
             Assert.Equal(StageStatus.Applied, Assert.Single(engine.Ignite(Game)).Status);
             var original = File.ReadAllText(path);
             card.RoundReturn = true;
-            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (File.Open(path, FileMode.Open, FileAccess.Read, sharing))
             {
                 Assert.Equal(StageStatus.Failed, Assert.Single(engine.Extinguish()).Status);
                 Assert.Equal(128, card.Watts);
-                Assert.Equal(original, File.ReadAllText(path));
             }
+            Assert.Equal(original, File.ReadAllText(path));
             card.RoundReturn = false;
             if (manual) card.Watts = 125;
             if (restart) engine = new([new GpuPowerStage(card)], new(path));
@@ -346,9 +349,11 @@ public sealed class HardwareStageTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Locked_journal_keeps_both_intermediate_values_across_restart(bool manual)
+    [InlineData(false, FileShare.Read)]
+    [InlineData(true, FileShare.Read)]
+    [InlineData(false, FileShare.None)]
+    [InlineData(true, FileShare.None)]
+    public void Locked_journal_keeps_both_intermediate_values_across_restart(bool manual, FileShare sharing)
     {
         var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
         try
@@ -359,7 +364,7 @@ public sealed class HardwareStageTests
             var engine = Start();
             engine.Ignite(Game);
             card.RoundReturn = true;
-            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (File.Open(path, FileMode.Open, FileAccess.Read, sharing))
                 Assert.All(engine.Extinguish(), r => Assert.Equal(StageStatus.Failed, r.Status));
             Assert.Equal((128, -30, 0), (card.Watts, card.Core, card.Memory));
             if (manual) (card.Memory, card.Watts) = (150, 125);

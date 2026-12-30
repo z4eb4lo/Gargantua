@@ -151,7 +151,10 @@ public sealed class Journal
     {
         var next = Entries.Select(e => e.Stage == stage ? e with { Snapshot = snapshot, Prepared = prepared } : e).ToList();
         Entries = next;
-        if (Check() is { } error) throw new InvalidOperationException(error);
+        // Если чтение основного файла временно запрещено, оставляем уточнение к последней
+        // известной версии. Заменить основной файл можно только после полной сверки в Promote.
+        if (Check() is { } error && (Error is not null || !PendingMatches()))
+            throw new InvalidOperationException(error);
         var parent = Hash(_saved!);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new Revision(parent, next, Checksum(parent, next)));
         // Пока основной файл занят, вторая ступень дополняет первую, сохраняя связь с тем же файлом.
@@ -180,13 +183,14 @@ public sealed class Journal
         Log.Write($"Прежние настройки фона оставлены без изменений. Архив: {archive}");
     }
 
+    bool PendingMatches() => StateFile.Matches(_path + ".new", _pending) && !File.Exists(_path + ".new.new");
+
     public string? Check()
     {
         if (Error is not null) return Error;
         try
         {
-            if (StateFile.Matches(_path, _saved) && StateFile.Matches(_path + ".new", _pending) &&
-                !File.Exists(_path + ".new.new")) return null;
+            if (StateFile.Matches(_path, _saved) && PendingMatches()) return null;
             return Error = "Файл quasar.json изменился во время работы. Сохраните копию, проверьте журнал и перезапустите программу.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
