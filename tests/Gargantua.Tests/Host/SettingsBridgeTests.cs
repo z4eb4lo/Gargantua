@@ -233,8 +233,9 @@ public class SettingsBridgeTests : OnDisk
             if (!writing) pause();
             return "60";
         }
-        public void Apply(string snapshot, CancellationToken stop = default)
+        public void Apply(string snapshot, Action begin)
         {
+            begin();
             Calls.Add("начало");
             if (writing) pause();
             Calls.Add("конец");

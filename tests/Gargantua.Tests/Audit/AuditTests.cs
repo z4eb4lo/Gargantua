@@ -332,14 +332,151 @@ public class RepairsTests : IDisposable
 
     static CancellationToken Stop => TestContext.Current.CancellationToken;
 
-    sealed class Knob(string value) : IRepair
+    sealed class Knob(string value, string id = "knob") : IRepair
     {
         public string Value = value;
         public bool Stuck;
-        public string Id => "knob";
+        public Action? OnValid, BeforeWrite, AfterWrite;
+        public string Id => id;
+        public bool Valid(string snapshot) { OnValid?.Invoke(); return !string.IsNullOrWhiteSpace(snapshot); }
         public string Capture() => Value;
-        public void Apply(string snapshot, CancellationToken stop = default) => Value = "починено";
+        public void Apply(string snapshot, Action begin)
+        {
+            BeforeWrite?.Invoke();
+            begin();
+            Value = "починено";
+            AfterWrite?.Invoke();
+        }
         public void Undo(string was, CancellationToken stop = default) { if (!Stuck) Value = was; }
+    }
+
+    [Fact]
+    public void Cancellation_during_validation_cannot_offer_undo_for_an_untouched_device() => CancelFirst(true);
+
+    [Fact]
+    public void Cancellation_inside_apply_cannot_offer_undo_for_an_untouched_device() => CancelFirst(false);
+
+    void CancelFirst(bool validation)
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        using var stop = new CancellationTokenSource();
+        var other = new Knob("другая настройка", "other");
+        var knob = new Knob("исходное");
+        Repairs Start() => new([knob, other], path);
+        var manager = Start();
+        manager.Fix("other", Stop);
+        var original = File.ReadAllBytes(path);
+        if (validation) knob.OnValid = stop.Cancel;
+        else knob.BeforeWrite = stop.Cancel;
+        Assert.Throws<OperationCanceledException>(() => manager.Fix("knob", stop.Token));
+        Assert.Equal("исходное", knob.Value);
+        knob.Value = "вручную";
+        var later = Start();
+        Assert.False(manager.CanUndo("knob"));
+        Assert.False(later.CanUndo("knob"));
+        Assert.Throws<InvalidOperationException>(() => later.Undo("knob", Stop));
+        Assert.Equal("вручную", knob.Value);
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.False(File.Exists(path + ".new"));
+        later.Undo("other", Stop);
+        Assert.Equal("другая настройка", other.Value);
+    }
+
+    [Fact]
+    public void An_interrupted_write_and_a_cancelled_repeat_keep_the_first_original()
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        using var stop = new CancellationTokenSource();
+        var knob = new Knob("исходное") { AfterWrite = () => throw new OperationCanceledException() };
+        var manager = new Repairs([knob], path);
+        Assert.Throws<OperationCanceledException>(() => manager.Fix("knob", Stop));
+        Assert.Equal("починено", knob.Value);
+        knob.AfterWrite = null;
+        knob.BeforeWrite = stop.Cancel;
+        Assert.Throws<OperationCanceledException>(() => manager.Fix("knob", stop.Token));
+        var later = new Repairs([knob], path);
+        Assert.True(later.CanUndo("knob"));
+        later.Undo("knob", Stop);
+        Assert.Equal("исходное", knob.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cancellation_cannot_promote_a_locked_or_replaced_temporary_backup(bool replace)
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        using var stop = new CancellationTokenSource();
+        FileStream? held = null;
+        var knob = new Knob("исходное");
+        knob.BeforeWrite = () =>
+        {
+            if (replace) File.WriteAllText(path + ".new", "чужое");
+            else if (File.Exists(path + ".new")) held = File.Open(path + ".new", FileMode.Open, FileAccess.Read, FileShare.Read);
+            stop.Cancel();
+        };
+        var manager = new Repairs([knob], path);
+        try { Assert.Throws<OperationCanceledException>(() => manager.Fix("knob", stop.Token)); }
+        finally { held?.Dispose(); }
+        Assert.False(manager.CanUndo("knob"));
+        Assert.False(File.Exists(path));
+        Assert.Equal("исходное", knob.Value);
+        if (replace) Assert.Equal("чужое", File.ReadAllText(path + ".new"));
+        else Assert.NotNull(held);
+        var later = new Repairs([knob], path);
+        Assert.NotNull(later.Error);
+        Assert.False(later.CanUndo("knob"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(".new")]
+    public void A_foreign_backup_appearing_before_the_write_survives(string suffix)
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        Directory.CreateDirectory(_folder);
+        var knob = new Knob("исходное") { OnValid = () => File.WriteAllText(path + suffix, "{обрыв") };
+        var manager = new Repairs([knob], path);
+        Assert.Throws<InvalidOperationException>(() => manager.Fix("knob", Stop));
+        Assert.Equal("исходное", knob.Value);
+        Assert.Equal("{обрыв", File.ReadAllText(path + suffix));
+        Assert.False(manager.CanUndo("knob"));
+    }
+
+    [Fact]
+    public void The_original_backup_must_still_match_at_the_first_device_write()
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        var other = new Knob("другая настройка", "other");
+        var knob = new Knob("исходное") { BeforeWrite = () => File.AppendAllText(path, " ") };
+        var manager = new Repairs([knob, other], path);
+        manager.Fix("other", Stop);
+        var expected = File.ReadAllText(path) + " ";
+        Assert.Throws<InvalidOperationException>(() => manager.Fix("knob", Stop));
+        Assert.Equal(expected, File.ReadAllText(path));
+        Assert.False(File.Exists(path + ".new"));
+        Assert.Equal("исходное", knob.Value);
+        var later = new Repairs([knob, other], path);
+        Assert.False(later.CanUndo("knob"));
+        Assert.True(later.CanUndo("other"));
+    }
+
+    [Fact]
+    public void A_blocked_backup_replacement_does_not_change_the_device_or_the_previous_backup()
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        var other = new Knob("другая настройка", "other");
+        var knob = new Knob("исходное");
+        var manager = new Repairs([knob, other], path);
+        manager.Fix("other", Stop);
+        var expected = File.ReadAllBytes(path);
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Throws<UnauthorizedAccessException>(() => manager.Fix("knob", Stop));
+        Assert.Equal(expected, File.ReadAllBytes(path));
+        Assert.False(File.Exists(path + ".new"));
+        Assert.Equal("исходное", knob.Value);
+        Assert.False(manager.CanUndo("knob"));
+        Assert.True(manager.CanUndo("other"));
     }
 
     [Fact]

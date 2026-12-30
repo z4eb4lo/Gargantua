@@ -42,6 +42,24 @@ public sealed class GpuIdleRepairTests : OnDisk
     }
 
     [Fact]
+    public void Cancellation_during_the_final_driver_check_leaves_no_undo_after_restart()
+    {
+        using var stop = new CancellationTokenSource();
+        var opens = 0;
+        var fix = new GpuIdleRepair(() => _library, () =>
+        {
+            if (++opens == 2) stop.Cancel();
+            return _driver.Open();
+        });
+        var manager = new Repairs([fix], At("repairs.json"));
+        Assert.Throws<OperationCanceledException>(() => manager.Fix("gpu-idle", stop.Token));
+        Assert.Equal(1u, _driver.Power[1]);
+        Assert.Null(_driver.Power[2]);
+        Assert.False(manager.CanUndo("gpu-idle"));
+        Assert.False(Manager().CanUndo("gpu-idle"));
+    }
+
+    [Fact]
     public void Profile_read_failure_is_local_to_power_diagnostics()
     {
         Assert.Null(MachineReader.GlobalPowerMode(() => throw new NvApiException("GetBaseProfile", -1)));

@@ -11,7 +11,8 @@ public interface IRepair
     string Id { get; }
     bool Valid(string snapshot) => !string.IsNullOrWhiteSpace(snapshot);
     string Capture();
-    void Apply(string snapshot, CancellationToken stop = default);
+    // После всех проверок, непосредственно перед первой записью, вызвать begin.
+    void Apply(string snapshot, Action begin);
     void Undo(string was, CancellationToken stop = default);
     bool Restored(string was) => Capture() == was;
 }
@@ -20,16 +21,17 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
 {
     static readonly JsonSerializerOptions Json = new() { AllowDuplicateProperties = false };
     readonly Lock _gate = new();
-    Dictionary<string, string>? _was = Load(path, repairs);
+    sealed record Backup(Dictionary<string, string> Values, byte[]? Bytes);
+    Backup? _was = File.Exists(path + ".new") ? null : Load(path, repairs);
 
     public string? Error => _was is null ? "Проверьте repairs.json и repairs.json.new в %LOCALAPPDATA%\\Gargantua. Сохраните копию исходных файлов и перезапустите программу после восстановления." : null;
-    public bool CanUndo(string id) { lock (_gate) return _was?.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
+    public bool CanUndo(string id) { lock (_gate) return _was?.Values.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
 
     // Учитываем изменения за время работы, в том числе из другого сеанса Windows.
-    Dictionary<string, string> Original()
+    Dictionary<string, string> Original(bool staged = false)
     {
-        if (_was is not null && Load(path, repairs) is { } disk && disk.Count == _was.Count &&
-            disk.All(p => _was.TryGetValue(p.Key, out var value) && value == p.Value)) return _was;
+        if (_was is not null && (staged || !File.Exists(path + ".new")) && Load(path, repairs) is { } disk &&
+            disk.Bytes.AsSpan().SequenceEqual(_was.Bytes)) return _was.Values;
         _was = null;
         throw new InvalidOperationException(Error);
     }
@@ -42,16 +44,14 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
             var r = repairs.Single(r => r.Id == id);
             stop.ThrowIfCancellationRequested();
             // Повторная починка не должна затереть память о том, что было в самом начале.
-            if (!was.ContainsKey(id))
+            if (was.TryGetValue(id, out var saved)) r.Apply(saved, stop.ThrowIfCancellationRequested);
+            else
             {
                 var before = r.Capture();
                 stop.ThrowIfCancellationRequested();
                 if (!r.Valid(before)) throw new InvalidOperationException("Не удалось сохранить допустимые исходные настройки");
-                Save(new(was) { [id] = before });
-                was.Add(id, before);
+                Save(new(was) { [id] = before }, stop, r);
             }
-            stop.ThrowIfCancellationRequested();
-            r.Apply(was[id], stop);
             Log.Write($"Починка {id} применена");
         }
     }
@@ -63,29 +63,78 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
             var was = Original();
             var r = repairs.Single(r => r.Id == id);
             stop.ThrowIfCancellationRequested();
-            r.Undo(was[id], stop);
-            if (!r.Restored(was[id])) throw new InvalidOperationException("Устройство не подтвердило возврат настроек. Сохранил копию для повтора.");
+            if (!was.TryGetValue(id, out var before)) throw new InvalidOperationException("Нет сохранённой настройки для возврата");
+            r.Undo(before, stop);
+            if (!r.Restored(before)) throw new InvalidOperationException("Устройство не подтвердило возврат настроек. Сохранил копию для повтора.");
             var next = new Dictionary<string, string>(was);
             next.Remove(id);
-            Save(next);
-            was.Remove(id);
+            Save(next, CancellationToken.None);
             Log.Write($"Починка {id} отменена");
         }
     }
 
-    void Save(Dictionary<string, string> next) => StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(next));
+    // До начала записи копия остаётся под временным именем: даже при отказе удаления
+    // она не даёт права менять устройство. После начала сохраняем её при любом исходе.
+    void Save(Dictionary<string, string> next, CancellationToken stop, IRepair? repair = null)
+    {
+        stop.ThrowIfCancellationRequested();
+        Original();
+        var fresh = path + ".new";
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(next);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var file = new FileStream(fresh, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            file.Write(bytes);
+            file.Flush(flushToDisk: true);
+        }
+        var committed = false;
+        try
+        {
+            stop.ThrowIfCancellationRequested();
+            if (repair is null) Begin();
+            else repair.Apply(next[repair.Id], Begin);
+        }
+        finally
+        {
+            if (!committed)
+            {
+                try
+                {
+                    if (StateFile.Matches(fresh, bytes)) File.Delete(fresh);
+                    else _was = null;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    _was = null;
+                    Log.Write($"Не удалось убрать временную копию починки: {e.Message}");
+                }
+            }
+        }
 
-    static Dictionary<string, string>? Load(string path, IReadOnlyList<IRepair> choices)
+        void Begin()
+        {
+            stop.ThrowIfCancellationRequested();
+            Original(staged: true);
+            if (!StateFile.Matches(fresh, bytes)) throw new InvalidOperationException("Изменилась временная копия починки");
+            stop.ThrowIfCancellationRequested();
+            File.Move(fresh, path, _was!.Bytes is not null);
+            committed = true;
+            _was = new(next, bytes);
+        }
+    }
+
+    static Backup? Load(string path, IReadOnlyList<IRepair> choices)
     {
         try
         {
-            var data = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllBytes(path), Json);
+            var bytes = File.ReadAllBytes(path);
+            var data = JsonSerializer.Deserialize<Dictionary<string, string>>(bytes, Json);
             if (data is null || data.Any(p => string.IsNullOrWhiteSpace(p.Key) || string.IsNullOrWhiteSpace(p.Value) ||
                 choices.FirstOrDefault(r => r.Id == p.Key)?.Valid(p.Value) == false))
                 throw new JsonException("Неверное название устройства или исходное значение");
-            return data;
+            return new(data, bytes);
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return File.Exists(path + ".new") ? null : []; }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new([], null); }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { Log.Write($"Память о починках не читается: {e.Message}"); return null; }
     }
 }
@@ -108,12 +157,12 @@ public sealed class RegistryRepair(string id, string key, string name, int value
         _ => throw new InvalidOperationException($"Неожиданный тип параметра {name}. Изменения отменены."),
     };
 
-    public void Apply(string snapshot, CancellationToken stop = default)
+    public void Apply(string snapshot, Action begin)
     {
         var current = Capture();
         if (current == value.ToString()) return;
         if (current != snapshot) throw new InvalidOperationException($"Параметр {name} уже изменился");
-        stop.ThrowIfCancellationRequested();
+        begin();
         Registry.SetValue(key, name, value, RegistryValueKind.DWord);
         if (Capture() != value.ToString()) throw new InvalidOperationException($"Windows не подтвердила запись {name}");
     }
@@ -177,7 +226,7 @@ public sealed class GpuIdleRepair(Func<IReadOnlyList<Game>> library, Func<INvPro
         return JsonSerializer.Serialize(new Was(initial, games.ToDictionary(exe => exe, exe => Own(p, Profile(p, exe)))));
     }
 
-    public void Apply(string snapshot, CancellationToken stop = default)
+    public void Apply(string snapshot, Action begin)
     {
         var was = JsonSerializer.Deserialize<Was>(snapshot, Json)!;
         if (was.Games.Count == 0 || was.Games.Keys.Except(Installed(), StringComparer.OrdinalIgnoreCase).Any())
@@ -187,7 +236,7 @@ public sealed class GpuIdleRepair(Func<IReadOnlyList<Game>> library, Func<INvPro
         {
             if (Matches(p, goal)) return;
             if (!Matches(p, was)) throw new InvalidOperationException("Настройки питания NVIDIA изменились. Проверьте их перед повторной попыткой.");
-            stop.ThrowIfCancellationRequested();
+            begin();
             Write(p, goal);
         }
         using var check = Open();
@@ -248,15 +297,16 @@ public sealed class ScreenRepair : IRepair
         return JsonSerializer.Serialize(mode);
     }
 
-    public void Apply(string snapshot, CancellationToken stop = default)
+    public void Apply(string snapshot, Action begin)
     {
         var now = Monitor();
         var before = Original(snapshot, now);
         var best = Display.BestHz(now);
         if (best <= 1 || now != Display.Saved() || now != before && now.Hz != best)
             throw new InvalidOperationException("Режим экрана уже изменился. Проверьте настройки в Windows.");
-        stop.ThrowIfCancellationRequested();
-        if (best != now.Hz) Switch(now, best);
+        if (best == now.Hz) return;
+        begin();
+        Switch(now, best);
     }
 
     public void Undo(string was, CancellationToken stop = default)
