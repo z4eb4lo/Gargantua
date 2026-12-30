@@ -8,6 +8,7 @@ namespace Gargantua.Core.Quasar.Stages;
 public sealed class PowerStage : IStage
 {
     static readonly Guid Ours = new("b1ac4010-1e00-4b1d-9a4e-0051a5a20001");
+    const string Temporary = "Гаргантюа: квазар";
     static readonly Guid Cpu = new("54533251-82be-4824-96c1-47b60b740d00"), Pcie = new("501a4d13-42af-4429-9fd1-a8218c268e20"),
         Usb = new("2a737441-1930-4402-8d77-b2bebba308a3"), Disk = new("0012ee47-9041-4b5d-9b77-535fba8b1442");
 
@@ -38,8 +39,11 @@ public sealed class PowerStage : IStage
     public string Apply(Ignition x, string snapshot)
     {
         var original = Guid.Parse(snapshot);
-        if (PowerPlans.Active() != original) throw new StageChangedException("План питания уже сменился");
-        PowerPlans.Duplicate(original, Ours, "Гаргантюа: квазар");
+        if (Plan.Recheck(PowerPlans.Active) != original || Plan.Recheck(() => PowerPlans.Exists(Ours)))
+            throw new StageChangedException("Состав планов питания уже изменился");
+        try { PowerPlans.Duplicate(original, Ours, Temporary); }
+        catch (Win32Exception e) when (e.NativeErrorCode == 183) { throw new StageChangedException("Временная схема уже занята"); }
+        CheckName();
         var changed = 0;
         foreach (var (group, setting, value, why) in Tuning)
             try
@@ -49,6 +53,8 @@ public sealed class PowerStage : IStage
             }
             catch (Win32Exception e) { Log.Write($"План питания, {why}: {e.Message}"); }
         if (changed == 0) throw new InvalidOperationException("Windows не приняла параметры питания");
+        if (PowerPlans.Active() != original) throw new InvalidOperationException("Во время настройки сменился план питания");
+        CheckName();
         PowerPlans.Activate(Ours);
         if (PowerPlans.Active() != Ours) throw new InvalidOperationException("Windows не переключила план");
         return $"«{PowerPlans.Name(original)}» → «Квазар», параметров: {changed}/{Tuning.Length}";
@@ -56,14 +62,23 @@ public sealed class PowerStage : IStage
 
     public void Revert(string snapshot)
     {
-        var was = Guid.Parse(snapshot);
+        if (!Guid.TryParse(snapshot, out var was) || was == Guid.Empty || was == Ours)
+            throw new InvalidDataException("В quasar.json неверно указан прежний план питания.");
         if (PowerPlans.Active() == Ours)
         {
+            CheckName();
             var target = PowerPlans.Exists(was) ? was : PowerPlans.Balanced;
             PowerPlans.Activate(target);
             if (PowerPlans.Active() != target) throw new InvalidOperationException("Не удалось вернуть план питания");
         }
-        if (PowerPlans.Exists(Ours) && !PowerPlans.Delete(Ours)) throw new InvalidOperationException("Не удалось убрать временный план");
+        if (!PowerPlans.Exists(Ours)) return;
+        CheckName();
+        if (!PowerPlans.Delete(Ours) || PowerPlans.Exists(Ours)) throw new InvalidOperationException("Не удалось убрать временный план");
+    }
+
+    static void CheckName()
+    {
+        if (PowerPlans.Name(Ours) != Temporary) throw new InvalidOperationException("Временный план питания переименован или недоступен");
     }
 }
 
@@ -77,18 +92,27 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
     public Plan Prepare(Ignition x)
     {
         if (gpu is null) return Plan.Skip("нет карты NVIDIA");
-        var p = gpu.Power();
+        var p = Current(gpu);
         var goal = Goal(p, x);
         return p.CurrentWatts == goal ? Plan.Skip($"уже {p.CurrentWatts} Вт") : Plan.With(JsonSerializer.Serialize(new Power(p.CurrentWatts, goal)), p.CurrentWatts.ToString());
     }
 
     static int Goal(GpuPowerRange p, Ignition x) => x.Settings.GpuWatts == 0 ? p.MaxWatts : Math.Clamp(x.Settings.GpuWatts, p.MinWatts, p.MaxWatts);
 
+    internal static GpuPowerRange Current(IGpuControls gpu)
+    {
+        var p = gpu.Power();
+        if (!p.Valid) throw new InvalidOperationException("Карта не сообщила допустимый лимит мощности");
+        return p;
+    }
+
     public string Apply(Ignition x, string snapshot)
     {
-        var (before, goal) = JsonSerializer.Deserialize<Power>(snapshot)!;
-        if (gpu!.Power().CurrentWatts != before) throw new StageChangedException("Лимит уже изменился");
-        gpu.SetPower(goal);
+        var (before, goal) = Journal.ReadSnapshot<Power>(snapshot);
+        var p = Plan.Recheck(() => Current(gpu!));
+        if (p.CurrentWatts != before || !p.Contains(goal))
+            throw new StageChangedException("Лимит мощности или его диапазон уже изменился");
+        gpu!.SetPower(goal);
         var now = gpu.Power().CurrentWatts;
         return now == goal ? $"{before} → {now} Вт" : throw new InvalidOperationException($"карта осталась на {now} Вт");
     }
@@ -96,11 +120,20 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
     public void Revert(string snapshot)
     {
         if (gpu is null) throw new InvalidOperationException("Нет связи с видеокартой");
-        var now = gpu.Power().CurrentWatts;
-        var (before, target) = int.TryParse(snapshot, out var old) ? new Power(old, now) : JsonSerializer.Deserialize<Power>(snapshot)!;
+        var range = gpu.Power();
+        var now = range.CurrentWatts;
+        if (!range.Contains(now)) throw new InvalidOperationException("Карта не сообщила текущий лимит мощности");
+        var (before, target) = int.TryParse(snapshot, out var old) ? new Power(old, now) : Journal.ReadSnapshot<Power>(snapshot);
+        if (!range.Contains(before) || !range.Contains(target))
+            throw new InvalidDataException("Лимит мощности из quasar.json вне диапазона карты.");
         if (now != target || now == before) return;
         gpu.SetPower(before);
-        if (gpu.Power().CurrentWatts != before) throw new InvalidOperationException("Карта не вернула прежний лимит");
+        var after = gpu.Power();
+        if (after.CurrentWatts == before) return;
+        const string message = "Карта не вернула прежний лимит";
+        if (after.CurrentWatts != now && after.Contains(after.CurrentWatts))
+            throw new StageRetryException(message, JsonSerializer.Serialize(new Power(before, after.CurrentWatts)));
+        throw new InvalidOperationException(message);
     }
 }
 
@@ -117,43 +150,86 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
     {
         if (gpu is null) return Plan.Skip("нет карты NVIDIA");
         if (x.Settings is { CoreOffset: 0, MemoryOffset: 0 }) return Plan.Skip("прибавка не подобрана");
-        var was = new Was(gpu.Offset(false).Mhz, gpu.Offset(true).Mhz);
+        GpuPowerStage.Current(gpu);
+        var (core, memory) = Current(gpu);
+        var was = new Was(core.Mhz, memory.Mhz);
+        if (was.Core == x.Settings.CoreOffset && was.Memory == x.Settings.MemoryOffset) return Plan.Skip("смещения уже выставлены");
         return Plan.With(JsonSerializer.Serialize(was with { AppliedCore = x.Settings.CoreOffset, AppliedMemory = x.Settings.MemoryOffset }), JsonSerializer.Serialize(was));
     }
 
-    public static string Capture(IGpuControls gpu) => JsonSerializer.Serialize(new Was(gpu.Offset(false).Mhz, gpu.Offset(true).Mhz));
+    static bool Outside(int mhz, GpuOffset range) => mhz < range.Min || mhz > range.Max;
+
+    static (GpuOffset Core, GpuOffset Memory) Current(IGpuControls gpu)
+    {
+        var core = gpu.Offset(false);
+        var memory = gpu.Offset(true);
+        if (Outside(core.Mhz, core) || Outside(memory.Mhz, memory))
+            throw new InvalidOperationException("Карта не сообщила допустимые смещения частот");
+        return (core, memory);
+    }
+
+    public static string Capture(IGpuControls gpu)
+    {
+        GpuPowerStage.Current(gpu);
+        var (core, memory) = Current(gpu);
+        return JsonSerializer.Serialize(new Was(core.Mhz, memory.Mhz));
+    }
 
     public string Apply(Ignition x, string snapshot)
     {
-        var was = JsonSerializer.Deserialize<Was>(snapshot)!;
-        if (gpu!.Offset(false).Mhz != was.Core || gpu.Offset(true).Mhz != was.Memory) throw new StageChangedException("Частоты уже изменились");
-        Set(false, x.Settings.CoreOffset);
-        Set(true, x.Settings.MemoryOffset);
-        var (core, memory) = (gpu!.Offset(false).Mhz, gpu.Offset(true).Mhz);
-        return $"ядро {core:+0;-0;0} МГц, память {memory:+0;-0;0} МГц";
+        var was = Journal.ReadSnapshot<Was>(snapshot);
+        Plan.Recheck(() => GpuPowerStage.Current(gpu!));
+        var (currentCore, currentMemory) = Plan.Recheck(() => Current(gpu!));
+        if (currentCore.Mhz != was.Core || currentMemory.Mhz != was.Memory) throw new StageChangedException("Частоты уже изменились");
+        if (was.AppliedCore is not int targetCore || was.AppliedMemory is not int targetMemory ||
+            Outside(targetCore, currentCore) || Outside(targetMemory, currentMemory))
+            throw new InvalidOperationException("Выбранные частоты вне диапазона карты");
+        if (currentCore.Mhz != targetCore)
+        {
+            gpu!.SetOffset(false, targetCore);
+            if (gpu.Offset(false).Mhz != targetCore) throw new InvalidOperationException("Карта не подтвердила частоту ядра");
+        }
+        Set(true, targetMemory);
+        var actual = Current(gpu!);
+        if (actual.Core.Mhz != targetCore || actual.Memory.Mhz != targetMemory)
+            throw new InvalidOperationException("Карта не подтвердила обе частоты одновременно");
+        return $"ядро {targetCore:+0;-0;0} МГц, память {targetMemory:+0;-0;0} МГц";
     }
 
     public void Revert(string snapshot)
     {
-        var was = JsonSerializer.Deserialize<Was>(snapshot)!;
+        var was = Journal.ReadSnapshot<Was>(snapshot);
         if (gpu is null) throw new InvalidOperationException("Нет связи с видеокартой");
-        try { if (was.AppliedCore is null || gpu.Offset(false).Mhz == was.AppliedCore) Set(false, was.Core); }
-        finally { if (was.AppliedMemory is null || gpu.Offset(true).Mhz == was.AppliedMemory) Set(true, was.Memory); }
+        // Сначала проверяем обе частоты, чтобы неполный снимок не изменил только одну.
+        var (core, memory) = Current(gpu);
+        if (was.AppliedCore.HasValue != was.AppliedMemory.HasValue || Outside(was.Core, core) || Outside(was.Memory, memory)
+            || was.AppliedCore is int c && Outside(c, core) || was.AppliedMemory is int m && Outside(m, memory))
+            throw new InvalidDataException("Проверьте смещения частот в quasar.json: неполная пара или значение вне диапазона карты.");
+        // Запись памяти может сбросить ядро. Сохраняем и ручную правку, замеченную до начала возврата.
+        var targetCore = was.AppliedCore is null || core.Mhz == was.AppliedCore ? was.Core : core.Mhz;
+        var targetMemory = was.AppliedMemory is null || memory.Mhz == was.AppliedMemory ? was.Memory : memory.Mhz;
+        try { Set(true, targetMemory); }
+        finally { Set(false, targetCore); }
+        var actual = Current(gpu);
+        if (actual.Core.Mhz == targetCore && actual.Memory.Mhz == targetMemory) return;
+        const string message = "Карта не вернула обе частоты";
+        if (actual.Core.Mhz != core.Mhz || actual.Memory.Mhz != memory.Mhz)
+            throw new StageRetryException(message, JsonSerializer.Serialize(new Was(targetCore, targetMemory, actual.Core.Mhz, actual.Memory.Mhz)));
+        throw new InvalidOperationException(message);
     }
 
     void Set(bool memory, int offset)
     {
         var now = gpu!.Offset(memory);
         if (now.Mhz == offset) return;
-        if (offset < now.Min || offset > now.Max) throw new InvalidOperationException("Частота вне диапазона карты");
+        if (Outside(offset, now)) throw new InvalidOperationException("Частота вне диапазона карты");
         gpu.SetOffset(memory, offset);
-        if (gpu.Offset(memory).Mhz != offset) throw new InvalidOperationException("Карта не подтвердила частоту");
     }
 }
 
 public sealed class ScreenStage : IStage
 {
-    sealed record Change(ScreenMode Before, int Target);
+    sealed record Change(ScreenMode Before, int Target, bool Pending = false, int? RetryAt = null);
     public string Id => "screen";
     public string Title => "Частота экрана";
     public string About => "Проверяет, что экран работает на своей лучшей частоте: Windows иногда молча сбрасывает её после обновлений и смены кабеля.";
@@ -162,31 +238,43 @@ public sealed class ScreenStage : IStage
     {
         var now = Display.Current();
         if (now.Remote) return Plan.Skip("удалённый сеанс: монитор не переключаю");
-        if (now.Hz <= 1) return Plan.Skip("нет данных об экране");
+        if (!Display.Supports(now)) return Plan.Skip("не удалось подтвердить исходный режим экрана");
         var best = Display.BestHz(now);
         if (best <= 1) return Plan.Skip("нет данных о режимах экрана");
-        return best <= now.Hz ? Plan.Skip($"уже {now.Hz} Гц") : Plan.With(JsonSerializer.Serialize(new Change(now, best)));
+        if (best <= now.Hz) return Plan.Skip($"уже {now.Hz} Гц");
+        var change = new Change(now, best);
+        return Plan.With(JsonSerializer.Serialize(change), JsonSerializer.Serialize(change with { Pending = true }));
     }
 
     public string Apply(Ignition x, string snapshot)
     {
-        var (before, best) = JsonSerializer.Deserialize<Change>(snapshot)!;
-        if (Display.Current() != before) throw new StageChangedException("Режим экрана уже сменился");
-        Switch(best);
+        var (before, best, _, _) = Journal.ReadSnapshot<Change>(snapshot);
+        if (Display.Current() != before || Display.BestHz(before) != best || !Display.Supports(before))
+            throw new StageChangedException("Режим экрана уже сменился");
+        if (!Display.SetHz(best, expected: before) || Display.Current() != (before with { Hz = best }))
+            throw new InvalidOperationException($"Экран не принял {best} Гц");
         return $"{before.Hz} → {best} Гц";
     }
 
     public void Revert(string snapshot)
     {
-        if (int.TryParse(snapshot, out var hz)) { Switch(hz); return; }
-        var (before, goal) = JsonSerializer.Deserialize<Change>(snapshot)!;
+        var change = int.TryParse(snapshot, out var hz) ? null : Journal.ReadSnapshot<Change>(snapshot);
+        if (change is { } c && (!c.Before.Valid || c.Target <= c.Before.Hz || c.Target > ushort.MaxValue ||
+            c.RetryAt is <= 1 or > ushort.MaxValue || c.Pending && c.RetryAt.HasValue))
+            throw new InvalidDataException("В quasar.json неверно указан режим экрана.");
         var now = Display.Current();
-        if (now.Hz <= 1) throw new InvalidOperationException("Экран недоступен");
-        if (now == (before with { Hz = goal })) Switch(before.Hz);
-    }
-
-    static void Switch(int hz)
-    {
-        if (!Display.SetHz(hz) || Display.Current().Hz != hz) throw new InvalidOperationException($"Экран не принял {hz} Гц");
+        if (!now.Valid) throw new InvalidOperationException("Экран недоступен");
+        var before = change?.Before ?? now with { Hz = hz };
+        if (now == before) return;
+        if (change is { Pending: false } && now != (before with { Hz = change.RetryAt ?? change.Target })) return;
+        if (now.Width != before.Width || now.Height != before.Height)
+            throw new InvalidOperationException("Для возврата частоты верните прежнее разрешение экрана");
+        var ok = Display.SetHz(before.Hz, expected: now);
+        var after = Display.Current();
+        if (ok && after == before) return;
+        var message = $"Экран не принял {before.Hz} Гц";
+        if (change is not null && after.Valid && after.Width == before.Width && after.Height == before.Height && after != before)
+            throw new StageRetryException(message, JsonSerializer.Serialize(change with { Pending = false, RetryAt = after.Hz }));
+        throw new InvalidOperationException(message);
     }
 }

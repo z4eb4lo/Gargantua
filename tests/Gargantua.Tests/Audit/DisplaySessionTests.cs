@@ -19,6 +19,13 @@ public partial class DisplaySessionTests
     public void Only_the_physical_console_can_drive_the_monitor(int session, uint console, bool remote, bool local) =>
         Assert.Equal(local, WindowsSession.IsLocal(session, console, remote));
 
+    [Theory]
+    [InlineData("60")]
+    [InlineData("260")]
+    [InlineData("""{"Width":2560,"Height":1440,"Hz":60,"Remote":false}""")]
+    public void Local_monitor_backups_accept_legacy_rates_and_the_original_resolution(string previous) =>
+        Assert.True(new ScreenRepair().Valid(previous));
+
     // Проверяем только чтение в живом сеансе. Менять режим физического экрана из тестов нельзя.
     [Fact]
     public void Remote_desktop_cannot_supply_a_monitor_refresh_or_a_repair_snapshot()

@@ -11,30 +11,60 @@ public sealed unsafe class FrameTrace : IDisposable
     const uint TestOnly = 1; // DXGI_PRESENT_TEST: проверка, а не кадр
 
     readonly int _process;
-    readonly Lock _gate = new();
-    readonly Dictionary<ulong, (long Last, List<float> Frames)> _chains = [];
+    readonly FrameTimings _timings = new();
     readonly EtwSession _session;
 
     public FrameTrace(int process)
     {
         _process = process;
         _session = new("Gargantua-Frames", Take);
-        _session.Enable(Dxgi, process, DxgiPresent, DxgiPresentOverlay);
-        _session.Enable(D3d9, process, D3d9Present);
+        try
+        {
+            _session.Enable(Dxgi, process, DxgiPresent, DxgiPresentOverlay);
+            _session.Enable(D3d9, process, D3d9Present);
+        }
+        catch { _session.Dispose(); throw; }
     }
 
     void Take(EtwEvent* e)
     {
         if (e->ProcessId != _process || e->DataLength < 8) return;
         var isDxgi = e->Provider == Dxgi;
-        if (isDxgi ? e->Id is not (DxgiPresent or DxgiPresentOverlay) : e->Id != D3d9Present) return;
+        if (isDxgi ? e->Id is not (DxgiPresent or DxgiPresentOverlay) : e->Provider != D3d9 || e->Id != D3d9Present) return;
         if (isDxgi && e->Id == DxgiPresent && e->DataLength >= 12 && (*(uint*)(e->Data + 8) & TestOnly) != 0) return;
-        var chain = *(ulong*)e->Data;
+        _timings.Present(*(ulong*)e->Data, e->TimeStamp);
+    }
+
+    public float[] Drain() => _timings.Drain();
+    internal void Reset() => _timings.Reset(Stopwatch.GetTimestamp());
+    public void Dispose() => _session.Dispose();
+}
+
+internal sealed class FrameTimings
+{
+    readonly Lock _gate = new();
+    readonly Dictionary<ulong, (long Last, List<float> Frames)> _chains = [];
+    long _since;
+
+    /// Очередь ETW может выдать события из фона уже после возврата в игру.
+    public void Reset(long since)
+    {
         lock (_gate)
         {
+            _since = since;
+            _chains.Clear();
+        }
+    }
+
+    public void Present(ulong chain, long at)
+    {
+        lock (_gate)
+        {
+            if (at <= _since) return;
             if (!_chains.TryGetValue(chain, out var c)) c = (0, new(4096));
-            if (c.Last != 0) c.Frames.Add((float)((e->TimeStamp - c.Last) * 1000.0 / Stopwatch.Frequency));
-            _chains[chain] = (e->TimeStamp, c.Frames);
+            if (at <= c.Last) return;
+            if (c.Last != 0) c.Frames.Add((float)((at - c.Last) * 1000.0 / Stopwatch.Frequency));
+            _chains[chain] = (at, c.Frames);
         }
     }
 
@@ -49,6 +79,4 @@ public sealed unsafe class FrameTrace : IDisposable
             return best;
         }
     }
-
-    public void Dispose() => _session.Dispose();
 }

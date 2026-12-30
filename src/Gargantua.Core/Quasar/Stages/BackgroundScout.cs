@@ -23,7 +23,7 @@ public static partial class BackgroundScout
         var start = Stopwatch.GetTimestamp();
         var before = ProcessList.Snapshot();
         Thread.Sleep(650);
-        return Report(before, ProcessList.Snapshot(), Stopwatch.GetElapsedTime(start), Environment.ProcessorCount, Environment.ProcessId, game);
+        return Report(before, ProcessList.Snapshot(), Stopwatch.GetElapsedTime(start), CpuMeter.LogicalProcessors, Environment.ProcessId, game);
     }
 
     internal static IReadOnlyList<Row> Report(IReadOnlyList<ProcessInfo> before, IReadOnlyList<ProcessInfo> after, TimeSpan elapsed, int threads, int own, int game)

@@ -84,6 +84,64 @@ public class VerdictTests
 
     [Fact] public void Busy_core_with_an_idle_card_means_the_processor() => Assert.Equal(Bottleneck.Cpu, Verdict.Of(Play(gpu: 70, core: 95)).Bottleneck);
 
+    static Sample WithoutCpu(Sample x) => new()
+    {
+        T = x.T, Fps = x.Fps, Worst = x.Worst, Front = x.Front, GpuLoad = x.GpuLoad,
+        GpuMhz = x.GpuMhz, Vram = x.Vram, FreeRam = x.FreeRam, CpuMhz = x.CpuMhz,
+    };
+
+    [Theory]
+    [InlineData(59, 70, Bottleneck.Unknown)]
+    [InlineData(260, 70, Bottleneck.Cap)]
+    [InlineData(59, 99, Bottleneck.Gpu)]
+    public void Missing_cpu_does_not_imply_a_balanced_load_or_hide_known_limits(int fps, int gpu, Bottleneck expected)
+    {
+        var s = Play(fps: fps, gpu: gpu);
+        var v = Verdict.Of(s with { Samples = [.. s.Samples.Select(WithoutCpu)] });
+        Assert.Equal(expected, v.Bottleneck);
+        if (expected == Bottleneck.Unknown) Assert.Contains("процессор", v.Headline);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(101)]
+    public void Impossible_peak_does_not_point_to_an_idle_or_saturated_cpu(int peak) =>
+        Assert.Equal(Bottleneck.Unknown, Verdict.Of(Play(core: peak)).Bottleneck);
+
+    [Fact]
+    public void Gaps_in_opposite_sensors_leave_too_few_paired_readings_for_a_comparison()
+    {
+        var s = Play(core: 98);
+        var v = Verdict.Of(s with { Samples = [.. s.Samples.Select(x => (x.T % 3) switch
+        {
+            1 => WithoutLoad(x),
+            2 => WithoutCpu(x),
+            _ => x,
+        })] });
+        Assert.Equal(Bottleneck.Unknown, v.Bottleneck);
+    }
+
+    [Theory]
+    [InlineData(97, Bottleneck.Cpu)]
+    [InlineData(70, Bottleneck.Mixed)]
+    public void Missing_cpu_samples_do_not_lower_the_average_peak(int core, Bottleneck expected)
+    {
+        var s = Play(core: core);
+        var v = Verdict.Of(s with { Samples = [.. s.Samples.Select(x => x.T % 4 == 0 ? WithoutCpu(x) : x)] });
+        Assert.Equal(expected, v.Bottleneck);
+        Assert.Contains($"{core} %", v.Detail);
+    }
+
+    [Fact]
+    public void A_hitch_without_a_cpu_reading_is_not_explained_by_loading()
+    {
+        var s = Hitchy(60);
+        var v = Verdict.Of(s with { Samples = [.. s.Samples.Select(x => x.Worst > 40 ? WithoutCpu(x) : x)] });
+        var note = Assert.Single(v.Notes, n => n.Kind == "hitch");
+        Assert.DoesNotContain("подгрузк", note.Text);
+        Assert.Contains("данных", note.Text);
+    }
+
     [Fact] public void Reached_cap_means_hardware_has_a_reserve() => Assert.Equal(Bottleneck.Cap, Verdict.Of(Play(fps: 258, gpu: 75, core: 80, cap: 259)).Bottleneck);
 
     [Fact]
@@ -114,6 +172,48 @@ public class VerdictTests
         var v = Verdict.Of(s with { Samples = [.. s.Samples.Select(x => x with { GpuMhz = 0, GpuTemp = 0, GpuLoad = 0, GpuWatts = 0, Vram = 0 })] });
         Assert.Equal(Bottleneck.Unknown, v.Bottleneck);
         Assert.DoesNotContain(v.Notes, n => n.Kind == "calm");
+    }
+
+    static Sample WithoutLoad(Sample x) => new()
+    {
+        T = x.T, Fps = x.Fps, Worst = x.Worst, Front = true, CpuPeak = x.CpuPeak, FreeRam = x.FreeRam,
+        GpuMhz = x.GpuMhz, GpuTemp = x.GpuTemp, GpuWatts = x.GpuWatts, Vram = x.Vram,
+    };
+
+    [Theory]
+    [InlineData(180)]
+    [InlineData(260)]
+    public void Clocks_and_temperature_cannot_replace_the_load_sensor(int fps)
+    {
+        var s = Play(fps: fps, core: 98);
+        var v = Verdict.Of(s with { Samples = [.. s.Samples.Select(WithoutLoad)] });
+        Assert.Equal(Bottleneck.Unknown, v.Bottleneck);
+        Assert.Contains(v.Notes, x => x.Kind == "calm" && x.Text.Contains("65 °C"));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(101)]
+    public void Impossible_load_is_not_evidence_of_a_bottleneck(int load) =>
+        Assert.Equal(Bottleneck.Unknown, Verdict.Of(Play(gpu: load, core: 99)).Bottleneck);
+
+    [Fact]
+    public void Missing_load_is_excluded_from_both_the_average_and_evidence_against_the_processor()
+    {
+        var s = Play(gpu: 80, core: 97);
+        var v = Verdict.Of(s with { Samples = [.. s.Samples.Select(x => x.T % 4 == 0 ? WithoutLoad(x) : x)] });
+        Assert.Equal(Bottleneck.Cpu, v.Bottleneck);
+        Assert.Contains("80 %", v.Detail);
+        var unknown = Verdict.Of(s with { Samples = [.. s.Samples.Select(x => x.T % 2 == 0 ? WithoutLoad(x) : x)] });
+        Assert.Equal(Bottleneck.Unknown, unknown.Bottleneck);
+    }
+
+    [Fact]
+    public void A_reported_zero_load_still_counts_when_the_other_sensors_work()
+    {
+        var v = Verdict.Of(Play(gpu: 0, core: 97));
+        Assert.Equal(Bottleneck.Cpu, v.Bottleneck);
+        Assert.Contains("на 0 %", v.Detail);
     }
 
     [Fact]
@@ -177,6 +277,19 @@ public class VerdictTests
     public void Hitches_with_nothing_busy_point_at_loading() =>
         Assert.Contains("подгрузк", Assert.Single(Verdict.Of(Hitchy(60)).Notes, n => n.Kind == "hitch").Text);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Missing_video_memory_cannot_rule_out_memory_pressure(bool missingTotal)
+    {
+        var s = Hitchy(60);
+        if (missingTotal) s = s with { VramTotal = 0 };
+        else s = s with { Samples = [.. s.Samples.Select(x => x.Worst < 40 ? x : new Sample { T = x.T, Worst = x.Worst, Fps = x.Fps, Front = true, CpuPeak = x.CpuPeak, GpuLoad = x.GpuLoad })] };
+        var note = Assert.Single(Verdict.Of(s).Notes, n => n.Kind == "hitch");
+        Assert.DoesNotContain("подгрузк", note.Text);
+        Assert.Contains("данных", note.Text);
+    }
+
     [Fact]
     public void Time_spent_outside_the_game_does_not_count()
     {
@@ -223,6 +336,19 @@ public class SessionStoreTests : IDisposable
         Assert.Null(store.Load("broken"));
     }
 
+    [Fact]
+    public void Archive_distinguishes_an_idle_processor_from_missing_measurements()
+    {
+        var store = new SessionStore(_folder);
+        var s = Recording("cpu");
+        store.Save(s with { Samples = [s.Samples[0], s.Samples[1] with { CpuLoad = 0, CpuPeak = 0 }] });
+        var points = store.Load(s.Id)!.Samples;
+        Assert.NotEqual(points[0].CpuLoad, points[1].CpuLoad);
+        Assert.NotEqual(points[0].CpuPeak, points[1].CpuPeak);
+        Assert.Equal(0, points[1].CpuLoad);
+        Assert.Equal(0, points[1].CpuPeak);
+    }
+
     static Session Recording(string id) => new()
     {
         Id = id, GameId = "test", GameName = "Проба", Seconds = 2, Started = DateTime.UtcNow,
@@ -255,11 +381,53 @@ public class SessionStoreTests : IDisposable
     }
 
     [Theory]
+    [InlineData("\"ActiveSeconds\":-1")]
+    [InlineData("\"ActiveSeconds\":300")]
+    [InlineData("\"ActiveSeconds\":2,\"ActiveSeconds\":1")]
+    [InlineData("\"GpuLimit\":-1")]
+    [InlineData("\"VramTotal\":-1")]
+    [InlineData("\"RefreshHz\":-60")]
+    [InlineData("\"FpsCap\":-60")]
+    public void Corrupt_headers_cannot_count_toward_the_five_minute_comparison(string extra)
+    {
+        var store = new SessionStore(_folder);
+        Archive("test", $$"""{"Id":"test","GameId":"test","GameName":"Проба","Seconds":2,{{extra}},"Summary":{"Frames":200,"Fps":200} }""",
+            """[{"T":1,"Front":true,"Fps":200}]""");
+        Assert.Empty(store.List());
+        Assert.Null(store.Load("test"));
+        Assert.Single(Directory.GetFiles(_folder));
+    }
+
+    [Theory]
+    [InlineData("\"Stutters\":201")]
+    [InlineData("\"Stutters\":-1")]
+    [InlineData("\"Low1\":-1")]
+    [InlineData("\"Low01\":-1")]
+    [InlineData("\"Worst\":-1")]
+    [InlineData("\"Fps\":60")]
+    public void Contradictory_frame_statistics_do_not_appear_in_the_archive(string field)
+    {
+        var store = new SessionStore(_folder);
+        Archive("test", $$"""{"Id":"test","GameId":"test","GameName":"Проба","Seconds":2,"Summary":{"Frames":200,"Fps":200,{{field}} } }""", null);
+        Assert.Empty(store.List());
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("[]")]
     [InlineData("[null]")]
     [InlineData("""[{"T":1,"Fps":1e999}]""")]
     [InlineData("""[{"T":1,"Fps":200,"GpuWatts":"NaN"}]""")]
+    [InlineData("""[{"T":-1,"Fps":200}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"Fps":120}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"Worst":-1}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"CpuLoad":-1}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"CpuPeak":101}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"GpuLoad":255}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"GpuWatts":-1}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"GpuMhz":-1}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"FreeRam":-1}]""")]
+    [InlineData("""[{"T":1,"Fps":200,"Vram":-1}]""")]
     public void A_missing_or_invalid_sample_stream_is_never_passed_to_the_graph(string? samples)
     {
         var store = new SessionStore(_folder);
@@ -310,6 +478,20 @@ public class SessionStoreTests : IDisposable
         Assert.Equal(1, Assert.Single(store.List()).ActiveSeconds);
         Assert.True(restored.Quasar);
         Assert.Equal(1, restored.ActiveSeconds);
+    }
+
+    [Fact]
+    public void Missing_measurements_and_real_zeroes_are_distinct_after_reopening_an_archive()
+    {
+        var store = new SessionStore(_folder);
+        var s = Recording("sensors");
+        store.Save(s with { Samples = [s.Samples[0], s.Samples[1] with { GpuLoad = 0, Vram = 0 }] });
+        var samples = JsonSerializer.SerializeToElement(store.Load(s.Id)!.Samples);
+        foreach (var name in new[] { "GpuLoad", "Vram" })
+        {
+            Assert.Equal(JsonValueKind.Null, samples[0].GetProperty(name).ValueKind);
+            Assert.Equal(0, samples[1].GetProperty(name).GetInt32());
+        }
     }
 
     [Theory]

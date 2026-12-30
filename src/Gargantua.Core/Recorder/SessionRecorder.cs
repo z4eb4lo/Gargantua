@@ -20,6 +20,7 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
         public readonly List<Sample> Samples = new(4096);
         public IDisposable? Pulse;
         public bool Quasar;
+        public bool Front, FocusChanged;
         public int GpuLimit;
         public int RefreshHz;
     }
@@ -29,6 +30,8 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
 
     public LiveFrames? Live { get; private set; }
 
+    bool InFront(Running game) => (foregroundPid?.Invoke() ?? BackgroundScout.FrontPid()) == game.Pid;
+
     public void Start(Running game)
     {
         lock (_gate)
@@ -36,12 +39,29 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
             if (_tape is not null) return;
             try
             {
-                var tape = new Tape(game, new FrameTrace(game.Pid));
-                _tape = tape;
-                tape.Pulse = sensors.Listen(p => Take(tape, p));
+                var front = InFront(game);
+                var trace = new FrameTrace(game.Pid);
+                try
+                {
+                    var tape = new Tape(game, trace) { Front = front };
+                    tape.Pulse = sensors.Listen(p => Take(tape, p));
+                    _tape = tape;
+                }
+                catch { trace.Dispose(); throw; }
             }
-            catch (Win32Exception e) { Log.Write($"Счётчик кадров не запустился: {e.Message}"); }
+            catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
+            {
+                Log.Write($"Счётчик кадров не запустился: {e.Message}");
+            }
         }
+    }
+
+    /// Заметим и быстрое переключение туда и обратно между двумя отсчётами.
+    internal void MarkFocus(bool front)
+    {
+        if (foregroundPid is not null) return;
+        lock (_gate)
+            if (_tape is { } tape && tape.Front != front) tape.FocusChanged = true;
     }
 
     /// Режим ближайшего отсчёта. Если человек менял его во время игры, запись не участвует в сравнении.
@@ -63,8 +83,17 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
         lock (_gate)
         {
             if (_tape != tape) return;
-            var frames = tape.Trace.Drain();
-            var front = (foregroundPid?.Invoke() ?? BackgroundScout.FrontPid()) == tape.Game.Pid;
+            var front = InFront(tape.Game);
+            float[] frames;
+            if (tape.FocusChanged || tape.Front != front)
+            {
+                // Неполная секунда не идёт в зачёт. Следующий кадр начинает новый отрезок.
+                tape.Trace.Reset();
+                frames = [];
+                tape.FocusChanged = false;
+                tape.Front = front;
+            }
+            else frames = tape.Trace.Drain();
             var ms = frames.Sum();
             var fps = ms > 0 ? frames.Length * 1000.0 / ms : 0;
             var worst = frames.Length > 0 ? frames.Max() : 0;
@@ -74,10 +103,11 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
             tape.Samples.Add(new()
             {
                 T = (int)(p.At - tape.Started).TotalSeconds, Fps = Math.Round(fps, 1), Worst = Math.Round(worst, 2), Front = front, Quasar = tape.Quasar,
-                GpuLoad = g?.Load ?? 0, GpuWatts = Math.Round(g?.Watts ?? 0, 1), GpuTemp = g?.Temperature ?? 0, GpuMhz = g?.CoreMhz ?? 0, Vram = (int)((g?.VramUsed ?? 0) >> 20), Brakes = g?.Brakes ?? 0,
+                GpuLoad = g?.Load, GpuWatts = Math.Round(g?.Watts ?? 0, 1), GpuTemp = g?.Temperature ?? 0, GpuMhz = g?.CoreMhz ?? 0,
+                Vram = g is { VramTotal: > 0 } ? (int)(g.VramUsed >> 20) : null, Brakes = g?.Brakes ?? 0,
                 CpuLoad = p.Cpu.Load, CpuPeak = p.Cpu.Peak, CpuMhz = p.Cpu.Mhz, FreeRam = (int)(p.Memory.Available >> 20),
             });
-            Live = new(fps, worst, tape.Samples.Count);
+            Live = new(front ? fps : 0, front ? worst : 0, tape.Samples.Count);
         }
     }
 
@@ -103,6 +133,11 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
             Quasar = tape.Quasar, GpuLimit = tape.GpuLimit, VramTotal = (int)((gpu?.Card().Vram ?? 0) >> 20), RefreshHz = tape.RefreshHz,
             Summary = FrameStats.Of(tape.Frames.ToArray()), Samples = tape.Samples,
         };
-        return store.Save(session);
+        try { return store.Save(session); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Запись не сохранена: {session.Id}, {active} активных секунд. {e.Message}");
+            return null;
+        }
     }
 }

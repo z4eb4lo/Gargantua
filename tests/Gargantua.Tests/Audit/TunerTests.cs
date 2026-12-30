@@ -10,13 +10,22 @@ public class TunerTests
     {
         public int Core, Memory, HighestCore, HighestMemory;
         public readonly List<(int Core, int Memory)> Tried = [];
+        public readonly List<(int Core, int Memory)> Writes = [];
         public Func<Trial, Trial>? Reading { get; init; }
+        public Func<Trial, Trial>? LongReading { get; init; }
+        public bool LoseClocksDuringTrial;
 
-        public (int Min, int Max) CoreRange => (-1000, 1000);
-        public (int Min, int Max) MemoryRange => (-2000, 6000);
+        public int Temperature { get; set; } = 55;
+        public GpuPowerRange Power { get; set; } = new(110, 140, 130, 130);
+        public (int Min, int Max) CoreRange { get; set; } = (-1000, 1000);
+        public (int Min, int Max) MemoryRange { get; set; } = (-2000, 6000);
         public (int Core, int Memory) Current => (Core, Memory);
 
-        public void Set(int core, int memory) => (Core, Memory) = (core, memory);
+        public void Set(int core, int memory)
+        {
+            Writes.Add((core, memory));
+            (Core, Memory) = (core, memory);
+        }
 
         public Trial Run(TimeSpan time, CancellationToken stop)
         {
@@ -27,11 +36,186 @@ public class TunerTests
             if (Core >= coreCrash) throw new GpuLostException(unchecked((int)0x887A0005));
             var bandwidth = Memory <= memoryPeak ? 300 * (1 + Memory / 10_000.0) : 300 * (1 + memoryPeak / 10_000.0) * (1 - (Memory - memoryPeak) / 2_000.0);
             var trial = new Trial(Core > coreLimit ? 3 : 0, 1000 * (1 + Core / 3000.0), bandwidth, 70, 140, 2900 + Core);
+            if (LoseClocksDuringTrial) (Core, Memory) = (0, 0);
+            if (time.TotalSeconds >= 40 && LongReading is not null) return LongReading(trial);
             return Reading?.Invoke(trial) ?? trial;
         }
     }
 
     static TuneResult Tune(FakeCard card, TuneLimits? limits = null) => new Tuner(card, limits ?? new()).Run(null, TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData("power")]
+    [InlineData("hot")]
+    [InlineData("cold")]
+    [InlineData("core")]
+    [InlineData("memory")]
+    [InlineData("factory-core")]
+    [InlineData("factory-memory")]
+    public void The_card_is_never_written_if_the_first_probe_is_unsafe(string problem)
+    {
+        var card = new FakeCard(170, 400, 1200) { Core = -45, Memory = 75 };
+        switch (problem)
+        {
+            case "power": card.Power = new(110, 120, 130, 110); break;
+            case "hot": card.Temperature = 83; break;
+            case "cold": card.Temperature = 0; break;
+            case "core": card.CoreRange = (-30, 1000); break;
+            case "memory": card.MemoryRange = (-2000, 50); break;
+            case "factory-core": card.CoreRange = (-1000, -30); break;
+            case "factory-memory": card.MemoryRange = (50, 6000); break;
+        }
+        Assert.Throws<InvalidOperationException>(() => Tune(card));
+        Assert.Empty(card.Writes);
+        Assert.Empty(card.Tried);
+    }
+
+    [Theory]
+    [InlineData("power")]
+    [InlineData("temperature")]
+    [InlineData("range")]
+    public void The_driver_is_checked_again_before_each_increase(string problem)
+    {
+        var card = new FakeCard(170, 400, 1200) { Core = -45, Memory = 75 };
+        Assert.Throws<InvalidOperationException>(() => new Tuner(card, new()).Run(s =>
+        {
+            if (s is not { Core: 90, Ok: null }) return;
+            if (problem == "power") card.Power = default;
+            if (problem == "temperature") card.Temperature = 84;
+            if (problem == "range") card.CoreRange = (-1000, 60);
+        }, TestContext.Current.CancellationToken));
+        Assert.DoesNotContain((90, 0), card.Writes);
+        Assert.Equal([(0, 0), (45, 0)], card.Tried);
+        Assert.Equal((-45, 75), card.Current);
+    }
+
+    [Fact]
+    public void The_driver_must_still_confirm_the_offsets_after_the_trial()
+    {
+        var card = new FakeCard(170, 400, 1200) { Core = -45, Memory = 75, LoseClocksDuringTrial = true };
+        Assert.Throws<InvalidOperationException>(() => Tune(card));
+        Assert.Equal([(0, 0), (45, 0)], card.Tried);
+        Assert.Equal((-45, 75), card.Current);
+    }
+
+    [Fact]
+    public void Cancelling_before_the_first_probe_does_not_send_an_unnecessary_restore()
+    {
+        var card = new FakeCard(170, 400, 1200) { Core = -30, Memory = 150 };
+        using var cancel = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() => new Tuner(card, new()).Run(_ => cancel.Cancel(), cancel.Token));
+        Assert.Empty(card.Writes);
+        Assert.Equal((-30, 150), card.Current);
+    }
+
+    [Theory]
+    [InlineData(960)]
+    [InlineData(1000)]
+    [InlineData(1002)]
+    public void Correct_answers_do_not_justify_increasing_a_core_that_is_not_getting_faster(int speed)
+    {
+        var card = new FakeCard(1000, 400, 1200)
+        {
+            Reading = t => t.Mhz == 2900 ? t : t with { Compute = speed },
+        };
+        var result = Tune(card);
+        Assert.Equal(0, result.Core);
+        Assert.Equal(45, card.HighestCore);
+        Assert.True(result.Memory > 0);
+        Assert.Contains(result.Steps, s => s is { Phase: TunePhase.Core, Ok: false } && s.Note.Length > 0);
+    }
+
+    [Theory]
+    [InlineData(980, 340)]
+    [InlineData(1100, 280)]
+    [InlineData(1002, 300.6)]
+    public void A_long_probe_without_a_real_gain_cannot_recommend_an_overclock(double compute, double bandwidth)
+    {
+        var card = new FakeCard(170, 400, 1200)
+        {
+            Core = -60, Memory = 150,
+            LongReading = t => t with { Compute = compute, Bandwidth = bandwidth },
+        };
+        var result = Tune(card);
+        Assert.Equal((0, 0), (result.Core, result.Memory));
+        Assert.Equal((0d, 0d), (result.ComputeGain, result.BandwidthGain));
+        Assert.Contains(result.Steps, s => s is { Phase: TunePhase.Proof, Ok: false } && s.Note.Length > 0);
+        Assert.Equal((-60, 150), card.Current);
+    }
+
+    [Fact]
+    public void A_slow_first_reading_cannot_turn_normal_performance_into_a_large_gain()
+    {
+        var first = true;
+        var card = new FakeCard(170, 400, 1200)
+        {
+            Reading = t =>
+            {
+                if (!first) return t;
+                first = false;
+                return t with { Compute = 600, Bandwidth = 180 };
+            },
+        };
+        var result = Tune(card);
+        Assert.Equal((90, 900), (result.Core, result.Memory));
+        Assert.Equal(0.03, result.ComputeGain, 5);
+        Assert.Equal(0.09, result.BandwidthGain, 5);
+        Assert.Equal((0, 0), card.Current);
+    }
+
+    [Fact]
+    public void A_factory_recheck_without_a_gain_cannot_recommend_an_overclock()
+    {
+        var first = true;
+        var card = new FakeCard(170, 400, 1200)
+        {
+            Core = -30, Memory = 75,
+            Reading = t =>
+            {
+                if (!first) return t;
+                first = false;
+                return t with { Compute = 600, Bandwidth = 180 };
+            },
+            LongReading = t => t with { Compute = 1000, Bandwidth = 300 },
+        };
+        var result = Tune(card);
+        Assert.Equal((0, 0), (result.Core, result.Memory));
+        Assert.Equal((0d, 0d), (result.ComputeGain, result.BandwidthGain));
+        Assert.Equal((-30, 75), card.Current);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_power_limit_change_during_proof_makes_the_comparison_unusable(bool lost)
+    {
+        FakeCard? card = null;
+        card = new FakeCard(170, 400, 1200)
+        {
+            Core = -45, Memory = 75,
+            LongReading = t =>
+            {
+                card!.Power = lost ? default : new(110, 140, 130, 140);
+                return t;
+            },
+        };
+        var error = Assert.Throws<InvalidOperationException>(() => Tune(card));
+        Assert.Contains("мощност", error.Message);
+        Assert.Equal((-45, 75), card.Current);
+    }
+
+    [Fact]
+    public void A_slower_pair_is_stepped_back_and_verified_again()
+    {
+        var card = new FakeCard(170, 400, 1200)
+        {
+            LongReading = t => t.Mhz > 2950 ? t with { Compute = 990 } : t,
+        };
+        var result = Tune(card);
+        Assert.Equal((45, 600), (result.Core, result.Memory));
+        Assert.Equal([false, true], result.Steps.Where(s => s.Phase == TunePhase.Proof).Select(s => s.Ok!.Value));
+        Assert.True(result.ComputeGain > 0.01 && result.BandwidthGain > 0.05);
+    }
 
     [Theory]
     [InlineData(0)]

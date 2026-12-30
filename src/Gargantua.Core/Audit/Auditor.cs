@@ -51,22 +51,32 @@ public static class Auditor
     static Check? GpuIdle(MachineFacts m)
     {
         if (m.Gpu is null) return null;
-        var resting = m.GpuLoad < MachineReader.Resting;
-        var pinned = m.GlobalPowerMode is { Value: NvProfiles.PowerMax };
+        if (m.GlobalPowerMode is null)
+            return new("gpu-idle", "gpu", "Питание видеокарты", Grade.Note, "нет данных",
+                "Не удалось прочитать общий профиль NVIDIA. Проверьте режим питания в панели управления драйвера.");
+        var resting = m.GpuLoad is >= 0 and < MachineReader.Resting && m.GpuWatts > 0 && double.IsFinite(m.GpuWatts);
+        var pinned = m.GlobalPowerMode is { Value: NvProfiles.PowerMax, Own: true, Factory: false };
         const int restWatts = 30;
         if (pinned)
-            return new("gpu-idle", "gpu", "Видеокарта не отдыхает", Grade.Bad, resting ? $"{m.GpuWatts:0} Вт в простое" : "максимум для всех программ",
-                "В общем профиле драйвера стоит «Максимальная производительность» для всех программ сразу. Поэтому карта держит полную частоту даже на пустом рабочем столе: греется, шумит и тратит электричество впустую. Режим переедет в профиль Genshin: в игре останется максимум, вне её карта будет спать.")
-            { Fix = "Дать карте отдыхать", Restart = true };
+            return new("gpu-idle", "gpu", "Питание видеокарты", Grade.Bad, resting ? $"{m.GpuWatts:0} Вт в простое" : "максимум для всех программ",
+                "В общем профиле NVIDIA выбрана «Максимальная производительность». Это может повышать расход энергии в простое. " +
+                (m.GameDrive is null ? "Genshin не найдена. Проверьте режим в панели управления NVIDIA." :
+                    "Можно вернуть общий режим по умолчанию и оставить максимум в профиле Genshin Impact."))
+            {
+                Fix = m.GameDrive is null ? null : "Дать карте отдыхать", Restart = true,
+                Warning = m.GameDrive is null ? null : "Изменение останется после выхода. Другие игры и программы без своего режима питания перейдут на общий режим по умолчанию.",
+            };
         return resting && m.GpuWatts > restWatts
             ? new("gpu-idle", "gpu", "Отдых видеокарты", Grade.Note, $"{m.GpuWatts:0} Вт в простое",
-                "Общий профиль уже разрешает карте отдыхать, но открытые программы запомнили прежний режим. Он сменится после перезагрузки.")
-            : new("gpu-idle", "gpu", "Отдых видеокарты", Grade.Good, resting ? $"{m.GpuWatts:0} Вт в простое" : "разрешён", "Вне игр карта сбрасывает частоту и не греется зря. В игре получает максимум.");
+                "При небольшой загрузке карта потребляет больше 30 Вт. Проверьте открытые программы и частоту монитора. Если недавно меняли режим питания, повторите замер после перезагрузки.")
+            : new("gpu-idle", "gpu", "Отдых видеокарты", Grade.Good, resting ? $"{m.GpuWatts:0} Вт в простое" : "разрешён", "В общем профиле не обнаружен принудительный максимум. Потребление зависит от нагрузки и режима монитора.");
     }
 
     static Check? GpuLink(MachineFacts m)
     {
         if (m.Gpu is not { } g) return null;
+        if (g.PcieMaxWidth <= 0 || g.PcieWidth <= 0 || g.PcieMaxGen <= 0)
+            return new("gpu-link", "gpu", "Шина видеокарты", Grade.Note, "нет данных", "Драйвер не сообщил ширину или поколение шины PCIe.");
         // У младших карт дорожек восемь физически, хотя драйвер рапортует о шестнадцати.
         var lanes = g.PcieMaxWidth;
         foreach (var name in (string[])["5050", "5060", "4060", "3050", "7600", "6600"]) if (g.Name.Contains(name)) lanes = Math.Min(lanes, 8);
@@ -79,6 +89,8 @@ public static class Auditor
     static Check? ReBar(MachineFacts m)
     {
         if (m.Gpu is not { } g) return null;
+        if (g.Bar1 <= 0 || g.Vram <= 0)
+            return new("rebar", "gpu", "Resizable BAR", Grade.Note, "нет данных", "Драйвер не сообщил размер окна BAR1 или объём видеопамяти.");
         var on = g.Bar1 >= g.Vram * 9 / 10;
         return new("rebar", "gpu", "Resizable BAR", on ? Grade.Good : Grade.Bad, on ? "включён" : "выключен",
             on ? $"Процессор видит всю видеопамять сразу: {Say.Size(g.Bar1)}."

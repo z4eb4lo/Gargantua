@@ -106,6 +106,33 @@ public class AppSettingsTests : OnDisk
     }
 
     [Fact]
+    public void A_late_sound_toggle_cannot_erase_an_exclusion_added_after_launch()
+    {
+        var path = Put(Name, Saved);
+        var old = AppSettings.Load(path);
+        var latest = Saved.Replace("70c120c6d3c94492", "0123456789abcdef");
+        File.WriteAllText(path, latest);
+        Assert.Throws<InvalidOperationException>(() => (old with { Sound = true }).Save(path));
+        Assert.Equal(latest, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Successive_edits_from_the_same_loaded_settings_are_kept()
+    {
+        var path = At(Name);
+        var first = AppSettings.Load(path) with { Sound = false };
+        first.Save(path);
+        var second = first with { ReducedMotion = true };
+        second.Save(path);
+        var third = second with { Ignored = ["6543210987654321"] };
+        third.Save(path);
+        var loaded = AppSettings.Load(path);
+        Assert.True(loaded.ReducedMotion);
+        Assert.False(loaded.Sound);
+        Assert.Equal("6543210987654321", Assert.Single(loaded.Ignored));
+    }
+
+    [Fact]
     public void Invalid_edit_cannot_replace_the_last_usable_copy()
     {
         var path = Put(Name, Saved);

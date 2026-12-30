@@ -16,10 +16,10 @@ public sealed record MachineFacts
     public FirmwareInfo Firmware { get; init; } = new("", default, "", "", []);
 
     public GpuCard? Gpu { get; init; }
-    public GpuPowerRange GpuPower { get; init; }
+    public GpuPowerRange? GpuPower { get; init; }
     public double GpuWatts { get; init; }
     public int GpuLoad { get; init; }
-    /// Режим питания, заданный человеком сразу для всех программ. null, если стоит заводской.
+    /// Общий режим питания драйвера с признаком заводского значения. null, если прочитать не удалось.
     public NvSetting? GlobalPowerMode { get; init; }
     public bool? HardwareScheduling { get; init; }
     public bool HardwareSchedulingWanted { get; init; }
@@ -63,9 +63,11 @@ public static unsafe partial class MachineReader
     /// Потребление в покое. Если карту прямо сейчас что-то грузит, верим последнему тихому замеру.
     public static (double Watts, int Load) Quiet(IReadOnlyList<GpuReading> now, GpuReading? before)
     {
-        if (now.Count == 0) return default;
-        var (watts, load) = (now.Average(r => r.Watts), (int)now.Average(r => r.Load));
-        return load >= Resting && before is { Load: < Resting } ? (before.Watts, before.Load) : (watts, load);
+        var readings = now.Where(r => r.Watts > 0 && double.IsFinite(r.Watts) && r.Load is >= 0 and <= 100).ToArray();
+        if (readings.Length == 0) return default;
+        var (watts, load) = (readings.Average(r => r.Watts), (int)readings.Average(r => r.Load!.Value));
+        return load >= Resting && before is { Load: >= 0 and < Resting, Watts: > 0 } && double.IsFinite(before.Watts)
+            ? (before.Watts, before.Load.Value) : (watts, load);
     }
 
     /// Загрузка, ниже которой карта считается отдыхающей, в процентах.
@@ -80,10 +82,10 @@ public static unsafe partial class MachineReader
         return new()
         {
             CpuName = (Registry.GetValue(Lm + @"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "").Trim(),
-            Cores = CoreCount(), Threads = Environment.ProcessorCount, Firmware = Firmware.Read(),
-            Gpu = gpu?.Card(), GpuPower = gpu?.Power() ?? default,
+            Cores = CoreCount(), Threads = CpuMeter.LogicalProcessors, Firmware = Firmware.Read(),
+            Gpu = gpu?.Card(), GpuPower = PowerLimits(gpu),
             GpuWatts = watts, GpuLoad = load,
-            GlobalPowerMode = GlobalPowerMode(), HardwareScheduling = HardwareScheduling(), HardwareSchedulingWanted = Number(GraphicsKey, "HwSchMode", 0) == 2, GpuMessageInterrupts = MessageInterrupts(),
+            GlobalPowerMode = gpu is null ? null : GlobalPowerMode(NvProfiles.Open), HardwareScheduling = HardwareScheduling(), HardwareSchedulingWanted = Number(GraphicsKey, "HwSchMode", 0) == 2, GpuMessageInterrupts = MessageInterrupts(),
             MemoryIntegrity = IntegrityRuns(), MemoryIntegrityWanted = Number(IntegrityKey, "Enabled", 0) == 1,
             HasVanguard = Registry.GetValue(Lm + @"SYSTEM\CurrentControlSet\Services\vgc", "ImagePath", null) is not null,
             Screen = screen, BestHz = Display.BestHz(screen), Disks = Disks.All(), NvmeLinks = Pci.Links("stornvme"),
@@ -106,10 +108,31 @@ public static unsafe partial class MachineReader
         return cores;
     }
 
-    static NvSetting? GlobalPowerMode()
+    internal static GpuPowerRange? PowerLimits(IGpuControls? gpu)
     {
-        using var p = NvProfiles.Open();
-        return p?.Get(p.Base(), NvProfiles.PowerMode) is { Own: true, Factory: false } s ? s : null;
+        try
+        {
+            return gpu?.Power() is { Valid: true } range ? range : null;
+        }
+        catch (Exception e) when (e is NvmlException or EntryPointNotFoundException)
+        {
+            Log.Write($"Лимиты мощности недоступны: {e.Message}");
+            return null;
+        }
+    }
+
+    internal static NvSetting? GlobalPowerMode(Func<INvProfiles?> open)
+    {
+        try
+        {
+            using var p = open();
+            return p?.Get(p.Base(), NvProfiles.PowerMode) is { Value: <= NvProfiles.PowerOptimal } s ? s : null;
+        }
+        catch (NvApiException e)
+        {
+            Log.Write($"Профиль питания NVIDIA недоступен: {e.Message}");
+            return null;
+        }
     }
 
     static bool? HardwareScheduling()

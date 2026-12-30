@@ -70,32 +70,75 @@ internal sealed unsafe partial class EtwSession : IDisposable
 
     const uint RealTime = 0x100, SystemLogger = 0x02000000;
 
+    static readonly Guid Frames = new("b5d669d8-c62d-4481-bf26-fc72ea16721d"), Latency = new("4d47efa5-66a9-4caf-9d70-a06cf9379489");
     readonly EtwHandler _handler;
-    readonly ulong _session, _trace;
+    readonly EventWaitHandle _owner;
+    readonly ulong _session, _trace = ulong.MaxValue;
     readonly uint _kernel;
     readonly Thread _thread;
     GCHandle _self;
+    int _closed;
 
     /// kernel: события самого ядра (флаги EVENT_TRACE_FLAG_*), 0 если нужны только обычные поставщики.
     public EtwSession(string name, EtwHandler handler, uint kernel = 0)
     {
         (_handler, _kernel) = (handler, kernel);
+        // Сеансы ETW общие для всех рабочих столов. При сбое владельца Windows закрывает его дескриптор.
+        _owner = new(false, EventResetMode.ManualReset, @"Global\" + name + "-Owner", out var acquired);
+        try
+        {
+            if (!acquired) throw new Win32Exception(183, "Счётчик уже используется");
+            _session = Start(name);
+            _self = GCHandle.Alloc(this);
+            fixed (char* n = name)
+            {
+                const uint eventRecord = 0x10000000, rawTimestamp = 0x1000;
+                var log = new LogFile { LoggerName = n, Mode = RealTime | eventRecord | rawTimestamp, Callback = &OnEvent, Context = GCHandle.ToIntPtr(_self) };
+                _trace = OpenTrace(&log);
+            }
+            if (_trace == ulong.MaxValue) throw new Win32Exception();
+            _thread = new(Read) { IsBackground = true, Name = name, Priority = ThreadPriority.AboveNormal };
+            _thread.Start();
+        }
+        catch
+        {
+            if (_session != 0) Stop();
+            if (_trace != ulong.MaxValue) CloseTrace(_trace);
+            if (_self.IsAllocated) _self.Free();
+            _owner.Dispose();
+            throw;
+        }
+    }
+
+    ulong Start(string name)
+    {
+        var id = _kernel == 0 ? Frames : Latency;
         Properties p;
         Prepare(&p);
-        ControlTrace(0, name, &p, 1); // остался после сбоя
-        Prepare(&p);
-        Check(StartTrace(out _session, name, &p));
-
-        _self = GCHandle.Alloc(this);
-        fixed (char* n = name)
+        p.Guid = id;
+        var code = StartTrace(out var session, name, &p);
+        if (code == 183)
         {
-            const uint eventRecord = 0x10000000, rawTimestamp = 0x1000;
-            var log = new LogFile { LoggerName = n, Mode = RealTime | eventRecord | rawTimestamp, Callback = &OnEvent, Context = GCHandle.ToIntPtr(_self) };
-            _trace = OpenTrace(&log);
+            // Перезапускаем только собственную оставшуюся трассу. Одного совпадения имени недостаточно.
+            Prepare(&p);
+            Check(ControlTrace(0, name, &p, 0));
+            var previous = p.Historical;
+            if (p.Guid != id || previous == 0) throw new Win32Exception(code, "Это имя счётчика уже занято");
+            Prepare(&p);
+            Check(ControlTrace(previous, null, &p, 1));
+            Prepare(&p);
+            p.Guid = id;
+            code = StartTrace(out session, name, &p);
         }
-        if (_trace == ulong.MaxValue) { var e = new Win32Exception(); Stop(); throw e; }
-        _thread = new(() => { var t = _trace; ProcessTrace(&t, 1, null, null); }) { IsBackground = true, Name = name, Priority = ThreadPriority.AboveNormal };
-        _thread.Start();
+        Check(code);
+        return session;
+    }
+
+    void Read()
+    {
+        var trace = _trace;
+        try { ProcessTrace(&trace, 1, null, null); }
+        finally { _self.Free(); }
     }
 
     void Prepare(Properties* p)
@@ -143,10 +186,11 @@ internal sealed unsafe partial class EtwSession : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _closed, 1) != 0) return;
         Stop();
         CloseTrace(_trace);
         _thread.Join(3000);
-        if (_self.IsAllocated && !_thread.IsAlive) _self.Free();
+        _owner.Dispose();
     }
 
     static void Check(int code) { if (code != 0) throw new Win32Exception(code); }

@@ -1,3 +1,4 @@
+using Gargantua.Core.Audit;
 using Gargantua.Core.Platform;
 using Gargantua.Core.Quasar;
 using Gargantua.Core.Quasar.Stages;
@@ -8,19 +9,358 @@ public sealed class HardwareStageTests
 {
     sealed class Card : IGpuControls
     {
-        public int Watts = 130, Core = -30, Memory = 75;
-        public bool Stuck, Round;
-        public GpuPowerRange Power() => new(110, 140, 130, Watts);
+        public int Watts = 130, Core = -30, Memory = 75, Ceiling = 140, Default = 130;
+        public int Writes;
+        public bool Stuck, Round, Unavailable, RoundReturn;
+        public int? ResetCoreAtMemory;
+        public Action? OnPowerRead;
+        public GpuPowerRange Power()
+        {
+            OnPowerRead?.Invoke();
+            return Unavailable ? throw new NvmlException("Power", 3, "недоступно") : new(110, Ceiling, Default, Watts);
+        }
         public GpuOffset Offset(bool memory) => new(memory ? Memory : Core, -500, 3000);
-        public void SetPower(int watts) { if (!Stuck) Watts = Round && watts == 140 ? 138 : watts; }
+        public void SetPower(int watts)
+        {
+            Writes++;
+            if (!Stuck) Watts = Round && watts == 140 ? 138 : RoundReturn && watts == 130 ? 128 : watts;
+        }
         public void SetOffset(bool memory, int mhz)
         {
+            Writes++;
             if (Stuck) return;
             if (memory) Memory = mhz; else Core = Round && mhz == 105 ? 90 : mhz;
+            if (memory && mhz == ResetCoreAtMemory) Core = 0;
+            if (!memory && RoundReturn && mhz == -30) Memory = 0;
         }
     }
 
     static readonly Ignition Game = new(null, 0, new() { Off = [], CoreOffset = 105, MemoryOffset = 600 });
+
+    [Theory]
+    [InlineData("gpu-clocks", "{}")]
+    [InlineData("gpu-clocks", """{"Core":45}""")]
+    [InlineData("gpu-clocks", """{"Core":10,"Core":20,"Memory":400}""")]
+    [InlineData("gpu-clocks", """{"Core":0,"Memory":100,"AppliedCore":105}""")]
+    [InlineData("gpu-clocks", """{"Core":0,"Memory":100,"AppliedCore":105,"AppliedMemory":4000}""")]
+    [InlineData("gpu-clocks", """{"Core":0,"Memory":100,"AppliedCore":-501,"AppliedMemory":600}""")]
+    [InlineData("gpu-clocks", """{"Core":-501,"Memory":100}""")]
+    [InlineData("gpu-clocks", """{"Core":17,"Memory":4000}""")]
+    [InlineData("gpu-power", """{"Before":130}""")]
+    [InlineData("gpu-power", """{"Target":140}""")]
+    [InlineData("gpu-power", """{"Before":125,"Before":130,"Target":140}""")]
+    [InlineData("gpu-power", """{"Before":141,"Target":140}""")]
+    [InlineData("gpu-power", "0")]
+    public void Damaged_snapshot_never_changes_the_card_or_disappears(string stage, string snapshot)
+    {
+        var card = new Card { Watts = 140, Core = 105, Memory = 600 };
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(folder, "quasar.json");
+            new Journal(path).Put(stage, snapshot);
+            var engine = new QuasarEngine([new GpuPowerStage(card), new GpuClocksStage(card)], new(path));
+
+            var report = Assert.Single(engine.Recover());
+
+            Assert.Equal((140, 105, 600), (card.Watts, card.Core, card.Memory));
+            Assert.Equal(StageStatus.Failed, report.Status);
+            Assert.True(engine.HasLeftovers);
+            Assert.Equal(snapshot, Assert.Single(new Journal(path).Entries).Snapshot);
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void Values_outside_the_driver_range_are_refused_before_any_writes()
+    {
+        var card = new Card { Watts = 0, Memory = -900 };
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var engine = new QuasarEngine([new GpuPowerStage(card), new GpuClocksStage(card)], new(Path.Combine(folder, "quasar.json")));
+            var report = engine.Ignite(Game);
+            Assert.Equal((0, -30, -900), (card.Watts, card.Core, card.Memory));
+            Assert.All(report, r => Assert.Equal(StageStatus.Failed, r.Status));
+            Assert.False(engine.IsOn);
+            Assert.False(engine.HasLeftovers);
+            Assert.Throws<InvalidOperationException>(() => GpuClocksStage.Capture(card));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void Missing_driver_readings_must_not_look_like_a_later_manual_change()
+    {
+        var card = new Card();
+        var power = new GpuPowerStage(card);
+        var clocks = new GpuClocksStage(card);
+        var p = power.Prepare(Game).Snapshot!;
+        var c = clocks.Prepare(Game).Snapshot!;
+        power.Apply(Game, p);
+        clocks.Apply(Game, c);
+        card.Watts = 0;
+        card.Memory = -901;
+
+        Assert.Throws<InvalidOperationException>(() => power.Revert(p));
+        Assert.Throws<InvalidOperationException>(() => clocks.Revert(c));
+        Assert.Equal((0, 105, -901), (card.Watts, card.Core, card.Memory));
+
+        card.Watts = 140;
+        card.Memory = 600;
+        clocks.Revert(c);
+        power.Revert(p);
+        Assert.Equal((130, -30, 75), (card.Watts, card.Core, card.Memory));
+    }
+
+    [Fact]
+    public void Missing_limits_do_not_interrupt_other_checks_or_expose_fake_slider_values()
+    {
+        var card = new Card { Unavailable = true };
+        Assert.Null(MachineReader.PowerLimits(card));
+        card.Unavailable = false;
+        Assert.Equal(130, MachineReader.PowerLimits(card)?.CurrentWatts);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0, 140)]
+    [InlineData(150, 140)]
+    [InlineData(110, 120)]
+    public void Out_of_range_readings_have_no_power_controls(int watts, int max)
+    {
+        var card = new Card { Watts = watts, Ceiling = max };
+        Assert.Null(MachineReader.PowerLimits(card));
+    }
+
+    [Theory]
+    [InlineData("power")]
+    [InlineData("clocks")]
+    [InlineData("tune")]
+    public void An_impossible_factory_limit_blocks_new_changes(string operation)
+    {
+        var card = new Card { Watts = 110, Ceiling = 120 };
+        Assert.ThrowsAny<InvalidOperationException>(() =>
+        {
+            if (operation == "tune") GpuClocksStage.Capture(card);
+            else
+            {
+                IStage stage = operation == "power" ? new GpuPowerStage(card) : new GpuClocksStage(card);
+                var plan = stage.Prepare(Game);
+                stage.Apply(Game, plan.Snapshot!);
+            }
+        });
+        Assert.Equal(0, card.Writes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Factory_limit_is_checked_again_before_writing_but_is_not_needed_to_revert(bool power)
+    {
+        var card = new Card();
+        IStage stage = power ? new GpuPowerStage(card) : new GpuClocksStage(card);
+        var plan = stage.Prepare(Game);
+        card.Default = 0;
+        Assert.ThrowsAny<InvalidOperationException>(() => stage.Apply(Game, plan.Snapshot!));
+        Assert.Equal(0, card.Writes);
+
+        card.Default = 130;
+        stage.Apply(Game, plan.Snapshot!);
+        card.Default = 0;
+        stage.Revert(plan.Snapshot!);
+        Assert.Equal((130, -30, 75), (card.Watts, card.Core, card.Memory));
+    }
+
+    [Fact]
+    public void Absence_of_power_data_blocks_calibration_but_not_clock_recovery()
+    {
+        var card = new Card();
+        var stage = new GpuClocksStage(card);
+        var plan = stage.Prepare(Game);
+        stage.Apply(Game, plan.Snapshot!);
+        card.Unavailable = true;
+        Assert.Throws<NvmlException>(() => GpuClocksStage.Capture(card));
+        stage.Revert(plan.Snapshot!);
+        Assert.Equal((-30, 75), (card.Core, card.Memory));
+    }
+
+    [Fact]
+    public void A_memory_write_that_resets_the_core_is_not_a_successful_ignition()
+    {
+        var card = new Card { ResetCoreAtMemory = 600 };
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var engine = new QuasarEngine([new GpuClocksStage(card)], new(Path.Combine(folder, "quasar.json")));
+            var report = Assert.Single(engine.Ignite(Game));
+            Assert.Equal(StageStatus.Failed, report.Status);
+            Assert.Equal((-30, 75), (card.Core, card.Memory));
+            Assert.False(engine.IsOn);
+            Assert.False(engine.HasLeftovers);
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Restore_keeps_both_clocks_even_if_the_driver_resets_the_core_when_restoring_memory(bool changed)
+    {
+        var card = new Card { ResetCoreAtMemory = 75 };
+        var stage = new GpuClocksStage(card);
+        var plan = stage.Prepare(Game);
+        stage.Apply(Game, plan.Snapshot!);
+        if (changed) card.Core = 45;
+        stage.Revert(plan.Snapshot!);
+        Assert.Equal((changed ? 45 : -30, 75), (card.Core, card.Memory));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Losing_limits_between_prepare_and_apply_does_not_undo_someone_elses_change(bool power, bool unavailable)
+    {
+        var card = new Card();
+        var calls = 0;
+        card.OnPowerRead = () =>
+        {
+            if (++calls == 2) (card.Default, card.Watts, card.Core, card.Unavailable) = (0, 125, 45, unavailable);
+        };
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            IStage stage = power ? new GpuPowerStage(card) : new GpuClocksStage(card);
+            var engine = new QuasarEngine([stage], new(Path.Combine(folder, "quasar.json")));
+            var report = Assert.Single(engine.Ignite(Game));
+            Assert.Equal(StageStatus.Failed, report.Status);
+            Assert.Equal(0, card.Writes);
+            Assert.Equal((125, 45, 75), (card.Watts, card.Core, card.Memory));
+            Assert.False(engine.HasLeftovers);
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void Rollback_remembers_the_measured_limit_in_memory_if_the_journal_is_locked()
+    {
+        var card = new Card();
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(folder, "quasar.json");
+            var engine = new QuasarEngine([new GpuPowerStage(card)], new(path));
+            Assert.Equal(StageStatus.Applied, Assert.Single(engine.Ignite(Game)).Status);
+            var original = File.ReadAllText(path);
+            card.RoundReturn = true;
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.Equal(StageStatus.Failed, Assert.Single(engine.Extinguish()).Status);
+                Assert.Equal(128, card.Watts);
+                Assert.Equal(original, File.ReadAllText(path));
+            }
+            card.RoundReturn = false;
+            Assert.True(engine.Tick());
+            Assert.Equal(130, card.Watts);
+            Assert.False(engine.HasLeftovers);
+            Assert.False(File.Exists(path));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void Recovery_knows_what_the_driver_actually_left_after_a_failed_return(bool power, bool manual)
+    {
+        var card = new Card();
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(folder, "quasar.json");
+            QuasarEngine Start() => new([power ? new GpuPowerStage(card) : new GpuClocksStage(card)], new(path));
+            var engine = Start();
+            Assert.Equal(StageStatus.Applied, Assert.Single(engine.Ignite(Game)).Status);
+            card.RoundReturn = true;
+            Assert.Equal(StageStatus.Failed, Assert.Single(engine.Extinguish()).Status);
+            Assert.True(engine.HasLeftovers);
+            Assert.Equal(power ? (128, -30, 75) : (130, -30, 0), (card.Watts, card.Core, card.Memory));
+            if (manual) (card.Watts, card.Memory) = (125, 150);
+            card.RoundReturn = false;
+            var restarted = Start();
+            Assert.Equal(StageStatus.Reverted, Assert.Single(restarted.Recover()).Status);
+            Assert.Equal(manual ? (125, -30, 150) : (130, -30, 75), (card.Watts, card.Core, card.Memory));
+            Assert.False(restarted.HasLeftovers);
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void Power_target_is_checked_again_if_the_driver_changes_its_limits()
+    {
+        var card = new Card();
+        var power = new GpuPowerStage(card);
+        var plan = power.Prepare(Game);
+        card.Ceiling = 135;
+        Assert.ThrowsAny<InvalidOperationException>(() => power.Apply(Game, plan.Snapshot!));
+        Assert.Equal(0, card.Writes);
+        Assert.Equal(130, card.Watts);
+    }
+
+    [Fact]
+    public void Unsupported_memory_target_must_not_even_temporarily_change_the_core()
+    {
+        var card = new Card();
+        var request = Game with { Settings = Game.Settings with { MemoryOffset = 3500 } };
+        var clocks = new GpuClocksStage(card);
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            var plan = clocks.Prepare(request);
+            clocks.Apply(request, plan.Snapshot!);
+        });
+        Assert.Equal(0, card.Writes);
+        Assert.Equal((-30, 75), (card.Core, card.Memory));
+    }
+
+    [Fact]
+    public void Changed_request_after_prepare_must_not_install_values_missing_from_the_journal()
+    {
+        var card = new Card();
+        var clocks = new GpuClocksStage(card);
+        var plan = clocks.Prepare(Game);
+        var later = Game with { Settings = Game.Settings with { MemoryOffset = 850 } };
+        clocks.Apply(later, plan.Snapshot!);
+        Assert.Equal((105, 600), (card.Core, card.Memory));
+        clocks.Revert(plan.Snapshot!);
+        Assert.Equal((-30, 75), (card.Core, card.Memory));
+    }
+
+    [Fact]
+    public void Already_set_offsets_do_not_count_as_an_applied_stage()
+    {
+        var plan = new GpuClocksStage(new Card { Core = 105, Memory = 600 }).Prepare(Game);
+        Assert.Null(plan.Snapshot);
+        Assert.NotEmpty(plan.Reason!);
+    }
+
+    [Fact]
+    public void Legacy_and_pending_snapshots_still_restore_the_card()
+    {
+        var card = new Card { Watts = 140, Core = 105, Memory = 600 };
+        new GpuPowerStage(card).Revert("130");
+        new GpuClocksStage(card).Revert("""{"Core":-30,"Memory":75}""");
+        Assert.Equal((130, -30, 75), (card.Watts, card.Core, card.Memory));
+    }
+
+    [Fact]
+    public void A_missing_display_mode_is_not_a_completed_rollback()
+    {
+        Assert.Throws<InvalidDataException>(() => new ScreenStage().Revert("{}"));
+    }
 
     [Theory]
     [InlineData(true)]

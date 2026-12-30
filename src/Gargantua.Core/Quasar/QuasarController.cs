@@ -35,6 +35,7 @@ public sealed class QuasarController : IDisposable
         engine.Stage += _ => Changed?.Invoke();
         watcher.Started += OnStarted;
         watcher.Stopped += OnStopped;
+        watcher.Focus += recorder.MarkFocus;
         watcher.Beat += OnBeat;
     }
 

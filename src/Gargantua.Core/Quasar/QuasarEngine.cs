@@ -11,10 +11,23 @@ public readonly record struct Plan(string? Snapshot, string? Reason, string? Pen
 {
     public static Plan With(string snapshot, string? pending = null) => new(snapshot, null, pending);
     public static Plan Skip(string reason) => new(null, reason);
+
+    // Устройство ещё не трогали: при отказе чтения нельзя откатывать чужое изменение.
+    internal static T Recheck<T>(Func<T> read)
+    {
+        try { return read(); }
+        catch (Exception e) { throw new StageChangedException(e.Message); }
+    }
 }
 
 /// Между подготовкой и применением настройка изменилась сама. Ступень ничего не записывала.
 internal sealed class StageChangedException(string message) : InvalidOperationException(message);
+
+/// При откате драйвер оставил промежуточное значение. В следующий раз сверяемся именно с ним.
+internal sealed class StageRetryException(string message, string snapshot) : InvalidOperationException(message)
+{
+    public string Snapshot { get; } = snapshot;
+}
 
 /// Условия розжига: какая игра, её процесс (0, если ещё не запущена) и настройки.
 public sealed record Ignition(Game? Game, int GamePid, QuasarSettings Settings);
@@ -36,25 +49,42 @@ public sealed class Journal
 {
     public sealed record Entry(string Stage, string Snapshot, DateTime At);
 
+    static readonly JsonSerializerOptions Json = new()
+    {
+        AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+    };
     readonly string _path;
+    byte[]? _saved;
     public IReadOnlyList<Entry> Entries { get; private set; } = [];
-    public string? Error { get; }
+    public string? Error { get; private set; }
     public Journal(string path)
     {
         _path = path;
         try
         {
-            var data = JsonSerializer.Deserialize<List<Entry>>(File.ReadAllBytes(path));
-            if (data is null || data.Any(e => e is null || string.IsNullOrEmpty(e.Stage) || e.Snapshot is null)
+            _saved = File.ReadAllBytes(path);
+            var data = JsonSerializer.Deserialize<List<Entry>>(_saved, Json);
+            if (data is null || data.Any(e => e is null || string.IsNullOrWhiteSpace(e.Stage) || string.IsNullOrWhiteSpace(e.Snapshot) || e.At == default)
                 || data.DistinctBy(e => e.Stage).Count() != data.Count) throw new JsonException();
             Entries = data;
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            if (File.Exists(path + ".new")) Error = "Прервана запись quasar.json.new. Сохраните копию и проверьте журнал квазара перед повторным запуском.";
+        }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
-            Error = "Не удалось прочитать журнал квазара. Сохранил его без изменений.";
+            Error = "Не удалось прочитать quasar.json. Сохраните копию и проверьте журнал квазара перед повторным запуском.";
             Log.Write($"{Error} {e.Message}");
         }
+    }
+
+    // Вложенный снимок проверяем отдельно: остальные ступени всё ещё можно вернуть.
+    internal static T ReadSnapshot<T>(string snapshot) where T : class
+    {
+        try { return JsonSerializer.Deserialize<T>(snapshot, Json) ?? throw new JsonException(); }
+        catch (JsonException e) { throw new InvalidDataException("В quasar.json повреждены данные для возврата настройки.", e); }
     }
 
     public void Put(string stage, string snapshot)
@@ -63,10 +93,24 @@ public sealed class Journal
         Save([.. Entries, new(stage, snapshot, DateTime.UtcNow)]);
     }
 
-    public void Remove(string stage) => Save([.. Entries.Where(e => e.Stage != stage)]);
+    public void Remove(string stage)
+    {
+        var rest = Entries.Where(e => e.Stage != stage).ToList();
+        try { Save(rest); }
+        catch (InvalidOperationException) when (Error is not null)
+        {
+            // Свою настройку уже вернули. Не трогаем чужой файл и не повторяем успешный откат по таймеру.
+            Entries = rest;
+            throw;
+        }
+    }
 
-    internal void Confirm(string stage, string snapshot) =>
-        Save([.. Entries.Select(e => e.Stage == stage ? e with { Snapshot = snapshot } : e)]);
+    internal void Confirm(string stage, string snapshot, bool retry = false)
+    {
+        var next = Entries.Select(e => e.Stage == stage ? e with { Snapshot = snapshot } : e).ToList();
+        if (retry) Entries = next; // При блокировке файла ещё можно повторить возврат в этом процессе.
+        Save(next);
+    }
 
     // Старая сборка управляла фоном. Сохраняем записи без вмешательства в процессы и службы.
     internal void ArchiveLegacy()
@@ -81,11 +125,28 @@ public sealed class Journal
         Log.Write($"Прежние настройки фона оставлены без изменений. Архив: {archive}");
     }
 
+    public string? Check()
+    {
+        if (Error is not null) return Error;
+        try
+        {
+            if (StateFile.Matches(_path, _saved)) return null;
+            return Error = "Файл quasar.json изменился во время работы. Сохраните копию, проверьте журнал и перезапустите программу.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Временная блокировка после возврата значения не должна отменить следующую попытку убрать запись.
+            return $"Не удалось проверить quasar.json. Повторите попытку, когда файл будет доступен. {e.Message}";
+        }
+    }
+
     void Save(List<Entry> entries)
     {
-        if (Error is not null) throw new InvalidOperationException(Error);
-        if (entries.Count == 0) File.Delete(_path);
-        else StateFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(entries));
+        if (Check() is { } error) throw new InvalidOperationException(error);
+        var bytes = entries.Count == 0 ? null : JsonSerializer.SerializeToUtf8Bytes(entries);
+        if (bytes is null) File.Delete(_path);
+        else StateFile.Write(_path, bytes);
+        _saved = bytes;
         Entries = entries;
     }
 }
@@ -97,12 +158,24 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
     Ignition? _now;
 
     public IReadOnlyList<IStage> Stages => stages;
-    public IReadOnlyList<StageReport> Last { get; private set; } = [];
+    public string? JournalError { get { lock (_gate) return journal.Check(); } }
+    public IReadOnlyList<StageReport> Last { get; private set; } = JournalFailures(stages, journal.Error);
     public bool IsOn { get { lock (_gate) return _now is not null; } }
     public Ignition? Now { get { lock (_gate) return _now; } }
 
     /// Остались перемены от прошлого запуска, оборванного сбоем.
     public bool HasLeftovers { get { lock (_gate) return _now is null && journal.Entries.Count > 0; } }
+
+    /// Меню у часов не должно ждать конца калибровки или отката. При включении журнал проверяется ещё раз.
+    public bool CanIgnite
+    {
+        get
+        {
+            if (!_gate.TryEnter()) return false;
+            try { return _now is null && journal.Entries.Count == 0 && journal.Check() is null; }
+            finally { _gate.Exit(); }
+        }
+    }
 
     public event Action<StageReport>? Stage;
 
@@ -111,8 +184,7 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
         lock (_gate)
         {
             if (_now is not null) return Last;
-            if (journal.Error is { } error)
-                return Last = [.. stages.Select(s => new StageReport(s.Id, s.Title, StageStatus.Failed, error))];
+            if (journal.Check() is { } error) return Last = JournalFailures(stages, error);
             if (journal.Entries.Count > 0)
             {
                 var failed = Failures(RevertAll());
@@ -191,11 +263,15 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
     static IReadOnlyList<StageReport> Failures(IEnumerable<StageReport> reports) =>
         [.. reports.Where(r => r.Status == StageStatus.Failed)];
 
+    static List<StageReport> JournalFailures(IReadOnlyList<IStage> steps, string? error) =>
+        error is null ? [] : [.. steps.Select(s => new StageReport(s.Id, s.Title, StageStatus.Failed, error))];
+
     List<StageReport> RevertAll()
     {
+        if (journal.Error is not null && journal.Entries.Count == 0) return JournalFailures(stages, journal.Error);
         var done = new List<StageReport>();
-        try { journal.ArchiveLegacy(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Архив прежнего квазара: {e.Message}"); }
+        try { if (journal.Error is null) journal.ArchiveLegacy(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Log.Write($"Архив прежнего квазара: {e.Message}"); }
         foreach (var entry in journal.Entries.Reverse().ToArray())
         {
             var s = stages.FirstOrDefault(s => s.Id == entry.Stage);
@@ -218,6 +294,15 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
         {
             // Запись остаётся в журнале: попробуем ещё раз при следующем запуске.
             Log.Write($"Ступень {s.Id} не откатилась: {e}");
+            if (e is StageRetryException retry)
+            {
+                try { journal.Confirm(s.Id, retry.Snapshot, retry: true); }
+                catch (Exception error)
+                {
+                    Log.Write($"Не удалось уточнить журнал отката {s.Id}: {error}");
+                    return new(s.Id, s.Title, StageStatus.Failed, $"{e.Message}. Не удалось обновить quasar.json: {error.Message}");
+                }
+            }
             return new(s.Id, s.Title, StageStatus.Failed, e.Message);
         }
     }
@@ -229,6 +314,7 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
         {
             if (_now is not null || journal.Entries.Count != 0)
                 throw new InvalidOperationException("Сначала нужно завершить игровой режим и вернуть настройки");
+            if (journal.Check() is { } error) throw new InvalidOperationException(error);
             var s = stages.Single(item => item.Id == stage);
             var snapshot = capture();
             journal.Put(stage, snapshot);

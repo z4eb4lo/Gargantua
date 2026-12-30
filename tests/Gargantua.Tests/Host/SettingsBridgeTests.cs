@@ -1,6 +1,10 @@
 using System.Text.Json;
 using Gargantua.Core;
+using Gargantua.Core.Devour;
+using Gargantua.Core.Junk;
+using Gargantua.Core.Platform;
 using Gargantua.Core.Quasar;
+using Gargantua.Core.Recorder;
 using Gargantua.Tests.Devour;
 
 namespace Gargantua.Tests.Host;
@@ -18,13 +22,13 @@ public class SettingsBridgeTests : OnDisk
         try
         {
             Home.Folder = Root;
-            using var agent = new Agent(At("Game.exe"));
+            using var agent = new Agent(At("Game.exe")) { Quarantine = new(At("state"), Scanned, At("vault")) };
             await test(agent);
         }
         finally { Home.Folder = saved; }
     }
 
-    static async Task<JsonElement> Ask(Agent agent, string command, bool preview = false)
+    static async Task<JsonElement> Ask(Agent agent, string command, bool preview = false, object? args = null)
     {
         var reply = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var bridge = new Bridge(agent, json =>
@@ -32,8 +36,254 @@ public class SettingsBridgeTests : OnDisk
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.TryGetProperty("reply", out _)) reply.TrySetResult(doc.RootElement.Clone());
         }, _ => { }, preview);
-        bridge.Receive(JsonSerializer.Serialize(new { id = 1, cmd = command, args = new { } }));
+        bridge.Receive(JsonSerializer.Serialize(new { id = 1, cmd = command, args = args ?? new { } }));
         return await reply.Task.WaitAsync(TimeSpan.FromSeconds(10), Stop);
+    }
+
+    [Theory]
+    [InlineData("purge", false)]
+    [InlineData("purge", true)]
+    [InlineData("restore", false)]
+    [InlineData("restore", true)]
+    public async Task Quarantine_requires_the_version_that_was_shown(string command, bool stale)
+    {
+        Put("one", "first");
+        Put("two", "second");
+        var q = new Quarantine(At("state"), Scanned, At("vault"));
+        var batch = q.Swallow(Of(Method.Quarantine, Aim("one"), Aim("two")), out _, stop: Stop);
+        var id = batch.Id;
+        var record = At($@"state\quarantine\{id}.json");
+        await Isolated(async agent =>
+        {
+            var before = (await Ask(agent, "quarantine")).GetProperty("data")[0];
+            object input = new { id };
+            if (stale)
+            {
+                var revision = before.TryGetProperty("revision", out var field) ? field.GetString() : "previous";
+                input = new { id, revision };
+                // Номер и все счётчики прежние. Другой путь одного из файлов требует нового подтверждения.
+                var changed = batch with { Items = [batch.Items[0], batch.Items[1] with { From = At("different") }] };
+                foreach (var path in new[] { record, record + ".bak" }) File.WriteAllText(path, JsonSerializer.Serialize(changed));
+            }
+            var denied = await Ask(agent, command, args: input);
+            Assert.All(batch.Items, i => Assert.True(File.Exists(i.At)));
+            Assert.True(denied.GetProperty("error").ValueKind == JsonValueKind.String ||
+                denied.GetProperty("data").GetProperty(command == "purge" ? "skipped" : "failed").GetArrayLength() > 0);
+            var current = (await Ask(agent, "quarantine")).GetProperty("data")[0].GetProperty("revision").GetString();
+            Assert.False(string.IsNullOrEmpty(current));
+            var result = await Ask(agent, command, args: new { id, revision = current });
+            Assert.Equal(2, result.GetProperty("data").GetProperty(command == "purge" ? "files" : "returned").GetInt32());
+            Assert.Empty(q.List());
+            if (command == "restore") Assert.Equal("second", File.ReadAllText(At(stale ? "different" : "two")));
+        });
+    }
+
+    [Fact]
+    public async Task Forget_only_erases_the_recording_opened_in_the_window()
+    {
+        await Isolated(async agent =>
+        {
+            const string id = "20261230-113012-test";
+            var file = At($@"test-sessions\{id}.json.gz");
+            var first = new Session
+            {
+                Id = id, GameId = "test", GameName = "Проба", Started = DateTime.UtcNow, Seconds = 1,
+                Summary = new(200, 200, 200, 200, 5, 0), Samples = [new() { T = 1, Fps = 200, Front = true }],
+            };
+            agent.Sessions.Save(first);
+            async Task<string?> Revision()
+            {
+                var data = (await Ask(agent, "session", args: new { id })).GetProperty("data");
+                return data.TryGetProperty("revision", out var value) ? value.GetString() : null;
+            }
+            var old = await Revision();
+            var time = File.GetLastWriteTimeUtc(file);
+            File.Move(file, At("first.json.gz"));
+            agent.Sessions.Save(first with { GameName = "Вторая" });
+            File.SetLastWriteTimeUtc(file, time);
+            var bytes = File.ReadAllBytes(file);
+            var changed = await Ask(agent, "forget", args: new { id, revision = old });
+            Assert.True(File.Exists(file), "Стерта запись, появившаяся после открытия предыдущей");
+            Assert.Equal(JsonValueKind.String, changed.GetProperty("error").ValueKind);
+            var missing = await Ask(agent, "forget", args: new { id });
+            Assert.Equal(JsonValueKind.String, missing.GetProperty("error").ValueKind);
+            Assert.Equal(bytes, File.ReadAllBytes(file));
+            var revision = await Revision();
+            Assert.False(string.IsNullOrEmpty(revision));
+            Assert.NotEqual(old, revision);
+            Assert.Empty((await Ask(agent, "forget", args: new { id, revision })).GetProperty("data").EnumerateArray());
+            Assert.False(File.Exists(file));
+            Assert.True(File.Exists(At("first.json.gz")));
+        });
+    }
+
+    [Fact]
+    public async Task Extra_NTFS_data_in_a_recording_is_preserved_even_if_it_was_there_before_opening()
+    {
+        await Isolated(async agent =>
+        {
+            const string id = "stream";
+            var file = At($@"test-sessions\{id}.json.gz");
+            agent.Sessions.Save(new()
+            {
+                Id = id, GameId = "test", GameName = "Проба", Started = DateTime.UtcNow, Seconds = 1,
+                Summary = new(200, 200, 200, 200, 5, 0), Samples = [new() { T = 1, Fps = 200, Front = true }],
+            });
+            File.WriteAllText(file + ":notes", "заметки");
+            var opened = (await Ask(agent, "session", args: new { id })).GetProperty("data");
+            Assert.Equal(id, opened.GetProperty("session").GetProperty("id").GetString());
+            var revision = opened.TryGetProperty("revision", out var value) ? value.GetString() : null;
+            var response = await Ask(agent, "forget", args: new { id, revision });
+            Assert.True(File.Exists(file));
+            Assert.Equal("заметки", File.ReadAllText(file + ":notes"));
+            Assert.Equal(JsonValueKind.String, response.GetProperty("error").ValueKind);
+        });
+    }
+
+    [Fact]
+    public async Task Forget_never_removes_an_unreadable_file_with_an_archive_name()
+    {
+        await Isolated(async agent =>
+        {
+            var file = Put(@"test-sessions\unrelated.json.gz", "не запись");
+            await Ask(agent, "forget", args: new { id = "unrelated", revision = "?" });
+            Assert.True(File.Exists(file));
+            Assert.Equal("не запись", File.ReadAllText(file));
+        });
+    }
+
+    [Fact]
+    public async Task Game_blocks_disk_cleanup_but_allows_returning_quarantined_files()
+    {
+        new AppSettings { Quasar = new() { Auto = [], Record = false } }.Save(At("settings.json"));
+        Put("save", "только для проверки");
+        await Isolated(async agent =>
+        {
+            var q = agent.Quarantine;
+            var batch = q.Swallow(Of(Method.Quarantine, Aim("save")), out _, stop: Stop);
+            var args = new { id = batch.Id, revision = Assert.Single(q.List()).Revision };
+            // События только в памяти. Запись кадров и все автоматические переключения отключены.
+            agent.Watcher.Observe([new(123, 1, "Game.exe", 0, 0, 0, 1, 1, WindowsSession.Id, At("Game.exe"))]);
+            Assert.NotNull(agent.Watcher.Now);
+            Assert.Equal(QuasarMood.Off, agent.Quasar.Mood);
+            var response = await Ask(agent, "purge", args: args);
+            Assert.True(File.Exists(batch.Items[0].At));
+            Assert.Contains("игру", response.GetProperty("error").GetString());
+            Assert.False(agent.IsBusy);
+            Assert.Equal(1, (await Ask(agent, "restore", args: args)).GetProperty("data").GetProperty("returned").GetInt32());
+            Assert.Equal("только для проверки", File.ReadAllText(At("save")));
+        });
+    }
+
+    [Fact]
+    public async Task Game_is_checked_before_the_selected_list_and_a_closed_game_allows_review_again()
+    {
+        new AppSettings { Quasar = new() { Auto = [], Record = false } }.Save(At("settings.json"));
+        await Isolated(agent =>
+        {
+            var p = new ProcessInfo(123, 1, "Game.exe", 0, 0, 0, 1, 1, WindowsSession.Id, At("Game.exe"));
+            string Refusal() => Assert.Throws<InvalidOperationException>(() => agent.Devour(new(default, [], []), _ => { })).Message;
+            agent.Watcher.Observe([p]);
+            Assert.Contains("игру", Refusal());
+            Assert.False(agent.IsBusy);
+            agent.Watcher.Observe([]);
+            Assert.Contains("скан", Refusal());
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Live_sensors_report_the_current_display_even_without_a_new_inspection()
+    {
+        await Isolated(async agent =>
+        {
+            var pulse = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var bridge = new Bridge(agent, json =>
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("event", out var tag) && tag.GetString() == "pulse")
+                    pulse.TrySetResult(doc.RootElement.GetProperty("data").Clone());
+            }, _ => { }, preview: true);
+            var data = await pulse.Task.WaitAsync(TimeSpan.FromSeconds(6), Stop);
+            Assert.True(data.TryGetProperty("screen", out var screen));
+            Assert.True(screen.GetProperty("width").GetInt32() >= 0);
+            Assert.True(screen.GetProperty("height").GetInt32() >= 0);
+            var hz = screen.GetProperty("hz").GetInt32();
+            if (screen.GetProperty("remote").GetBoolean()) Assert.Equal(0, hz);
+            else Assert.True(hz == 0 || hz > 1);
+        });
+    }
+
+    [Fact]
+    public async Task Broken_journal_is_visible_at_startup_and_blocks_permanent_changes()
+    {
+        var path = Put("quasar.json", "{");
+        await Isolated(async agent =>
+        {
+            var q = (await Ask(agent, "hello")).GetProperty("data").GetProperty("quasar");
+            Assert.Contains(q.GetProperty("report").EnumerateArray(),
+                r => r.GetProperty("status").GetString() == "failed" && r.GetProperty("detail").GetString()!.Contains("quasar.json"));
+            // Намеренно несуществующее устройство: запрет должен сработать ещё до поиска починки.
+            Assert.Contains("quasar.json", Assert.Throws<InvalidOperationException>(() => agent.Repair("absent", false)).Message);
+        });
+        Assert.Equal("{", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task Replaced_journal_blocks_a_repair_before_looking_up_the_device()
+    {
+        await Isolated(agent =>
+        {
+            var path = Put("quasar.json", "обрыв");
+            var refusal = Assert.Throws<InvalidOperationException>(() => agent.Repair("absent", false));
+            Assert.Contains("quasar.json", refusal.Message);
+            Assert.Equal("обрыв", File.ReadAllText(path));
+            Assert.False(File.Exists(At("repairs.json")));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData("repair")]
+    [InlineData("undo")]
+    [InlineData("tune")]
+    [InlineData("devour")]
+    public async Task Agent_rechecks_preferences_before_an_operation_even_without_a_window(string command)
+    {
+        // Ни одного объекта очистки или устройства для починки. Оборванная заметка исключает саму калибровку.
+        Put("tuning.txt", "обрыв");
+        await Isolated(agent =>
+        {
+            var path = Put("settings.json", "обрыв");
+            var refusal = Assert.Throws<InvalidOperationException>(() =>
+            {
+                if (command == "tune") agent.Tune(_ => throw new InvalidOperationException("Не должно быть проб"));
+                else if (command == "devour") agent.Devour(new(default, [], []), _ => { });
+                else agent.Repair("absent", command == "undo");
+            });
+            Assert.Contains("settings.json", refusal.Message);
+            Assert.Equal("обрыв", File.ReadAllText(path));
+            Assert.False(File.Exists(At("quasar.json")));
+            Assert.False(agent.IsBusy);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Broken_repair_history_is_explained_before_offering_irreversible_edits()
+    {
+        var path = Put("repairs.json", """{"screen":null}""");
+        await Isolated(async agent =>
+        {
+            var checks = (await Ask(agent, "machine")).GetProperty("data").GetProperty("checks").EnumerateArray().ToArray();
+            Assert.Contains(checks, c => c.GetProperty("why").GetString()!.Contains("repairs.json"));
+            Assert.All(checks, c =>
+            {
+                Assert.False(c.GetProperty("canUndo").GetBoolean());
+                Assert.Equal(JsonValueKind.Null, c.GetProperty("fix").ValueKind);
+            });
+        });
+        Assert.Equal("""{"screen":null}""", File.ReadAllText(path));
     }
 
     [Fact]
@@ -74,6 +324,66 @@ public class SettingsBridgeTests : OnDisk
             Assert.Throws<InvalidOperationException>(agent.Ignite);
             Assert.Equal(QuasarMood.Off, agent.Quasar.Mood);
             return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Preferences_lost_after_launch_block_new_edits_without_overwriting_the_evidence()
+    {
+        var path = At("settings.json");
+        new AppSettings { Ignored = ["0123456789abcdef"] }.Save(path);
+        await Isolated(async agent =>
+        {
+            Assert.Null(agent.Settings.Error);
+            File.WriteAllText(path, "{ обрыв");
+            var hello = (await Ask(agent, "hello")).GetProperty("data");
+            Assert.True(hello.GetProperty("preview").GetBoolean());
+            Assert.Empty(agent.Settings.Quasar.Auto);
+            Assert.False(agent.Settings.Quasar.Record);
+            Assert.Contains("settings.json", (await Ask(agent, "forgive")).GetProperty("error").GetString());
+            Assert.Equal("{ обрыв", File.ReadAllText(path));
+        });
+    }
+
+    [Fact]
+    public async Task An_open_window_is_notified_when_its_settings_become_unavailable()
+    {
+        var path = At("settings.json");
+        new AppSettings { ReducedMotion = true }.Save(path);
+        await Isolated(async agent =>
+        {
+            var lost = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var bridge = new Bridge(agent, json =>
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("event", out var tag) && tag.GetString() == "settingsLost")
+                    lost.TrySetResult(doc.RootElement.GetProperty("data").Clone());
+            }, _ => { }, preview: false);
+            File.WriteAllText(path, "{");
+            var data = await lost.Task.WaitAsync(TimeSpan.FromSeconds(5), Stop);
+            Assert.Contains("settings.json", data.GetProperty("settingsError").GetString());
+            var safe = data.GetProperty("settings");
+            Assert.Empty(safe.GetProperty("quasar").GetProperty("auto").EnumerateArray());
+            Assert.False(safe.GetProperty("quasar").GetProperty("record").GetBoolean());
+            Assert.True(safe.GetProperty("reducedMotion").GetBoolean());
+            Assert.Equal("{", File.ReadAllText(path));
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_a_trusted_window_can_still_request_rollback_after_settings_loss(bool debug)
+    {
+        Put("settings.json", "{");
+        await Isolated(async agent =>
+        {
+            var hello = (await Ask(agent, "hello", debug)).GetProperty("data");
+            Assert.True(hello.GetProperty("preview").GetBoolean());
+            // С выключенным профилем команда ничего не записывает.
+            var response = await Ask(agent, "extinguish", debug);
+            Assert.Equal(!debug, response.GetProperty("error").ValueKind == JsonValueKind.Null);
+            Assert.Equal(!debug, hello.GetProperty("canExtinguish").GetBoolean());
         });
     }
 

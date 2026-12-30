@@ -49,8 +49,12 @@ public static unsafe partial class PowerPlans
     public static bool Exists(Guid scheme)
     {
         uint size = 0;
-        const uint moreData = 234;
-        return PowerReadFriendlyName(0, &scheme, null, null, null, ref size) is 0 or moreData && size > 0;
+        const uint missing = 2, moreData = 234;
+        var result = PowerReadFriendlyName(0, &scheme, null, null, null, ref size);
+        if (result == missing) return false;
+        if (result != moreData) Check(result);
+        if (size == 0) throw new InvalidDataException("Windows не сообщила имя плана питания");
+        return true;
     }
 
     public static void Write(Guid scheme, Guid group, Guid setting, uint value) => Check(PowerWriteACValueIndex(0, &scheme, &group, &setting, value));

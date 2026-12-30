@@ -69,12 +69,9 @@ public sealed class UpdateLeftovers : IDetector
 }
 
 /// Хвосты удалённых игр Steam: папки без манифеста, чужие шейдеры, мастерская несуществующих игр.
-public sealed partial class GameTails : IDetector
+public sealed class GameTails : IDetector
 {
     const long WholeGame = 1L << 30;
-
-    [GeneratedRegex("\"installdir\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase)]
-    private static partial Regex InstallDir();
 
     public string Label => "Хвосты удалённых игр";
 
@@ -91,7 +88,7 @@ public sealed partial class GameTails : IDetector
                 var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var readable = true;
                 foreach (var m in manifests)
-                    if (InstallDir().Match(x.Facts.ReadText(m.Path) ?? "") is { Success: true } hit) dirs.Add(hit.Groups[1].Value);
+                    if (Quasar.GameLibrary.SteamManifest(m.Path, x.Facts.ReadText(m.Path)) is { } game) dirs.Add(game.Dir);
                     else readable = false;
                 if (!readable) continue; // хоть один манифест не прочитан: рисковать живой игрой нельзя
 

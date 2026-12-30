@@ -29,6 +29,7 @@ public sealed record QuasarSettings
 
 public sealed record AppSettings
 {
+    byte[]? _saved;
     [JsonRequired]
     public QuasarSettings Quasar { get; init; } = new();
     [JsonRequired]
@@ -50,8 +51,11 @@ public sealed record AppSettings
     {
         try
         {
-            var value = JsonSerializer.Deserialize<AppSettings>(File.ReadAllBytes(path), Json);
-            return value is not null && value.Valid() ? value : throw new JsonException("Неверные значения настроек");
+            var bytes = File.ReadAllBytes(path);
+            var value = JsonSerializer.Deserialize<AppSettings>(bytes, Json);
+            if (value is null || !value.Valid()) throw new JsonException("Неверные значения настроек");
+            value._saved = bytes;
+            return value;
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -77,9 +81,20 @@ public sealed record AppSettings
         && !Quasar.Off.Any(string.IsNullOrWhiteSpace) && !Quasar.Auto.Any(string.IsNullOrWhiteSpace)
         && Ignored is not null && !Ignored.Any(string.IsNullOrWhiteSpace);
 
+    public AppSettings Check(string path)
+    {
+        if (Error is not null) return this;
+        try { if (StateFile.Matches(path, _saved)) return this; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"Проверка настроек: {e.Message}"); }
+        return ReadOnly("Файл settings.json изменился или недоступен.") with { ReducedMotion = ReducedMotion };
+    }
+
     public void Save(string path)
     {
-        if (Error is not null || !Valid()) throw new InvalidOperationException(Error ?? "Неверные значения настроек. Файл не изменён.");
-        StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(this, Json));
+        if (Check(path).Error is { } error) throw new InvalidOperationException(error);
+        if (!Valid()) throw new InvalidOperationException("Неверные значения настроек. Файл не изменён.");
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(this, Json);
+        StateFile.Write(path, bytes);
+        _saved = bytes;
     }
 }

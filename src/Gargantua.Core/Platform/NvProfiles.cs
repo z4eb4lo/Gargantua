@@ -10,9 +10,19 @@ public sealed class NvApiException(string call, int code) : Exception($"{call}: 
 /// Значение настройки профиля. Own = задано в самом профиле, а не унаследовано и не заводское.
 public readonly record struct NvSetting(uint Value, bool Own, bool Factory);
 
+public interface INvProfiles : IDisposable
+{
+    nint Base();
+    nint ForApp(string exe);
+    NvSetting? Get(nint profile, uint setting);
+    void Set(nint profile, uint setting, uint value);
+    void Reset(nint profile, uint setting);
+    void Save();
+}
+
 /// Профили драйвера NVIDIA: те же, что в «Панели управления NVIDIA» → «Параметры 3D».
 /// Настройка записывается в базу драйвера и действует со следующего запуска игры.
-public sealed unsafe class NvProfiles : IDisposable
+public sealed unsafe class NvProfiles : INvProfiles
 {
     /// Режим управления электропитанием: 0 адаптивный, 1 максимальная производительность, 5 оптимальный (заводской).
     public const uint PowerMode = 0x1057EB71;
@@ -75,25 +85,6 @@ public sealed unsafe class NvProfiles : IDisposable
         var code = ((delegate* unmanaged[Cdecl]<nint, char*, nint*, void*, int>)Query(0xEEE566B2))(_session, name, &p, app);
         if (code is ExecutableNotFound) return 0;
         Check("FindApplicationByName", code);
-        return p;
-    }
-
-    /// Профиль игры: существующий либо новый с этим именем.
-    public nint Ensure(string exe, string profileName)
-    {
-        if (ForApp(exe) is var known and not 0) return known;
-        var info = stackalloc byte[ProfileSize];
-        new Span<byte>(info, ProfileSize).Clear();
-        *(uint*)info = ProfileSize | 1u << 16;
-        Put((char*)(info + 4), profileName);
-        nint p;
-        Check("CreateProfile", ((delegate* unmanaged[Cdecl]<nint, void*, nint*, int>)Query(0xCC176068))(_session, info, &p));
-
-        var app = stackalloc byte[AppSize];
-        new Span<byte>(app, AppSize).Clear();
-        *(uint*)app = AppSize | 4u << 16;
-        Put((char*)(app + 8), exe);
-        Check("CreateApplication", ((delegate* unmanaged[Cdecl]<nint, nint, void*, int>)Query(0x4347A9DE))(_session, p, app));
         return p;
     }
 

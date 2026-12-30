@@ -59,6 +59,17 @@ public class BenchTests : OnDisk
     }
 
     [Fact]
+    public void An_interrupted_first_benchmark_keeps_the_only_copy()
+    {
+        var interrupted = Put("bench.json.new", "первый результат");
+        var path = At("bench.json");
+        var store = new BenchStore(path);
+        Assert.Throws<InvalidOperationException>(() => store.Add(Sample(2)));
+        Assert.False(File.Exists(path));
+        Assert.Equal("первый результат", File.ReadAllText(interrupted));
+    }
+
+    [Fact]
     public void When_a_previous_result_cannot_be_read_a_new_result_does_not_replace_it()
     {
         var path = At("bench.json");

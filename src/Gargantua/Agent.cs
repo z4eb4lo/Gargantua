@@ -30,11 +30,12 @@ public sealed class Agent : IDisposable
     public GameWatcher Watcher { get; }
     public SessionRecorder Recorder { get; }
     public QuasarController Quasar { get; }
-    public Quarantine Quarantine { get; } = new(Home.Folder);
+    public Quarantine Quarantine { get; internal init; } = new(Home.Folder);
     public SessionStore Sessions { get; }
     public BenchStore Measurements { get; } = new(Home.At("bench.json"));
     public Repairs Repairs { get; }
-    public AppSettings Settings { get; private set; }
+    AppSettings _settings;
+    public AppSettings Settings { get { lock (_gate) return _settings = _settings.Check(_settingsPath); } }
     public ScanResult? Scan { get; private set; }
     public DevourReport? LastMeal { get; private set; }
 
@@ -43,7 +44,7 @@ public sealed class Agent : IDisposable
     {
         _standIn = standIn is null ? null : new("genshin", "Тестовая игра", Path.GetDirectoryName(standIn)!, [Path.GetFileName(standIn)], "проверка");
         Sessions = new(Home.At(_standIn is null ? "sessions" : "test-sessions", ""));
-        Settings = AppSettings.Load(_settingsPath);
+        _settings = AppSettings.Load(_settingsPath);
         Gpu = Nvml.Open();
         Sensors = new(Gpu);
         Watcher = new(Library);
@@ -55,7 +56,7 @@ public sealed class Agent : IDisposable
         Quasar = new(engine, Watcher, Recorder, () => Settings.Quasar);
         Repairs = new(
         [
-            new GpuIdleRepair(() => [.. Library().SelectMany(g => g.Processes.Select(p => (p.ToLowerInvariant(), g.Name)))]),
+            new GpuIdleRepair(Library),
             new RegistryRepair("hags", MachineReader.GraphicsKey, "HwSchMode", 2),
             new RegistryRepair("trim", MachineReader.FileSystemKey, "DisableDeleteNotification", 0),
             new ScreenRepair(),
@@ -80,7 +81,7 @@ public sealed class Agent : IDisposable
         {
             var next = edit(Settings);
             next.Save(_settingsPath);
-            Settings = next;
+            _settings = next;
         }
     }
 
@@ -110,9 +111,14 @@ public sealed class Agent : IDisposable
     public void StopCurrent() { lock (_gate) _busy?.Cancel(); }
     public bool IsBusy { get { lock (_gate) return _busy is not null; } }
 
-    public void Ignite() => Alone("включение квазара", stop =>
+    void RequireSettings()
     {
         if (Settings.Error is { } error) throw new InvalidOperationException(error);
+    }
+
+    public void Ignite() => Alone("включение квазара", stop =>
+    {
+        RequireSettings();
         stop.ThrowIfCancellationRequested();
         Quasar.IgniteByHand();
         return true;
@@ -120,6 +126,8 @@ public sealed class Agent : IDisposable
 
     public void Repair(string id, bool undo) => Alone("настройка железа", _ =>
     {
+        RequireSettings();
+        if (Quasar.Engine.JournalError is { } error) throw new InvalidOperationException(error);
         if (Watcher.Now is not null) throw new InvalidOperationException("Перед настройкой железа закройте игру");
         if (Quasar.Mood != QuasarMood.Off || Quasar.Engine.HasLeftovers)
             throw new InvalidOperationException("Сначала погасите квазар и дождитесь возврата настроек");
@@ -127,7 +135,14 @@ public sealed class Agent : IDisposable
         return true;
     });
 
-    public ScanResult RunScan(Action<ScanProgress> report) => Alone("скан дисков", stop =>
+    internal T DiskWork<T>(string what, Func<CancellationToken, T> work) => Alone(what, stop =>
+    {
+        if (Watcher.Now is not null) throw new InvalidOperationException("Перед поиском или очисткой закройте игру");
+        stop.ThrowIfCancellationRequested();
+        return work(stop);
+    });
+
+    public ScanResult RunScan(Action<ScanProgress> report) => DiskWork("скан дисков", stop =>
     {
         var ignored = Settings.Ignored;
         Scan = null;
@@ -143,8 +158,9 @@ public sealed class Agent : IDisposable
         GC.Collect(2, GCCollectionMode.Aggressive, true, true);
     }
 
-    public DevourReport Devour(CleanupRequest request, Action<DevourProgress> report) => Alone("поглощение", stop =>
+    public DevourReport Devour(CleanupRequest request, Action<DevourProgress> report) => DiskWork("поглощение", stop =>
     {
+        RequireSettings();
         var scan = Scan ?? throw new InvalidOperationException("Сначала нужен скан");
         var chosen = request.Resolve(scan);
         Log.Write($"Подтверждён выбор для скана {scan.At:O}: {string.Join(", ", chosen.Select(f => $"{f.Method}:{f.Id}"))}");
@@ -192,6 +208,8 @@ public sealed class Agent : IDisposable
     /// Калибровка помнит о себе на диске: если компьютер на ней повиснет, следующая попытка обойдёт опасную точку.
     public TuneResult Tune(Action<TuneStep> report) => Alone("калибровка видеокарты", stop =>
     {
+        RequireSettings();
+        if (Quasar.Engine.JournalError is { } error) throw new InvalidOperationException(error);
         if (Gpu is null) throw new InvalidOperationException("Видеокарта NVIDIA не найдена");
         if (Quasar.Mood != QuasarMood.Off) throw new InvalidOperationException("Сначала погасите квазар: он держит частоты под собой");
         if (Watcher.Now is not null) throw new InvalidOperationException("Перед калибровкой закройте игру");

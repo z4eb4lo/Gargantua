@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Gargantua.Core.Audit;
 using Gargantua.Core.Platform;
 
@@ -79,6 +80,21 @@ public class QuietCardTests
 
     [Fact]
     public void No_card_no_numbers() => Assert.Equal((0.0, 0), MachineReader.Quiet([], null));
+
+    [Fact]
+    public void Missing_power_limits_are_null_in_the_inspection()
+    {
+        var m = MachineReader.Read(null, []);
+        Assert.Null(m.Gpu);
+        Assert.Equal(JsonValueKind.Null, JsonSerializer.SerializeToElement(m.GpuPower).ValueKind);
+    }
+
+    [Fact]
+    public void Failed_readings_do_not_pull_the_average_to_zero_or_replace_a_live_measurement()
+    {
+        Assert.Equal((51.0, 0), MachineReader.Quiet([At(51, 0), At(0, 0)], null));
+        Assert.Equal((91.0, 52), MachineReader.Quiet([At(90, 50), At(92, 54)], At(0, 0)));
+    }
 }
 
 public class AuditorTests
@@ -88,7 +104,7 @@ public class AuditorTests
         CpuName = "Intel Core i5-11400F", Cores = 6, Threads = 12,
         Firmware = new("1.D0", new(2024, 7, 10), "MSI", "MAG B560M MORTAR", [Stick("ChannelA-DIMM0"), Stick("ChannelB-DIMM0")]),
         Gpu = new("NVIDIA GeForce RTX 5050", "621.40", "98.07", 4, 8, 4, 16, 8L << 30, 8L << 30, 3090, 10001),
-        GpuPower = new(110, 140, 130, 130), GpuWatts = 11, GpuLoad = 0, GlobalPowerMode = null, HardwareScheduling = true, GpuMessageInterrupts = true,
+        GpuPower = new(110, 140, 130, 130), GpuWatts = 11, GpuLoad = 0, GlobalPowerMode = new(NvProfiles.PowerOptimal, false, true), HardwareScheduling = true, GpuMessageInterrupts = true,
         Screen = new(2560, 1440, 260), BestHz = 260, Trim = true, GameMode = true,
         Disks = [new(0, "KINGSTON SKC3000", DiskKind.Nvme, 1L << 40, "E", new(45, 5521, 99, 18L << 40, 0))],
         Volumes = [new('E', 1L << 40, 200L << 30)], GameDrive = 'E',
@@ -103,6 +119,35 @@ public class AuditorTests
         Assert.DoesNotContain(Auditor.Judge(Healthy), c => c.Grade is Grade.Warn or Grade.Bad);
 
     [Fact]
+    public void An_unavailable_driver_profile_is_not_reported_as_a_good_power_setting()
+    {
+        var c = Get(Healthy with { GlobalPowerMode = null }, "gpu-idle")!;
+        Assert.Equal(Grade.Note, c.Grade);
+        Assert.Null(c.Fix);
+        Assert.Contains("профил", c.Why, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void No_claim_about_idle_power_without_a_sensor()
+    {
+        var c = Get(Healthy with { GlobalPowerMode = new(NvProfiles.PowerMax, true, false), GpuWatts = 0 }, "gpu-idle")!;
+        Assert.DoesNotContain("0 Вт", c.Value);
+        Assert.Equal(Grade.Bad, c.Grade);
+    }
+
+    [Theory]
+    [InlineData("gpu-link")]
+    [InlineData("rebar")]
+    public void Missing_gpu_identification_data_cannot_confirm_or_rule_out_a_bottleneck(string id)
+    {
+        var card = Healthy.Gpu! with { PcieMaxWidth = 0, PcieWidth = 0, PcieMaxGen = 0, Bar1 = 0, Vram = 0 };
+        var check = Get(Healthy with { Gpu = card }, id)!;
+        Assert.Equal(Grade.Note, check.Grade);
+        Assert.Null(check.Fix);
+        Assert.DoesNotContain("×0", check.Value);
+    }
+
+    [Fact]
     public void Card_that_never_rests_is_reported_with_its_real_consumption()
     {
         var c = Get(Healthy with { GlobalPowerMode = new(NvProfiles.PowerMax, true, false), GpuWatts = 51 }, "gpu-idle")!;
@@ -110,6 +155,23 @@ public class AuditorTests
         Assert.Equal(Grade.Bad, c.Grade);
         Assert.Contains("51 Вт", c.Value);
         Assert.NotNull(c.Fix);
+    }
+
+    [Fact]
+    public void Without_an_installed_game_the_gpu_check_cannot_offer_a_transfer_to_its_profile()
+    {
+        var c = Get(Healthy with { GlobalPowerMode = new(NvProfiles.PowerMax, true, false), GameDrive = null }, "gpu-idle")!;
+        Assert.Null(c.Fix);
+        Assert.Equal(Grade.Bad, c.Grade);
+    }
+
+    [Fact]
+    public void Idle_profile_explains_the_effect_on_other_programs_before_confirmation()
+    {
+        var c = Get(Healthy with { GlobalPowerMode = new(NvProfiles.PowerMax, true, false) }, "gpu-idle")!;
+        Assert.Contains("Genshin", c.Why);
+        Assert.NotEmpty(c.Warning!);
+        Assert.Contains("друг", c.Warning!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -237,10 +299,71 @@ public class RepairsTests : IDisposable
     sealed class Knob(string value) : IRepair
     {
         public string Value = value;
+        public bool Stuck;
         public string Id => "knob";
         public string Capture() => Value;
-        public void Apply() => Value = "починено";
-        public void Undo(string was) => Value = was;
+        public void Apply(string snapshot) => Value = "починено";
+        public void Undo(string was) { if (!Stuck) Value = was; }
+    }
+
+    [Fact]
+    public void A_registry_string_cannot_be_saved_as_an_integer_to_restore()
+    {
+        var r = new RegistryRepair("read-only", @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", 0);
+        Assert.Throws<InvalidOperationException>(() => r.Capture());
+    }
+
+    [Fact]
+    public void A_silent_failure_to_restore_preserves_the_original_for_a_retry()
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        var knob = new Knob("исходное");
+        var r = new Repairs([knob], path);
+        r.Fix("knob");
+        knob.Stuck = true;
+        Assert.Throws<InvalidOperationException>(() => r.Undo("knob"));
+        Assert.True(r.CanUndo("knob"));
+        knob.Stuck = false;
+        var later = new Repairs([knob], path);
+        later.Undo("knob");
+        Assert.Equal("исходное", knob.Value);
+        Assert.False(later.CanUndo("knob"));
+    }
+
+    [Theory]
+    [InlineData("gpu-idle", "{}")]
+    [InlineData("gpu-idle", """{"Games":{"genshinimpact.exe":null}}""")]
+    [InlineData("gpu-idle", """{"Base":1,"Games":null}""")]
+    [InlineData("gpu-idle", """{"Base":1,"Games":{"old.exe":0,"old.exe":1}}""")]
+    [InlineData("gpu-idle", """{"Base":1,"Games":{"":1}}""")]
+    [InlineData("gpu-idle", """{"Base":1,"Games":{"x.exe":0,"X.exe":1}}""")]
+    [InlineData("gpu-idle", """{"Base":6,"Games":{"genshinimpact.exe":0}}""")]
+    [InlineData("gpu-idle", """{"Base":1,"Games":{"genshinimpact.exe":4294967295}}""")]
+    [InlineData("screen", "0")]
+    [InlineData("screen", "нет")]
+    [InlineData("screen", "2147483647")]
+    [InlineData("screen", """{"Width":2560,"Height":1440,"Hz":60,"Remote":true}""")]
+    [InlineData("screen", """{"Width":0,"Height":1440,"Hz":60}""")]
+    [InlineData("screen", """{"Width":2560,"Height":1440,"Hz":60,"Hz":144}""")]
+    [InlineData("screen", """{"Width":2560,"Height":1440}""")]
+    [InlineData("hags", "не число")]
+    [InlineData("hags", "-1")]
+    [InlineData("hags", "42")]
+    [InlineData("trim", "100")]
+    [InlineData("trim", "4294967296")]
+    public void Malformed_device_state_cannot_be_offered_for_undo(string id, string previous)
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        Directory.CreateDirectory(_folder);
+        var json = JsonSerializer.Serialize(new Dictionary<string, string> { [id] = previous });
+        File.WriteAllText(path, json);
+        // Только загрузка; к устройствам и реестру не обращаемся.
+        IRepair[] choices = [new GpuIdleRepair(() => []), new ScreenRepair(),
+            new RegistryRepair("hags", "", "", 2), new RegistryRepair("trim", "", "", 0)];
+        var r = new Repairs(choices, path);
+        Assert.False(r.CanUndo(id));
+        Assert.Contains("repairs.json", r.Error!);
+        Assert.Equal(json, File.ReadAllText(path));
     }
 
     [Fact]
@@ -269,6 +392,54 @@ public class RepairsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => r.Fix("knob"));
         Assert.Equal("исходное", knob.Value);
         Assert.Equal("{ оборвано", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void An_interrupted_first_backup_is_not_replaced_by_a_new_fix()
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(path + ".new", "единственная копия");
+        var knob = new Knob("сейчас");
+        var r = new Repairs([knob], path);
+        Assert.Throws<InvalidOperationException>(() => r.Fix("knob"));
+        Assert.Equal("сейчас", knob.Value);
+        Assert.Equal("единственная копия", File.ReadAllText(path + ".new"));
+        Assert.False(File.Exists(path));
+    }
+
+    [Theory]
+    [InlineData("""{"knob":"исходное","knob":"чужое"}""")]
+    [InlineData("""{"knob":null}""")]
+    [InlineData("""{"knob":"  "}""")]
+    [InlineData("""{"":"исходное"}""")]
+    public void Unusable_previous_state_cannot_be_applied_or_replaced(string text)
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(path, text);
+        var knob = new Knob("сейчас");
+        var r = new Repairs([knob], path);
+        Assert.False(r.CanUndo("knob"));
+        Assert.Throws<InvalidOperationException>(() => r.Fix("knob"));
+        Assert.Throws<InvalidOperationException>(() => r.Undo("knob"));
+        Assert.Equal("сейчас", knob.Value);
+        Assert.Equal(text, File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Changes_to_the_backup_after_startup_do_not_silently_disappear(bool cancel)
+    {
+        var path = Path.Combine(_folder, "repairs.json");
+        var knob = new Knob("исходное");
+        var r = new Repairs([knob], path);
+        r.Fix("knob");
+        File.WriteAllText(path, """{"knob":"другая копия"}""");
+        Assert.Throws<InvalidOperationException>(() => { if (cancel) r.Undo("knob"); else r.Fix("knob"); });
+        Assert.Equal("починено", knob.Value);
+        Assert.Equal("""{"knob":"другая копия"}""", File.ReadAllText(path));
     }
 
     [Fact]

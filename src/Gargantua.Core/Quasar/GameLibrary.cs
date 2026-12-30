@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Gargantua.Core.Devour;
 using Microsoft.Win32;
 
 namespace Gargantua.Core.Quasar;
@@ -24,6 +25,28 @@ public static partial class GameLibrary
 
     /// Не игры, хотя и лежат в Steam.
     static readonly HashSet<string> Tools = new(StringComparer.OrdinalIgnoreCase) { "228980", "365670", "431960", "1070560", "1391110", "1628350", "993090" };
+    static readonly char[] Invalid = Path.GetInvalidFileNameChars();
+
+    static bool Component(string value) => !string.IsNullOrWhiteSpace(value) && !value.EndsWith('.') && !value.EndsWith(' ')
+        && value.IndexOfAny(Invalid) < 0;
+
+    static string? LocalFolder(string path)
+    {
+        var folder = path.Replace('/', '\\').TrimEnd('\\');
+        return PathGuard.Local(folder) ? folder : null;
+    }
+
+    static string? Read(string file)
+    {
+        try { return new FileInfo(file) is { Exists: true, Length: < 4 << 20 } ? File.ReadAllText(file) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    static string[] Files(string folder, string mask)
+    {
+        try { return Directory.Exists(folder) ? Directory.GetFiles(folder, mask) : []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+    }
 
     public static List<Game> Find()
     {
@@ -47,23 +70,50 @@ public static partial class GameLibrary
     static IEnumerable<Game> FromSteam()
     {
         using var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-        if (k?.GetValue("SteamPath") is not string steam) yield break;
-        var index = Path.Combine(steam, @"steamapps\libraryfolders.vdf");
-        if (!File.Exists(index)) yield break;
-        var libraries = Vdf().Matches(File.ReadAllText(index)).Where(m => m.Groups["k"].Value == "path")
-            .Select(m => m.Groups["v"].Value.Replace(@"\\", @"\")).Append(steam).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase);
+        return k?.GetValue("SteamPath") is string steam ? SteamGames(steam) : [];
+    }
+
+    internal static IEnumerable<Game> SteamGames(string steam)
+    {
+        if (LocalFolder(steam) is not { } root) yield break;
+        var index = Read(Path.Combine(root, @"steamapps\libraryfolders.vdf"));
+        var libraries = Vdf().Matches(index ?? "").Where(m => m.Groups["k"].Value.Equals("path", StringComparison.OrdinalIgnoreCase))
+            .Select(m => LocalFolder(m.Groups["v"].Value.Replace(@"\\", @"\"))).OfType<string>()
+            .Append(root).Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var library in libraries)
         {
             var apps = Path.Combine(library, "steamapps");
-            if (!Directory.Exists(apps)) continue;
-            foreach (var manifest in Directory.EnumerateFiles(apps, "appmanifest_*.acf"))
+            foreach (var manifest in Files(apps, "appmanifest_*.acf"))
             {
-                var fields = Vdf().Matches(File.ReadAllText(manifest)).GroupBy(m => m.Groups["k"].Value.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Groups["v"].Value);
-                if (!fields.TryGetValue("installdir", out var dir) || !fields.TryGetValue("appid", out var id) || Tools.Contains(id)) continue;
-                var folder = Path.Combine(apps, "common", dir);
-                if (Directory.Exists(folder)) yield return new($"steam-{id}", fields.GetValueOrDefault("name", dir), folder, [], "Steam");
+                if (SteamManifest(manifest, Read(manifest)) is not { Id: { } id } game || Tools.Contains(id)) continue;
+                var folder = Path.Combine(apps, "common", game.Dir);
+                if (Directory.Exists(folder)) yield return new($"steam-{id}", game.Name, folder, [], "Steam");
             }
         }
+    }
+
+    // Без номера можно защитить папку от очистки, но нельзя включать профиль по имени файла.
+    internal static (string? Id, string Dir, string Name)? SteamManifest(string path, string? text)
+    {
+        string? id = null, dir = null, name = null;
+        foreach (Match m in Vdf().Matches(text ?? ""))
+        {
+            var value = m.Groups["v"].Value;
+            switch (m.Groups["k"].Value.ToLowerInvariant())
+            {
+                case "appid":
+                    if (id is not null || !uint.TryParse(value, out var n) || n == 0 || value != n.ToString()
+                        || !Path.GetFileName(path).Equals($"appmanifest_{value}.acf", StringComparison.OrdinalIgnoreCase)) return null;
+                    id = value;
+                    break;
+                case "installdir":
+                    if (dir is not null || !Component(value)) return null;
+                    dir = value;
+                    break;
+                case "name": name ??= value; break;
+            }
+        }
+        return dir is null ? null : (id, dir, string.IsNullOrWhiteSpace(name) ? dir : name);
     }
 
     static IEnumerable<Game> FromRiot()
@@ -81,18 +131,32 @@ public static partial class GameLibrary
         }
     }
 
-    static IEnumerable<Game> FromEpic()
+    static IEnumerable<Game> FromEpic() =>
+        EpicGames(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\EpicGamesLauncher\Data\Manifests"));
+
+    internal static IEnumerable<Game> EpicGames(string dir)
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\EpicGamesLauncher\Data\Manifests");
-        if (!Directory.Exists(dir)) yield break;
-        foreach (var file in Directory.EnumerateFiles(dir, "*.item"))
+        foreach (var file in Files(dir, "*.item"))
+            if (Read(file) is { } text && EpicGame(text) is { } game) yield return game;
+    }
+
+    static Game? EpicGame(string text)
+    {
+        try
         {
-            using var json = JsonDocument.Parse(File.ReadAllText(file));
+            using var json = JsonDocument.Parse(text, new() { AllowDuplicateProperties = false });
             var r = json.RootElement;
-            string Text(string name) => r.TryGetProperty(name, out var v) ? v.GetString() ?? "" : "";
-            if (Directory.Exists(Text("InstallLocation")))
-                yield return new($"epic-{Text("AppName")}", Text("DisplayName"), Path.GetFullPath(Text("InstallLocation")), [Path.GetFileName(Text("LaunchExecutable"))], "Epic");
+            if (r.ValueKind != JsonValueKind.Object) return null;
+            string Text(string name) => r.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+            var id = Text("AppName");
+            var name = Text("DisplayName");
+            var exe = Text("LaunchExecutable").Replace('/', '\\');
+            if (!Component(id) || string.IsNullOrWhiteSpace(name) || LocalFolder(Text("InstallLocation")) is not { } folder
+                || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !exe.Split('\\').All(Component)
+                || !File.Exists(Path.Combine(folder, exe))) return null;
+            return new($"epic-{id}", name, folder, [Path.GetFileName(exe)], "Epic");
         }
+        catch (JsonException) { return null; }
     }
 
     static IEnumerable<Game> FromRoblox()

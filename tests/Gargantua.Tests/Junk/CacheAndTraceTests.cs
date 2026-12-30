@@ -190,6 +190,19 @@ public class GameTailsTests
     [Fact]
     public void Library_without_any_manifest_is_unreadable_not_empty() =>
         Assert.Empty(new Scene().File($@"{Apps}\common\Game\data.pak", 200 * MB).Run(new GameTails()));
+
+    [Theory]
+    [InlineData("\"appid\" \"570\" \"installdir\" \"Другой\" \"installdir\" \"Игра\"")]
+    [InlineData("\"appid\" \"840\" \"installdir\" \"Игра\"")]
+    [InlineData("\"appid\" \"570\" \"installdir\" \"..\"")]
+    [InlineData("\"appid\" \"570\" \"installdir\" \"Игра\\..\"")]
+    public void An_ambiguous_manifest_is_not_evidence_of_uninstallation(string text)
+    {
+        var files = new Scene().Text($@"{Apps}\appmanifest_570.acf", text)
+            .File($@"{Apps}\common\Игра\saves\slot.sav", 8 * MB)
+            .File($@"{Apps}\workshop\content\840\mod.bin", 8 * MB);
+        Assert.Empty(files.Run(new GameTails()));
+    }
 }
 
 public class ColdGiantsTests

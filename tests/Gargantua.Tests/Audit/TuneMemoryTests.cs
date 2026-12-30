@@ -46,11 +46,39 @@ public sealed class TuneMemoryTests : IDisposable
         Assert.Equal((225, 1800), Limits(new(Note)));
     }
 
-    [Fact]
-    public void Damaged_note_does_not_prevent_the_calibration()
+    [Theory]
+    [InlineData("что-то оборвано")]
+    [InlineData("225 0 0")]
+    [InlineData("225 0 0 x")]
+    [InlineData("-45 0")]
+    [InlineData("0 999999")]
+    [InlineData("0 0 370 0")]
+    [InlineData("")]
+    public void A_damaged_record_of_a_crash_blocks_a_new_trial_and_stays_intact(string text)
     {
-        File.WriteAllText(Note, "что-то оборвано");
+        File.WriteAllText(Note, text);
+        var error = Assert.Throws<InvalidOperationException>(() => new TuneMemory(Note));
+        Assert.Contains("tuning.txt", error.Message);
+        Assert.Equal(text, File.ReadAllText(Note));
+    }
 
-        Assert.Equal((0, 0), Limits(new(Note)));
+    [Fact]
+    public void An_interrupted_first_note_is_not_a_clean_slate()
+    {
+        File.WriteAllText(Note + ".new", "0 0 225 0");
+        Assert.Throws<InvalidOperationException>(() => new TuneMemory(Note));
+        Assert.Equal("0 0 225 0", File.ReadAllText(Note + ".new"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Subsequent_probes_and_cleanup_do_not_replace_another_failure_note(bool nextProbe)
+    {
+        var m = new TuneMemory(Note);
+        m.Trying(45, 0);
+        File.WriteAllText(Note, "0 0 0 900");
+        Assert.Throws<InvalidOperationException>(() => { if (nextProbe) m.Trying(90, 0); else m.Survived(); });
+        Assert.Equal("0 0 0 900", File.ReadAllText(Note));
     }
 }

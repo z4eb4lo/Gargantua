@@ -3,7 +3,7 @@ using Microsoft.Win32;
 
 namespace Gargantua.Core.Platform;
 
-public readonly record struct CpuReading(int Load, int Peak, int Mhz, int[] Threads);
+public readonly record struct CpuReading(int? Load, int? Peak, int Mhz, int[] Threads);
 
 /// Счётчики производительности Windows (PDH) по английским именам: русская система их понимает.
 public sealed unsafe partial class Counter : IDisposable
@@ -32,7 +32,8 @@ public sealed unsafe partial class Counter : IDisposable
     public double Next()
     {
         if (_counter == 0 || PdhCollectQueryData(_query) != 0) return 0;
-        return PdhGetFormattedCounterValue(_counter, AsDouble | NoCap, 0, out var v) == 0 ? v.Number : 0;
+        return PdhGetFormattedCounterValue(_counter, AsDouble | NoCap, 0, out var v) == 0 &&
+            v.Status <= 1 && double.IsFinite(v.Number) ? v.Number : 0;
     }
 
     /// То же по каждому экземпляру («\GPU Engine(*)\…»).
@@ -68,36 +69,44 @@ public sealed unsafe partial class CpuMeter : IDisposable
     [LibraryImport("ntdll")]
     private static partial int NtQuerySystemInformation(int kind, void* buffer, int size, out int needed);
 
+    [LibraryImport("kernel32")]
+    private static partial uint GetActiveProcessorCount(ushort group);
+
+    // У процесса может быть меньше доступных потоков, чем у машины, чьи счётчики читаем.
+    internal static int LogicalProcessors { get; } = GetActiveProcessorCount(ushort.MaxValue) is > 0 and var n ? (int)n : Environment.ProcessorCount;
+
     readonly Counter _performance = new(@"\Processor Information(_Total)\% Processor Performance");
-    readonly int _threads = Environment.ProcessorCount;
-    (long Idle, long Total)[] _before;
+    (long Idle, long Total)[] _before = Look();
 
     public static int BaseMhz { get; } = Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "~MHz", 0) as int? ?? 0;
 
-    public CpuMeter() => _before = Look();
-
-    (long, long)[] Look()
+    static (long Idle, long Total)[] Look()
     {
-        var times = stackalloc Times[_threads];
+        var times = stackalloc Times[LogicalProcessors];
         const int perProcessor = 8;
-        if (NtQuerySystemInformation(perProcessor, times, sizeof(Times) * _threads, out _) < 0) return new (long, long)[_threads];
-        var r = new (long, long)[_threads];
-        for (var i = 0; i < _threads; i++) r[i] = (times[i].Idle, times[i].Kernel + times[i].User); // Kernel уже включает простой
+        var size = sizeof(Times) * LogicalProcessors;
+        if (NtQuerySystemInformation(perProcessor, times, size, out var read) < 0 || read != size) return [];
+        var r = new (long, long)[LogicalProcessors];
+        for (var i = 0; i < r.Length; i++) r[i] = (times[i].Idle, times[i].Kernel + times[i].User); // Kernel уже включает простой
         return r;
     }
 
     /// Среднее с прошлого вызова.
     public CpuReading Read()
     {
-        var now = Look();
-        var load = new int[_threads];
-        for (var i = 0; i < _threads; i++)
+        var before = _before;
+        var now = _before = Look();
+        var mhz = (int)Math.Round(_performance.Next() / 100 * BaseMhz);
+        if (now.Length == 0 || now.Length != before.Length) return new(null, null, mhz, []);
+        var load = new int[now.Length];
+        for (var i = 0; i < load.Length; i++)
         {
-            var total = now[i].Item2 - _before[i].Total;
-            load[i] = total <= 0 ? 0 : Math.Clamp((int)Math.Round(100.0 * (total - (now[i].Item1 - _before[i].Idle)) / total), 0, 100);
+            var total = now[i].Total - before[i].Total;
+            var idle = now[i].Idle - before[i].Idle;
+            if (total <= 0 || idle < 0) return new(null, null, mhz, []);
+            load[i] = Math.Clamp((int)Math.Round(100.0 * (total - idle) / total), 0, 100);
         }
-        _before = now;
-        return new((int)Math.Round(load.Average()), load.Max(), (int)Math.Round(_performance.Next() / 100 * BaseMhz), load);
+        return new((int)Math.Round(load.Average()), load.Max(), mhz, load);
     }
 
     public void Dispose() => _performance.Dispose();

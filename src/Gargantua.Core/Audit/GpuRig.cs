@@ -86,6 +86,8 @@ public sealed class GpuRig(Nvml gpu) : ITunable, IDisposable
     public (int Core, int Memory) Current => (gpu.Offset(false).Mhz, gpu.Offset(true).Mhz);
     public (int Min, int Max) CoreRange => gpu.Offset(false) is var o ? (o.Min, o.Max) : default;
     public (int Min, int Max) MemoryRange => gpu.Offset(true) is var o ? (o.Min, o.Max) : default;
+    public int Temperature => gpu.Read().Temperature;
+    public GpuPowerRange Power => gpu.Power();
 
     public void Set(int core, int memory)
     {

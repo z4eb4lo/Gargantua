@@ -116,9 +116,14 @@ public sealed class QuasarEngineTests : IDisposable
             return 0;
         }), stop);
         busy.Wait(stop);
-        var beat = Task.Run(() => engine.Tick(), stop);
-        try { Assert.Same(beat, await Task.WhenAny(beat, Task.Delay(1500, stop))); }
+        var beat = Task.Run(() => (engine.Tick(), engine.CanIgnite), stop);
+        try
+        {
+            Assert.Same(beat, await Task.WhenAny(beat, Task.Delay(1500, stop)));
+            Assert.Equal((false, false), await beat);
+        }
         finally { finish.Set(); await tune; await beat; }
+        Assert.True(engine.CanIgnite);
     }
 
     [Fact]
@@ -279,6 +284,79 @@ public sealed class QuasarEngineTests : IDisposable
     }
 
     [Fact]
+    public void Journal_that_appears_after_startup_is_not_replaced_by_a_new_profile()
+    {
+        var q = Engine(new Knob("a", this));
+        Assert.True(q.CanIgnite);
+        var path = Path.Combine(_folder, "quasar.json");
+        new Journal(path).Put("b", "чужая попытка");
+        var expected = File.ReadAllText(path);
+
+        Assert.False(q.CanIgnite);
+        var report = Assert.Single(q.Ignite(On()));
+
+        Assert.Equal(StageStatus.Failed, report.Status);
+        Assert.Contains("quasar.json", report.Detail);
+        Assert.Empty(_log);
+        Assert.False(q.IsOn);
+        Assert.Equal(expected, File.ReadAllText(path));
+        Assert.Throws<InvalidOperationException>(() => q.Temporary("a", () => "исходное", () => 1));
+        Assert.Equal(expected, File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData("quasar.json")]
+    [InlineData("quasar.json.new")]
+    public void A_conflict_stops_a_temporary_test_before_it_touches_the_device(string file)
+    {
+        var q = Engine(new Knob("a", this));
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, file), "обрыв");
+        Assert.Throws<InvalidOperationException>(() => q.Temporary("a", () =>
+        {
+            _log.Add("снимок");
+            return "было";
+        }, () => 1));
+        Assert.Empty(_log);
+        Assert.Contains("quasar.json", q.JournalError);
+    }
+
+    [Theory]
+    [InlineData("quasar.json")]
+    [InlineData("quasar.json.new")]
+    public void Damaged_files_found_at_ignition_remain_for_manual_recovery(string name)
+    {
+        var q = Engine(new Knob("a", this));
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, name);
+        File.WriteAllText(path, "обрыв");
+        Assert.Equal(StageStatus.Failed, Assert.Single(q.Ignite(On())).Status);
+        Assert.Empty(_log);
+        Assert.Contains("quasar.json", q.JournalError);
+        Assert.Equal("обрыв", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Even_if_the_file_changes_during_play_restore_our_clocks_and_leave_the_new_file_intact()
+    {
+        var q = Engine(new Knob("a", this), new Knob("b", this));
+        q.Ignite(On());
+        var path = Path.Combine(_folder, "quasar.json");
+        File.WriteAllText(path, "обрыв");
+        var result = q.Extinguish();
+        Assert.Equal(("было-a", "было-b"), (_world["a"], _world["b"]));
+        Assert.Contains(result, r => r.Status == StageStatus.Failed);
+        Assert.Equal("обрыв", File.ReadAllText(path));
+        Assert.Contains("quasar.json", q.JournalError);
+        var count = _log.Count;
+        q.Tick();
+        q.Ignite(On());
+        Assert.Equal(count, _log.Count);
+        Assert.False(q.IsOn);
+        Assert.Equal("обрыв", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void A_locked_journal_cannot_be_forgotten_by_the_running_engine()
     {
         var q = Engine(new Knob("a", this));
@@ -307,5 +385,36 @@ public sealed class QuasarEngineTests : IDisposable
         Assert.Equal(StageStatus.Failed, Assert.Single(q.Ignite(On())).Status);
         Assert.Empty(_log);
         Assert.Equal("{ оборвано на полусло", File.ReadAllText(Path.Combine(_folder, "quasar.json")));
+    }
+
+    [Theory]
+    [InlineData("""[{"Stage":"a","Snapshot":"lost","Snapshot":"second","At":"2026-01-02T03:04:05Z"}]""")]
+    [InlineData("""[{"Stage":"b","Stage":"a","Snapshot":"first","At":"2026-01-02T03:04:05Z"}]""")]
+    [InlineData("""[{"Stage":"a","Snapshot":"first"}]""")]
+    [InlineData("""[{"Stage":"a","Snapshot":"  ","At":"2026-01-02T03:04:05Z"}]""")]
+    public void An_ambiguous_journal_cannot_supply_a_recovery_value(string text)
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "quasar.json");
+        File.WriteAllText(path, text);
+        var q = Engine(new Knob("a", this));
+        q.Recover();
+        q.Ignite(On());
+        Assert.Empty(_log);
+        Assert.Equal(text, File.ReadAllText(path));
+        Assert.Equal(StageStatus.Failed, Assert.Single(q.Last).Status);
+    }
+
+    [Fact]
+    public void An_interrupted_first_journal_write_is_preserved_and_explained()
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "quasar.json.new");
+        File.WriteAllText(path, "единственная копия");
+        var q = Engine(new Knob("a", this));
+        q.Ignite(On());
+        Assert.Empty(_log);
+        Assert.Contains("quasar.json.new", Assert.Single(q.Last).Detail);
+        Assert.Equal("единственная копия", File.ReadAllText(path));
     }
 }

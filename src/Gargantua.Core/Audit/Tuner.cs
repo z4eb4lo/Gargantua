@@ -11,6 +11,8 @@ public interface ITunable
     (int Core, int Memory) Current { get; }
     (int Min, int Max) CoreRange { get; }
     (int Min, int Max) MemoryRange { get; }
+    int Temperature { get; }
+    GpuPowerRange Power { get; }
     void Set(int core, int memory);
     /// Нагружает карту и сверяет ответы. Бросает GpuLostException, если драйвер перезапустился.
     Trial Run(TimeSpan time, CancellationToken stop);
@@ -43,6 +45,8 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
 
     readonly List<TuneStep> _steps = [];
     int _resets;
+    bool _touched;
+    GpuPowerRange _power;
 
     // Собственный предел пробы. Настройки термозащиты карты не меняем.
     internal static void CheckTemperature(int temperature)
@@ -51,11 +55,38 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
         if (temperature >= 83) throw new InvalidOperationException($"Калибровка остановлена: температура видеокарты {temperature} °C. Дайте ей остыть и проверьте охлаждение.");
     }
 
+    void CheckPair(int core, int memory)
+    {
+        var (c, m) = (card.CoreRange, card.MemoryRange);
+        if (core < c.Min || core > c.Max || memory < m.Min || memory > m.Max)
+            throw new InvalidOperationException("Калибровка остановлена: смещения частот вне диапазона карты.");
+    }
+
+    void CheckPower()
+    {
+        var power = card.Power;
+        if (!power.Valid || power != _power)
+            throw new InvalidOperationException("Калибровка остановлена: лимиты мощности карты изменились или недоступны.");
+    }
+
+    static string? CheckGain(Trial trial, Trial start, int core, int memory)
+    {
+        // От каждой прибавки нужен выигрыш. Вторая величина может колебаться в пределах шума.
+        if (core > 0 ? trial.Compute <= start.Compute * WorthIt : trial.Compute < start.Compute / WorthIt)
+            return "вычисления не подтвердили выигрыш";
+        if (memory > 0 ? trial.Bandwidth <= start.Bandwidth * WorthIt : trial.Bandwidth < start.Bandwidth / WorthIt)
+            return "скорость памяти не подтвердила выигрыш";
+        return null;
+    }
+
     public TuneResult Run(Action<TuneStep>? progress, CancellationToken stop)
     {
         var clock = Stopwatch.StartNew();
         stop.ThrowIfCancellationRequested();
         var before = card.Current;
+        CheckPair(before.Core, before.Memory);
+        _power = card.Power;
+        _touched = false;
         try
         {
             var start = Try(TunePhase.Baseline, 0, 0, Short, 0.02, progress, stop)
@@ -63,12 +94,12 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
 
             var coreTop = Math.Min(limits.MaxCore, card.CoreRange.Max);
             if (limits.FrozeAtCore > 0) coreTop = Math.Min(coreTop, limits.FrozeAtCore - CoreGrain);
-            var core = 0;
+            var (core, fastest) = (0, start.Compute);
             for (var next = CoreStep; core < coreTop; next += CoreStep)
             {
                 var at = Math.Min(next, coreTop);
-                if (Try(TunePhase.Core, at, 0, Short, 0.05 + 0.4 * at / Math.Max(1, coreTop), progress, stop) is null) break;
-                core = at;
+                if (Try(TunePhase.Core, at, 0, Short, 0.05 + 0.4 * at / Math.Max(1, coreTop), progress, stop, t => t.Compute > fastest * WorthIt ? null : "вычисления больше не ускоряются") is not { } t) break;
+                (core, fastest) = (at, t.Compute);
             }
             core = Math.Max(0, core - CoreMargin) / CoreGrain * CoreGrain;
 
@@ -86,8 +117,23 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
 
             // Обе прибавки вместе и надолго. Не выдержала: отступаем и доказываем заново.
             Trial? proof = null;
-            while ((core, memory) != (0, 0) && (proof = Try(TunePhase.Proof, core, memory, Long, 0.8, progress, stop)) is null)
+            while ((core, memory) != (0, 0) && (proof = Try(TunePhase.Proof, core, memory, Long, 0.8, progress, stop,
+                       t => CheckGain(t, start, core, memory))) is null)
                 (core, memory) = (Math.Max(0, core - CoreMargin), Math.Max(0, memory - MemoryMargin));
+
+            // За время пробы карта прогрелась, могла закончиться сторонняя нагрузка.
+            // Сравниваем с лучшим результатом без разгона по каждой величине.
+            if (proof is { } tested)
+            {
+                var control = Try(TunePhase.Baseline, 0, 0, Short, 0.96, progress, stop)
+                              ?? throw new InvalidOperationException("Не удалось повторить замер на заводских частотах. Настройки не изменены.");
+                start = start with { Compute = Math.Max(start.Compute, control.Compute), Bandwidth = Math.Max(start.Bandwidth, control.Bandwidth) };
+                if (CheckGain(tested, start, core, memory) is not null)
+                {
+                    (core, memory) = (0, 0);
+                    proof = null;
+                }
+            }
 
             stop.ThrowIfCancellationRequested();
             var end = proof ?? start;
@@ -96,7 +142,7 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
             stop.ThrowIfCancellationRequested();
             return new(core, memory, end.Compute / start.Compute - 1, end.Bandwidth / start.Bandwidth - 1, _resets, _steps, clock.Elapsed.TotalSeconds);
         }
-        finally { card.Set(before.Core, before.Memory); }
+        finally { if (_touched) card.Set(before.Core, before.Memory); }
     }
 
     /// null, если точка не прошла.
@@ -105,13 +151,20 @@ public sealed class Tuner(ITunable card, TuneLimits limits)
         stop.ThrowIfCancellationRequested();
         progress?.Invoke(new(phase, core, memory, null, "", default, fraction));
         stop.ThrowIfCancellationRequested();
+        CheckPair(core, memory);
+        CheckPower();
+        CheckTemperature(card.Temperature);
+        stop.ThrowIfCancellationRequested();
         Trial t = default;
         string? fault;
         try
         {
+            _touched = true;
             card.Set(core, memory);
             t = card.Run(time, stop);
             CheckTemperature(t.Temperature);
+            CheckPower();
+            if (card.Current != (core, memory)) throw new InvalidOperationException("Калибровка остановлена: во время пробы изменились смещения частот.");
             if (!double.IsFinite(t.Compute) || t.Compute <= 0 || !double.IsFinite(t.Bandwidth) || t.Bandwidth <= 0)
                 throw new InvalidOperationException("Калибровка остановлена: не удалось измерить скорость ядра и памяти.");
             fault = t.Errors > 0 ? $"ошибок в вычислениях: {t.Errors}" : judge?.Invoke(t);

@@ -2,6 +2,8 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Gargantua.Core.Devour;
+using Gargantua.Core.Junk;
 using Gargantua.Core.Platform;
 
 namespace Gargantua.Core.Recorder;
@@ -68,14 +70,14 @@ public sealed record Sample
     public int T { get; init; }
     public double Fps { get; init; }
     public double Worst { get; init; }
-    public int GpuLoad { get; init; }
+    public int? GpuLoad { get; init; }
     public double GpuWatts { get; init; }
     public int GpuTemp { get; init; }
     public int GpuMhz { get; init; }
-    public int Vram { get; init; }
+    public int? Vram { get; init; }
     public GpuBrake Brakes { get; init; }
-    public int CpuLoad { get; init; }
-    public int CpuPeak { get; init; }
+    public int? CpuLoad { get; init; }
+    public int? CpuPeak { get; init; }
     public int CpuMhz { get; init; }
     public int FreeRam { get; init; }
     public bool Front { get; init; }
@@ -128,13 +130,12 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
 
         double Share(Func<Sample, bool> test) => play.Count(test) / (double)play.Length;
         string Percent(double share) => string.Create(Ru, $"{Math.Round(share * 100)} %");
-        int Mean(Func<Sample, double> of) => (int)Math.Round(play.Average(of));
 
         var cap = s.FpsCap > 0 ? s.FpsCap : s.Mixed ? 0 : s.RefreshHz;
         var capped = cap > 1 ? Share(x => Math.Abs(x.Fps - cap) <= cap * 0.03) : 0;
-        var hasGpu = Share(x => x.GpuMhz > 0 || x.GpuLoad > 0 || x.GpuTemp > 0 || x.GpuWatts > 0) > 0.5;
-        var gpu = Share(x => x.GpuLoad >= 95);
-        var cpu = Share(x => x.GpuLoad < 93 && x.CpuPeak >= 85);
+        // Раньше в отсутствие карты сохранялись одни нули. Частота и температура сами по себе загрузку не показывают.
+        var measured = play.Where(x => x.GpuLoad is >= 0 and <= 100 &&
+            (x.GpuLoad > 0 || x.GpuMhz > 0 || x.GpuTemp > 0 || x.GpuWatts > 0)).ToArray();
 
         var notes = new List<Note>();
         var hottest = play.Max(x => x.GpuTemp);
@@ -153,11 +154,17 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
         if (notes.All(n => n.Kind != "heat") && hottest > 0)
             notes.Add(new("calm", $"Максимальная температура видеокарты за время записи: {hottest} °C."));
 
-        if (!hasGpu) return new(Bottleneck.Unknown, "Мало данных о видеокарте", "Кадры записаны, но без показаний видеокарты трудно понять, что ограничивало скорость.", notes);
+        if (measured.Length <= play.Length / 2) return new(Bottleneck.Unknown, "Мало данных о видеокарте", "Кадры записаны, но не хватает показаний загрузки видеокарты, чтобы понять, что ограничивало скорость.", notes);
+        var gpu = measured.Count(x => x.GpuLoad >= 95) / (double)play.Length;
+        var load = (int)Math.Round(measured.Average(x => x.GpuLoad!.Value));
         if (gpu > 0.5) return new(Bottleneck.Gpu, "Упёрлись в видеокарту", $"Загрузка карты была не ниже 95 % в течение {Percent(gpu)} времени. Попробуйте снизить качество теней или масштаб рендеринга.", notes);
-        if (capped > 0.6) return new(Bottleneck.Cap, $"Около {cap} FPS", $"{Percent(capped)} времени частота кадров близка к {(s.FpsCap > 0 ? "лимиту игры" : "частоте монитора")}. Возможно, работает ограничитель. Средняя загрузка видеокарты — {Mean(x => x.GpuLoad)} %.", notes);
-        if (cpu > 0.5) return new(Bottleneck.Cpu, "Упёрлись в процессор", $"Самый занятый поток загружен в среднем на {Mean(x => x.CpuPeak)} %, видеокарта — на {Mean(x => x.GpuLoad)} %. Сравните с записью при меньшей дальности прорисовки.", notes);
-        return new(Bottleneck.Mixed, "Нагрузка распределена ровно", $"Видеокарта в среднем {Mean(x => x.GpuLoad)} %, самое занятое ядро {Mean(x => x.CpuPeak)} %.", notes);
+        if (capped > 0.6) return new(Bottleneck.Cap, $"Около {cap} FPS", $"{Percent(capped)} времени частота кадров близка к {(s.FpsCap > 0 ? "лимиту игры" : "частоте монитора")}. Возможно, работает ограничитель. Средняя загрузка видеокарты — {load} %.", notes);
+        var paired = measured.Where(x => x.CpuPeak is >= 0 and <= 100).ToArray();
+        if (paired.Length <= play.Length / 2) return new(Bottleneck.Unknown, "Мало данных о процессоре", "Для сравнения нужны одновременные показания загрузки процессора и видеокарты.", notes);
+        var peak = (int)Math.Round(paired.Average(x => x.CpuPeak!.Value));
+        var cpu = paired.Count(x => x.GpuLoad < 93 && x.CpuPeak >= 85) / (double)play.Length;
+        if (cpu > 0.5) return new(Bottleneck.Cpu, "Упёрлись в процессор", $"Самый занятый поток загружен в среднем на {peak} %, видеокарта — на {load} %. Сравните с записью при меньшей дальности прорисовки.", notes);
+        return new(Bottleneck.Mixed, "Нагрузка распределена ровно", $"Видеокарта в среднем {load} %, самый занятый поток процессора — {peak} %.", notes);
     }
 
     /// Что было занято ровно в те секунды, когда игра спотыкалась. Среднее за сессию об этом молчит.
@@ -167,8 +174,10 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
         var bad = play.Where(x => x.Worst > visible).ToArray();
         if (bad.Length == 0) return null;
         bool Mostly(Func<Sample, bool> test) => bad.Count(test) > bad.Length * 0.6;
-        var cause = Mostly(x => x.CpuPeak >= 95) ? "Почти всегда в этот миг был забит процессор."
+        var cause = Mostly(x => x.CpuPeak is >= 95 and <= 100) ? "Почти всегда в этот миг был забит процессор."
             : s.VramTotal > 0 && Mostly(x => x.Vram > s.VramTotal * 0.94) ? "Почти всегда в этот миг была заполнена видеопамять."
+            : s.VramTotal <= 0 || !Mostly(x => x.Vram.HasValue) ? "Мало данных о видеопамяти, чтобы судить о причине."
+            : !Mostly(x => x.CpuPeak is >= 0 and <= 100) ? "Мало данных о процессоре, чтобы судить о причине."
             : "Ни процессор, ни память в этот миг не упирались: похоже на подгрузку мира или сборку шейдеров.";
         return new("hitch", $"Секунд с рывком дольше {visible} мс: {bad.Length} из {play.Length}. {cause}");
     }
@@ -178,7 +187,7 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
 public sealed class SessionStore(string folder)
 {
     const string Suffix = ".json.gz";
-    static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
+    static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault, AllowDuplicateProperties = false };
     static readonly char[] Invalid = Path.GetInvalidFileNameChars();
     static bool ValidId(string id) => !string.IsNullOrWhiteSpace(id) && id.IndexOfAny(Invalid) < 0;
 
@@ -206,28 +215,61 @@ public sealed class SessionStore(string folder)
     }
 
     public IReadOnlyList<Session> List() => !Directory.Exists(folder) ? [] :
-        [.. Directory.EnumerateFiles(folder, "*" + Suffix).Select(f => Read(f, false)).OfType<Session>().OrderByDescending(s => s.Started)];
+        [.. Directory.EnumerateFiles(folder, "*" + Suffix).Select(f => Read(f, false, out _)).OfType<Session>().OrderByDescending(s => s.Started)];
 
-    public Session? Load(string id) => ValidId(id) ? Read(Path.Combine(folder, id + Suffix), true) : null;
+    public Session? Load(string id) => Load(id, out _);
 
-    public void Delete(string id) { if (ValidId(id)) File.Delete(Path.Combine(folder, id + Suffix)); }
-
-    static Session? Read(string path, bool samples)
+    public Session? Load(string id, out string revision)
     {
+        revision = "";
+        if (!ValidId(id)) return null;
+        var session = Read(Path.Combine(folder, id + Suffix), true, out var stamp);
+        if (session is not null) revision = Revision(stamp);
+        return session;
+    }
+
+    static string Revision(FileStamp s) => $"{s.Volume:x}:{s.Id:x}:{s.Changed:x}:{s.Modified:x}:{s.Size:x}";
+
+    public void Delete(string id, string revision)
+    {
+        if (!ValidId(id) || string.IsNullOrEmpty(revision)) throw new InvalidOperationException("Сначала откройте запись.");
+        var path = Path.GetFullPath(Path.Combine(folder, id + Suffix));
+        using var parents = FileTree.PinParents(path);
+        if (Read(path, true, out var stamp) is null || Revision(stamp) != revision)
+            throw new InvalidOperationException("Запись изменилась или недоступна. Откройте её заново.");
+        var target = new Target(path, false, stamp.Size, 1, stamp.Size, stamp.Modified) { Snapshot = new() { [""] = stamp } };
+        FileTree.Verify(target, default, default, exclusive: true);
+        var result = new Tally();
+        new Remover(default).EraseRecorded(target, result);
+        if (result.Files != 1) throw new IOException("Запись не удалена: " + result.Skipped.FirstOrDefault()?.Reason);
+    }
+
+    static Session? Read(string path, bool samples, out FileStamp stamp)
+    {
+        stamp = default;
         try
         {
-            using var reader = new StreamReader(new GZipStream(File.OpenRead(path), CompressionMode.Decompress));
+            using var h = FileTree.Open(Path.GetFullPath(path), readOnly: true);
+            stamp = FileTree.Read(h, out _);
+            if (stamp.Link || stamp.Size <= 0) return null;
+            using var file = new FileStream(h, FileAccess.Read);
+            using var reader = new StreamReader(new GZipStream(file, CompressionMode.Decompress));
             var head = JsonSerializer.Deserialize<Session>(reader.ReadLine() ?? "", Json);
             if (head is null || !ValidId(head.Id) || !string.Equals(Path.GetFileName(path), head.Id + Suffix, StringComparison.OrdinalIgnoreCase)
                 || string.IsNullOrWhiteSpace(head.GameId) || string.IsNullOrWhiteSpace(head.GameName) || head.Samples is not { Count: 0 }
-                || head.Seconds <= 0 || head.Summary is not { Frames: > 0, Fps: > 0 } m
+                // Первый импульс уже работающих датчиков может прийти до первой полной секунды.
+                || head.Seconds <= 0 || head.ActiveSeconds < 0 || head.ActiveSeconds > (long)head.Seconds + 1
+                || head.GpuLimit < 0 || head.VramTotal < 0 || head.RefreshHz < 0 || head.FpsCap < 0
+                || head.Summary is not { Frames: > 0, Fps: > 0, Low1: >= 0, Low01: >= 0, Worst: >= 0, Stutters: >= 0 } m || m.Stutters > m.Frames
                 || !double.IsFinite(m.Fps) || !double.IsFinite(m.Low1) || !double.IsFinite(m.Low01) || !double.IsFinite(m.Worst)) return null;
             // В старом заголовке время игры можно оценить по числу кадров и средней частоте.
             if (!samples) return head.ActiveSeconds > 0 ? head :
                 head with { ActiveSeconds = (int)Math.Min(head.Seconds, Math.Round(m.Frames / m.Fps)) };
             var data = JsonSerializer.Deserialize<Sample[]>(reader.ReadLine() ?? "", Json);
-            if (data is not { Length: > 0 } || data.Any(x => x is null || x.Fps < 0 || !double.IsFinite(x.Fps)
-                || !double.IsFinite(x.Worst) || !double.IsFinite(x.GpuWatts))) return null;
+            if (data is not { Length: > 0 } || data.Any(x => x is null || x.T < 0 || x.Fps < 0 || !double.IsFinite(x.Fps)
+                || x.Worst < 0 || !double.IsFinite(x.Worst) || x.GpuWatts < 0 || !double.IsFinite(x.GpuWatts)
+                || x.CpuLoad is < 0 or > 100 || x.CpuPeak is < 0 or > 100 || x.GpuLoad is < 0 or > 100
+                || x.GpuMhz < 0 || x.CpuMhz < 0 || x.FreeRam < 0 || x.Vram < 0)) return null;
             return (head with { Samples = data }).WithActivity();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }

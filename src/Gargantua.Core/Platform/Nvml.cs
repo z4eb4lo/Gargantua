@@ -10,7 +10,11 @@ public enum GpuBrake : ulong
     HwThermal = 0x40, HwPowerBrake = 0x80, DisplayClocks = 0x100,
 }
 
-public readonly record struct GpuPowerRange(int MinWatts, int MaxWatts, int DefaultWatts, int CurrentWatts);
+public readonly record struct GpuPowerRange(int MinWatts, int MaxWatts, int DefaultWatts, int CurrentWatts)
+{
+    internal bool Contains(int watts) => MinWatts > 0 && watts >= MinWatts && watts <= MaxWatts;
+    internal bool Valid => Contains(CurrentWatts) && Contains(DefaultWatts);
+}
 public readonly record struct GpuOffset(int Mhz, int Min, int Max);
 
 public interface IGpuControls
@@ -21,7 +25,7 @@ public interface IGpuControls
     void SetOffset(bool memory, int mhz);
 }
 
-public sealed record GpuReading(int Temperature, double Watts, int CoreMhz, int MemoryMhz, int Load, int MemoryLoad, long VramUsed, long VramTotal, int PState, int Fan, GpuBrake Brakes);
+public sealed record GpuReading(int Temperature, double Watts, int CoreMhz, int MemoryMhz, int? Load, int? MemoryLoad, long VramUsed, long VramTotal, int? PState, int? Fan, GpuBrake Brakes);
 
 public sealed record GpuCard(string Name, string Driver, string Bios, int PcieGen, int PcieWidth, int PcieMaxGen, int PcieMaxWidth, long Bar1, long Vram, int MaxCoreMhz, int MaxMemoryMhz);
 
@@ -76,7 +80,13 @@ public sealed unsafe partial class Nvml : IGpuControls, IDisposable
         try
         {
             if (nvmlInit_v2() != 0) return null;
-            return nvmlDeviceGetHandleByIndex_v2(0, out var gpu) == 0 ? new(gpu) : null;
+            try
+            {
+                if (nvmlDeviceGetHandleByIndex_v2(0, out var gpu) == 0) return new(gpu);
+            }
+            catch (EntryPointNotFoundException) { }
+            nvmlShutdown();
+            return null;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
     }
@@ -85,31 +95,33 @@ public sealed unsafe partial class Nvml : IGpuControls, IDisposable
 
     public GpuCard Card()
     {
-        nvmlDeviceGetCurrPcieLinkGeneration(_gpu, out var gen);
-        nvmlDeviceGetCurrPcieLinkWidth(_gpu, out var width);
-        nvmlDeviceGetMaxPcieLinkGeneration(_gpu, out var maxGen);
-        nvmlDeviceGetMaxPcieLinkWidth(_gpu, out var maxWidth);
-        nvmlDeviceGetBAR1MemoryInfo(_gpu, out var bar);
-        nvmlDeviceGetMemoryInfo(_gpu, out var memory);
-        nvmlDeviceGetMaxClockInfo(_gpu, 0, out var core);
-        nvmlDeviceGetMaxClockInfo(_gpu, 2, out var mem);
+        if (nvmlDeviceGetCurrPcieLinkGeneration(_gpu, out var gen) != 0) gen = 0;
+        if (nvmlDeviceGetCurrPcieLinkWidth(_gpu, out var width) != 0) width = 0;
+        if (nvmlDeviceGetMaxPcieLinkGeneration(_gpu, out var maxGen) != 0) maxGen = 0;
+        if (nvmlDeviceGetMaxPcieLinkWidth(_gpu, out var maxWidth) != 0) maxWidth = 0;
+        if (nvmlDeviceGetBAR1MemoryInfo(_gpu, out var bar) != 0) bar = default;
+        if (nvmlDeviceGetMemoryInfo(_gpu, out var memory) != 0) memory = default;
+        if (nvmlDeviceGetMaxClockInfo(_gpu, 0, out var core) != 0) core = 0;
+        if (nvmlDeviceGetMaxClockInfo(_gpu, 2, out var mem) != 0) mem = 0;
         return new(Text((b, n) => nvmlDeviceGetName(_gpu, b, n)), Text(static (b, n) => nvmlSystemGetDriverVersion(b, n)), Text((b, n) => nvmlDeviceGetVbiosVersion(_gpu, b, n)),
             (int)gen, (int)width, (int)maxGen, (int)maxWidth, (long)bar.Total, (long)memory.Total, (int)core, (int)mem);
     }
 
-    /// Датчики опрашиваются часто, поэтому отдельные сбои не превращаются в исключения: недоступное значение остаётся нулём.
+    /// При ошибке драйвер может оставить в буфере прежнее число. Там, где ноль допустим, пропуск обозначаем null.
     public GpuReading Read()
     {
-        nvmlDeviceGetTemperature(_gpu, 0, out var temperature);
-        nvmlDeviceGetPowerUsage(_gpu, out var power);
-        nvmlDeviceGetClockInfo(_gpu, 0, out var core);
-        nvmlDeviceGetClockInfo(_gpu, 2, out var memory);
-        nvmlDeviceGetUtilizationRates(_gpu, out var rates);
-        nvmlDeviceGetMemoryInfo(_gpu, out var vram);
-        nvmlDeviceGetPerformanceState(_gpu, out var state);
-        nvmlDeviceGetFanSpeed(_gpu, out var fan);
-        nvmlDeviceGetCurrentClocksThrottleReasons(_gpu, out var brakes);
-        return new((int)temperature, power / 1000.0, (int)core, (int)memory, (int)rates.Gpu, (int)rates.Memory, (long)vram.Used, (long)vram.Total, state, (int)fan, (GpuBrake)brakes);
+        if (nvmlDeviceGetTemperature(_gpu, 0, out var temperature) != 0) temperature = 0;
+        if (nvmlDeviceGetPowerUsage(_gpu, out var power) != 0) power = 0;
+        if (nvmlDeviceGetClockInfo(_gpu, 0, out var core) != 0) core = 0;
+        if (nvmlDeviceGetClockInfo(_gpu, 2, out var memory) != 0) memory = 0;
+        var measured = nvmlDeviceGetUtilizationRates(_gpu, out var rates) == 0;
+        if (nvmlDeviceGetMemoryInfo(_gpu, out var vram) != 0 || vram.Used > vram.Total) vram = default;
+        int? state = nvmlDeviceGetPerformanceState(_gpu, out var p) == 0 && p is >= 0 and <= 15 ? p : null;
+        int? fan = nvmlDeviceGetFanSpeed(_gpu, out var speed) == 0 && speed <= int.MaxValue ? (int)speed : null;
+        if (nvmlDeviceGetCurrentClocksThrottleReasons(_gpu, out var brakes) != 0) brakes = 0;
+        return new((int)temperature, power / 1000.0, (int)core, (int)memory,
+            measured && rates.Gpu <= 100 ? (int)rates.Gpu : null, measured && rates.Memory <= 100 ? (int)rates.Memory : null,
+            (long)vram.Used, (long)vram.Total, state, fan, (GpuBrake)brakes);
     }
 
     public GpuPowerRange Power()

@@ -5,6 +5,7 @@ using Gargantua.Core;
 using Gargantua.Core.Audit;
 using Gargantua.Core.Devour;
 using Gargantua.Core.Junk;
+using Gargantua.Core.Platform;
 using Gargantua.Core.Quasar;
 using Gargantua.Core.Quasar.Stages;
 using Gargantua.Core.Recorder;
@@ -34,7 +35,7 @@ public sealed class Bridge : IDisposable
     public Bridge(Agent agent, Action<string> send, Action<string> window, bool preview)
     {
         (_agent, _send, _window) = (agent, send, window);
-        _preview = preview || agent.Settings.Error is not null;
+        _preview = preview;
         _commands = new()
         {
             ["hello"] = _ => Hello(),
@@ -56,13 +57,13 @@ public sealed class Bridge : IDisposable
             ["quarantine"] = _ => agent.Quarantine.List().Select(Show),
             ["restore"] = x =>
             {
-                var r = agent.Alone("возврат из карантина", _ => agent.Quarantine.Restore(Text(x, "id")));
+                var r = agent.Alone("возврат из карантина", _ => agent.Quarantine.Restore(Text(x, "id"), Revision(x)));
                 Log.Write($"Возврат из карантина: возвращено {r.Returned}, переименовано {r.Renamed}, отказов {r.Failed.Count}");
                 return new { r.Returned, r.Renamed, r.FirstRename, r.Failed, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Drives = Drives() };
             },
             ["purge"] = x =>
             {
-                var t = agent.Alone("удаление из карантина", stop => agent.Quarantine.Purge(Text(x, "id"), null, stop));
+                var t = agent.DiskWork("удаление из карантина", stop => agent.Quarantine.Purge(Text(x, "id"), null, stop, Revision(x)));
                 Log.Write($"Удаление из карантина: файлов {t.Files}, пропущено {t.SkippedCount}");
                 return new { t.Bytes, t.Files, t.SkippedCount, t.Skipped, Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Drives = Drives() };
             },
@@ -79,14 +80,23 @@ public sealed class Bridge : IDisposable
             ["tune"] = _ => { var r = agent.Tune(s => Event("tune", s)); return new { Result = r, agent.Settings }; },
             ["xray"] = x => agent.Xray(x.GetProperty("seconds").GetInt32(), r => Event("xray", Show(r))) is var r ? Show(r) : null,
             ["sessions"] = _ => agent.Sessions.List(),
-            ["session"] = x => agent.Sessions.Load(Text(x, "id")) is { } s ? new { Session = s, Verdict = Verdict.Of(s) } : null,
-            ["forget"] = x => { agent.Sessions.Delete(Text(x, "id")); return agent.Sessions.List(); },
+            ["session"] = x => agent.Sessions.Load(Text(x, "id"), out var revision) is { } s ? new { Session = s, Verdict = Verdict.Of(s), Revision = revision } : null,
+            ["forget"] = x => { agent.Sessions.Delete(Text(x, "id"), Revision(x)); return agent.Sessions.List(); },
             ["open"] = x => { Open(Text(x, "what")); return null; },
             ["window"] = x => { _window(Text(x, "action")); return null; },
         };
         agent.Quasar.Changed += OnQuasar;
         agent.Quasar.Recorded += OnRecorded;
-        _pulse = agent.Sensors.Listen(p => Event("pulse", new { p.Cpu, p.Gpu, p.Memory, Live = agent.Recorder.Live }));
+        var notified = false;
+        _pulse = agent.Sensors.Listen(p =>
+        {
+            if (!notified && agent.Settings is { Error: { } error } safe)
+            {
+                Event("settingsLost", new { SettingsError = error, Settings = safe });
+                notified = true;
+            }
+            Event("pulse", new { p.Cpu, p.Gpu, p.Memory, Screen = Display.Current(), Live = agent.Recorder.Live });
+        });
     }
 
     public void Dispose()
@@ -109,15 +119,17 @@ public sealed class Bridge : IDisposable
         var args = doc.RootElement.TryGetProperty("args", out var a) ? a.Clone() : default;
         if (!_commands.TryGetValue(name, out var run)) { Reply(id, null, $"Неизвестная команда {name}"); return; }
         // Даже при прямом обращении из отладчика доступны только просмотр, поиск и замеры.
-        if (_preview && name is not ("hello" or "scan" or "stop" or "quarantine" or "machine" or "games" or "background"
-            or "sessions" or "session" or "bench" or "xray" or "window"))
-        {
-            Reply(id, null, _agent.Settings.Error ?? "Режим просмотра. Для изменений откройте программу без отладки.");
-            return;
-        }
+        var changes = name is not ("hello" or "scan" or "stop" or "quarantine" or "machine" or "games" or "background"
+            or "sessions" or "session" or "bench" or "xray" or "window");
         Task.Factory.StartNew(() =>
         {
-            try { Reply(id, run(args), null); }
+            try
+            {
+                if (changes && _preview) { Reply(id, null, "Режим просмотра. Для изменений откройте программу без отладки."); return; }
+                // Даже при потере settings.json доверенное окно должно позволять погасить уже работающий профиль.
+                if (changes && name != "extinguish" && _agent.Settings.Error is { } error) { Reply(id, null, error); return; }
+                Reply(id, run(args), null);
+            }
             catch (OperationCanceledException) { Reply(id, null, "остановлено"); }
             catch (Exception e)
             {
@@ -130,14 +142,21 @@ public sealed class Bridge : IDisposable
     void Reply(int id, object? data, string? error) => _send(JsonSerializer.Serialize(new { Reply = id, Data = data, Error = error }, Json));
 
     static string Text(JsonElement x, string name) => x.GetProperty(name).GetString() ?? "";
+    static string Revision(JsonElement x) => x.TryGetProperty("revision", out var value) && value.ValueKind == JsonValueKind.String
+        ? value.GetString() ?? "" : "";
 
-    object Hello() => new
+    object Hello()
     {
-        Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), Preview = _preview, _agent.Settings, SettingsError = _agent.Settings.Error,
-        Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
-        Sessions = _agent.Sessions.List(), Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Games = Games(), Bench = _agent.Measurements.List(),
-        Drives = Drives(), LastMeal = _agent.LastMeal is { } meal ? Show(meal) : null,
-    };
+        var settings = _agent.Settings;
+        return new
+        {
+            Version = typeof(Bridge).Assembly.GetName().Version?.ToString(3), Preview = _preview || settings.Error is not null,
+            CanExtinguish = !_preview, Settings = settings, SettingsError = settings.Error,
+            Autostart = Autostart.IsOn, Quasar = Quasar(), Scan = _agent.Scan is { } s ? Show(s) : null,
+            Sessions = _agent.Sessions.List(), Quarantine = Batches(out var incomplete), QuarantineIncomplete = incomplete, Games = Games(), Bench = _agent.Measurements.List(),
+            Drives = Drives(), LastMeal = _agent.LastMeal is { } meal ? Show(meal) : null,
+        };
+    }
 
     static object Drives() => DevourEngine.ReadSpace().Select(d => new { Letter = d.Key.ToString(), d.Value.Total, d.Value.Free });
 
@@ -152,7 +171,11 @@ public sealed class Bridge : IDisposable
     object Machine()
     {
         var f = _agent.Facts();
-        return new { f.CpuName, f.Cores, f.Threads, f.Firmware, f.Gpu, f.GpuPower, f.Screen, f.BestHz, f.Disks, f.GameDrive, Checks = Auditor.Judge(f).Select(c => c with { CanUndo = _agent.Repairs.CanUndo(c.Id) }) };
+        var error = _agent.Quasar.Engine.JournalError ?? _agent.Repairs.Error;
+        var checks = Auditor.Judge(f).Select(c => c with { Fix = error is null ? c.Fix : null, CanUndo = error is null && _agent.Repairs.CanUndo(c.Id) });
+        if (error is not null)
+            checks = checks.Prepend(new Check("rollback", "system", "Возврат настроек", Grade.Bad, "правки заблокированы", error));
+        return new { f.CpuName, f.Cores, f.Threads, f.Firmware, f.Gpu, f.GpuPower, f.Screen, f.BestHz, f.Disks, f.GameDrive, Checks = checks };
     }
 
     object Quasar()
@@ -165,10 +188,13 @@ public sealed class Bridge : IDisposable
         };
     }
 
-    object Games()
+    object Games() => Games(_agent.Library(), _agent.Sessions.List());
+
+    internal static object Games(IReadOnlyList<Game> games, IReadOnlyList<Session> sessions)
     {
-        var played = _agent.Sessions.List().GroupBy(s => s.GameId).ToDictionary(g => g.Key, g => g.Sum(s => (long)s.ActiveSeconds));
-        return _agent.Library().Select(g => new { g.Id, g.Name, g.Source, Seconds = played.GetValueOrDefault(g.Id) });
+        var played = sessions.GroupBy(s => s.GameId).ToDictionary(g => g.Key, g => g.Sum(s => (long)s.ActiveSeconds));
+        // Установок может быть несколько, правило автозапуска общее.
+        return games.DistinctBy(g => g.Id).Select(g => new { g.Id, g.Name, g.Source, Seconds = played.GetValueOrDefault(g.Id) });
     }
 
     /// Интерфейс присылает только изменившиеся поля.
@@ -205,7 +231,7 @@ public sealed class Bridge : IDisposable
         Drives = r.Drives.Select(d => new { Letter = d.Key.ToString(), d.Value.Before, d.Value.After, d.Value.Total }),
     };
 
-    static object Show(Batch b) => new { b.Id, b.Kind, b.Title, b.At, b.Pending, b.Partial, b.Bytes, b.Files, Items = b.Items.Take(TargetsShown).Select(i => i.From), Count = b.Items.Count };
+    static object Show(Batch b) => new { b.Id, b.Revision, b.Kind, b.Title, b.At, b.Pending, b.Partial, b.Bytes, b.Files, Items = b.Items.Take(TargetsShown).Select(i => i.From), Count = b.Items.Count };
 
     static object Show(LatencyReport r) => new { r.Seconds, r.Calls, r.Worst, Drivers = r.Drivers.Take(14) };
 
