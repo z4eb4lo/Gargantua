@@ -183,7 +183,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
     Batch Parse(byte[] data, string id)
     {
         var batch = JsonSerializer.Deserialize<Batch>(data, Json);
-        if (batch is null || batch.Id != id || id.Length is not (27 or 55) || !id.All(c => char.IsAsciiHexDigit(c) || c == '-') ||
+        if (batch is null || batch.Id != id ||
             string.IsNullOrWhiteSpace(batch.Kind) || string.IsNullOrWhiteSpace(batch.Title) || batch.At == default ||
             batch.Bytes < 0 || batch.Files < 0 || batch.Pending && batch.Partial || batch.Items is not { Count: > 0 } ||
             batch.Items.Any(i => !Valid(i, id, batch.Kind)) || batch.Files != batch.Items.Sum(i => (long)i.Files) ||
@@ -195,14 +195,10 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
 
     bool Valid(Held item, string id, string kind)
     {
-        if (item is null || item.Bytes < 0 || item.Files < 0 || !PathGuard.Local(item.From) || !PathGuard.Local(item.At) || item.From[0] != item.At[0]) return false;
-        var root = Path.Combine(VaultFor(item.From), id);
-        if (!item.At.StartsWith(root + '\\', StringComparison.OrdinalIgnoreCase)) return false;
-        var parts = item.At[(root.Length + 1)..].Split('\\');
-        if (parts.Length != 2 || parts[0].Length < 3 || !parts[0].All(char.IsAsciiDigit) ||
-            parts[1].Length < 3 || !parts[1][..3].All(char.IsAsciiDigit)) return false;
-        if (id.Length == 27) return parts[1].Length > 4 && parts[1][3] == '-' && item.Snapshot is null;
-        if (parts[1].Length != 3 || item.Snapshot is not { } snapshot || !snapshot.TryGetValue("", out var stamp) ||
+        if (item is null || item.Bytes < 0 || item.Files < 0 || !PathGuard.Local(item.From) ||
+            !PathGuard.HeldAddress(item.At, VaultFor(item.From), id) || item.From[0] != item.At[0]) return false;
+        if (id.Length == 27) return item.Snapshot is null;
+        if (item.Snapshot is not { } snapshot || !snapshot.TryGetValue("", out var stamp) ||
             stamp.Id == 0 || stamp.Size < -1 || (stamp.Size == -1) != item.IsDir) return false;
         if (item.Twin is { } twin && !PathGuard.Local(twin)) return false;
         if (kind is "duplicate" or "duplicates" or "mirror" or "unpacked" && item.Twin is null) return false;
@@ -315,7 +311,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                         var t = new Target(item.At, item.IsDir, item.Bytes, item.Files, 0, 0)
                             { Twin = item.Twin, Unpacked = item.Unpacked, Snapshot = current };
                         var skipped = total.SkippedCount;
-                        remover.EraseRecorded(t, total);
+                        remover.EraseRecorded(t, total, new PathGuard.Portion(VaultFor(item.From), id));
                         if (total.SkippedCount == skipped) gone.Add(item.At);
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { total.Skip(item.From, Remover.Reason(e, item.At)); }

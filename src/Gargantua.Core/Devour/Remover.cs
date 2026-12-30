@@ -38,16 +38,18 @@ public sealed class Remover(DateTime scannedAt, Action<string, long>? onGone = n
         {
             using var parents = FileTree.PinParents(target.Path);
             FileTree.Verify(target, scannedAt, stop);
-            EraseRecorded(target, tally);
+            EraseRecorded(target, tally, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { tally.Skip(target.Path, Reason(e, target.Path)); }
         return tally;
     }
 
     /// Проходим только по именам из описи. Проверка и удаление относятся к одному открытому объекту.
-    internal void EraseRecorded(Target target, Tally tally)
+    internal void EraseRecorded(Target target, Tally tally, PathGuard.Storage? storage)
     {
         var root = target.Path;
+        // Внешние команды уже проверили опись или версию записи. Сам снимок права удаления не даёт.
+        if (!PathGuard.AllowsRecorded(target, storage)) { tally.Skip(root, "защищённое место или неверный адрес записи"); return; }
         var entries = target.Snapshot!;
         var checkedFiles = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
         if (TwinCheck.Compare(target, checkedFiles, stop) is { } reason) { tally.Skip(root, reason); return; }

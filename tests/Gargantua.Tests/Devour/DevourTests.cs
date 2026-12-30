@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Gargantua.Core.Devour;
 using Gargantua.Core.Junk;
+using Gargantua.Core.Recorder;
 using Gargantua.Core.Volume;
 
 namespace Gargantua.Tests.Devour;
@@ -72,6 +73,91 @@ public abstract class OnDisk : IDisposable
 public class RemoverTests : OnDisk
 {
     Remover Remover => new(Scanned);
+
+    [Theory]
+    [InlineData(@"Dropbox\data", @"Dropbox\data")]
+    [InlineData(@"tree\Dropbox\data", "tree")]
+    public void Snapshot_alone_cannot_authorize_protected_data(string file, string root)
+    {
+        var path = Put(file, "цел");
+        var tally = new Tally();
+        Remover.EraseRecorded(Aim(root), tally, null);
+        Preserved(path, tally);
+    }
+
+    [Theory]
+    [InlineData(@"archive-old\game.json.gz")]
+    [InlineData(@"archive\other.json.gz")]
+    [InlineData(@"archive\sub\game.json.gz")]
+    [InlineData(@"archive\game.json.gz\child")]
+    public void Archive_only_authorizes_the_named_file(string file)
+    {
+        var path = Put(file, "цел");
+        var tally = new Tally();
+        var target = Aim(file.EndsWith("child") ? @"archive\game.json.gz" : file);
+        Remover.EraseRecorded(target, tally, new PathGuard.Archive(At("archive"), "game"));
+        Preserved(path, tally);
+    }
+
+    const string BatchId = "20261229-200000-abcdef-0123456789abcdef0123456789abcdef";
+
+    [Theory]
+    [InlineData(@"vault-old\" + BatchId + @"\000\000")]
+    [InlineData(@"vault\20261229-200001-abcdef-0123456789abcdef0123456789abcdef\000\000")]
+    [InlineData(@"vault\" + BatchId + @"\000\other")]
+    [InlineData(@"vault\" + BatchId + @"\000\000\001")]
+    public void Vault_only_authorizes_object_roots_in_the_given_batch(string file)
+    {
+        var path = Put(file, "цел");
+        var tally = new Tally();
+        Remover.EraseRecorded(Aim(file), tally, new PathGuard.Portion(At("vault"), BatchId));
+        Preserved(path, tally);
+    }
+
+    [Fact]
+    public void Fresh_snapshot_cannot_authorize_deleting_a_restore_only_entry()
+    {
+        const string id = "20251102-120000-abcdef-1234";
+        const string file = @"vault\" + id + @"\000\000-project.txt";
+        var path = Put(file, "цел");
+        var tally = new Tally();
+        Remover.EraseRecorded(Aim(file), tally, new PathGuard.Portion(At("vault"), id));
+        Preserved(path, tally);
+    }
+
+    static void Preserved(string path, Tally tally)
+    {
+        Assert.True(File.Exists(path));
+        Assert.Equal("цел", File.ReadAllText(path));
+        Assert.Equal(0, tally.Files);
+        Assert.Equal(0, tally.Bytes);
+        Assert.NotEmpty(Assert.Single(tally.Skipped).Reason);
+    }
+
+    [Fact]
+    public void Archive_deletes_the_opened_record_in_its_protected_folder()
+    {
+        var store = new SessionStore(At("Dropbox"));
+        store.Save(new Session { Id = "старая запись", GameId = "test", GameName = "Test", Seconds = 1,
+            Summary = new(60, 60, 50, 40, 25, 0), Samples = [new() { Fps = 60 }] });
+        Assert.NotNull(store.Load("старая запись", out var revision));
+        store.Delete("старая запись", revision);
+        Assert.False(File.Exists(At(@"Dropbox\старая запись.json.gz")));
+    }
+
+    [Fact]
+    public void Purge_deletes_a_recorded_tree_in_its_protected_vault()
+    {
+        Put(@"tree\data");
+        var q = new Quarantine(At("state"), Scanned, vault: At(@"Dropbox\"));
+        var batch = q.Swallow(Of(Method.Quarantine, Aim("tree")), out _, stop: Stop);
+        var root = Assert.Single(batch.Items).At;
+        Assert.True(Directory.Exists(root));
+        var result = q.Purge(batch.Id, stop: Stop);
+        Assert.Empty(result.Skipped);
+        Assert.Equal(1, result.Files);
+        Assert.False(Directory.Exists(root));
+    }
 
     [Fact]
     public void Tree_disappears_with_read_only_and_hidden_files()

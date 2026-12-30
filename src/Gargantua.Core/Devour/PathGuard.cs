@@ -1,3 +1,6 @@
+using Gargantua.Core.Junk;
+using Gargantua.Core.Recorder;
+
 namespace Gargantua.Core.Devour;
 
 /// Последний рубеж перед удалением. Что бы ни решил детектор, сюда утилита не дотянется.
@@ -72,6 +75,37 @@ public static class PathGuard
         }
 
         return true;
+    }
+
+    internal abstract record Storage;
+    internal sealed record Archive(string Folder, string Id) : Storage;
+    internal sealed record Portion(string Vault, string Id) : Storage;
+
+    internal static bool AllowsRecorded(Target target, Storage? storage)
+    {
+        var path = target.Path;
+        if (target.Snapshot is not { } entries || !entries.TryGetValue("", out var root)) return false;
+        return storage switch
+        {
+            null => Allows(path) && entries.Keys.All(k => k.Length == 0 || Allows(Path.Combine(path, k))),
+            Archive a => !target.IsDir && root is { Size: >= 0, Link: false } && entries.Count == 1 &&
+                Local(path) && Local(a.Folder) && SessionStore.ValidId(a.Id) &&
+                path.Equals(Path.Combine(a.Folder, a.Id + SessionStore.Suffix), StringComparison.OrdinalIgnoreCase),
+            // Старая опись без номеров файлов допускает только восстановление.
+            Portion p => p.Id.Length == 55 && HeldAddress(path, p.Vault, p.Id),
+            _ => false,
+        };
+    }
+
+    internal static bool HeldAddress(string path, string vault, string id)
+    {
+        if (!Local(path) || !Local(vault.TrimEnd('\\')) || id.Length is not (27 or 55) || !id.All(c => char.IsAsciiHexDigit(c) || c == '-')) return false;
+        var prefix = Path.Combine(vault, id) + '\\';
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var parts = path[prefix.Length..].Split('\\');
+        if (parts.Length != 2 || parts[0].Length < 3 || !parts[0].All(char.IsAsciiDigit) ||
+            parts[1].Length < 3 || !parts[1][..3].All(char.IsAsciiDigit)) return false;
+        return id.Length == 27 ? parts[1].Length > 4 && parts[1][3] == '-' : parts[1].Length == 3;
     }
 
     static bool Inside(string path, string folder) =>

@@ -186,10 +186,10 @@ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Deta
 /// Сессии на диске: по одному сжатому файлу. Заголовок лежит отдельной строкой, чтобы список не читал замеры.
 public sealed class SessionStore(string folder)
 {
-    const string Suffix = ".json.gz";
+    internal const string Suffix = ".json.gz";
     static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault, AllowDuplicateProperties = false };
     static readonly char[] Invalid = Path.GetInvalidFileNameChars();
-    static bool ValidId(string id) => !string.IsNullOrWhiteSpace(id) && id.IndexOfAny(Invalid) < 0;
+    internal static bool ValidId(string id) => !string.IsNullOrWhiteSpace(id) && id.IndexOfAny(Invalid) < 0;
 
     public Session Save(Session s)
     {
@@ -240,7 +240,7 @@ public sealed class SessionStore(string folder)
         var target = new Target(path, false, stamp.Size, 1, stamp.Size, stamp.Modified) { Snapshot = new() { [""] = stamp } };
         FileTree.Verify(target, default, default, exclusive: true);
         var result = new Tally();
-        new Remover(default).EraseRecorded(target, result);
+        new Remover(default).EraseRecorded(target, result, new PathGuard.Archive(Path.GetFullPath(folder).TrimEnd('\\'), id));
         if (result.Files != 1) throw new IOException("Запись не удалена: " + result.Skipped.FirstOrDefault()?.Reason);
     }
 
