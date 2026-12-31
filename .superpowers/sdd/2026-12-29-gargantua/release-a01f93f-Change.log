@@ -1,0 +1,40 @@
+Core 1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306
+direct ordinary: files=3, skipped=0, pinned=True, stamp changed=False, survivor=False
+PASS change-e9ad3ac6aeca43cbad54b6e89d9bfc26 cleaned
+direct edit: files=2, skipped=1, pinned=True, stamp changed=True, survivor=True
+PASS change-41d3b78d7be14621aedd8fe8df60f92b cleaned
+direct save: files=2, skipped=1, pinned=True, stamp changed=True, survivor=True
+PASS change-a8a14f03672a4b97a244b1ea77abeb3c cleaned
+direct new: files=3, skipped=1, pinned=True, stamp changed=False, survivor=True
+PASS change-965e787754614a45b0c5358b43ccf653 cleaned
+direct rename: files=2, skipped=1, pinned=True, stamp changed=False, survivor=False
+PASS change-c0046bca7db541aab4ce56ee310b802d cleaned
+vault ordinary: files=3, skipped=0, pinned=True, stamp changed=False, survivor=False
+PASS change-5db78ceaf9b74b32bee09d27c9e6ea01 cleaned
+vault edit: files=2, skipped=1, pinned=True, stamp changed=True, survivor=True
+PASS change-da7bc5a5171946a884f6318945682b04 cleaned
+vault save: files=2, skipped=1, pinned=True, stamp changed=True, survivor=True
+PASS change-40f577f7b21d4c39b61c71e99589ea67 cleaned
+vault new: files=3, skipped=1, pinned=True, stamp changed=False, survivor=True
+PASS change-26dd821d138544db8d779c6f24d9e0f7 cleaned
+vault rename: files=2, skipped=1, pinned=True, stamp changed=False, survivor=False
+PASS change-fad8821cc93c40bf8f12dfcc89e59369 cleaned
+vault stop-resume: purge files=2, notes=0, batches=0, records=0, moved present=False
+PASS change-be954008b535498f82fedb57818d9d30 cleaned
+vault stop-return: returned=1, notes=1, files=2
+PASS change-91d1f2d0812841668c4d20ec4072e500 cleaned
+vault stop-moved: purge files=0, notes=1, batches=1, records=2, moved present=True
+PASS change-ea57adc307ca4163aee783e718dd6e2d cleaned
+vault stop-root-moved: purge files=0, notes=1, batches=1, records=2, moved present=True
+vault stop-root-moved: completed once all original IDs were gone
+PASS change-01c799e116fe48c5a95d2263d7fa3ba6 cleaned
+vault stop-root-moved-back: return files=0, notes=2, batches=1, records=2, moved present=True
+vault stop-root-moved-back: completed once all original IDs were gone
+PASS change-a5bfb9db450c4c7eb45629be80f03700 cleaned
+vault stop-root-gone: purge files=0, notes=0, batches=0, records=0, moved present=False
+PASS change-3f67fd8e4b3d4fb3bcf9c2441e9a39ce cleaned
+vault stop-root-gone-back: return files=0, notes=1, batches=0, records=0, moved present=False
+PASS change-d5d8628c70684d7a8f43dda93bd5c8a2 cleaned
+Passed 17/17, no sample directories retained.
+Verified absence of 17 test directories.
+Working files unchanged: 4.

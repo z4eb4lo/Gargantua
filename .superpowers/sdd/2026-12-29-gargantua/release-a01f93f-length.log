@@ -1,0 +1,7 @@
+Original geometry: {"view":[-120,-120,240,240],"radius":105,"stroke":2.2}
+{"share":0.25,"scale":1,"text":"25процентов","r":57.5380859375,"x":542,"y":346,"dash":"0.25, 1","percent":25,"firstGap":25,"error":0}
+{"share":0.5,"scale":1,"text":"50процентов","r":57.5380859375,"x":542,"y":346,"dash":"0.5, 1","percent":50,"firstGap":50,"error":0}
+{"share":0.75,"scale":1,"text":"75процентов","r":57.5380859375,"x":542,"y":346,"dash":"0.75, 1","percent":75,"firstGap":75,"error":0}
+{"share":0.99,"scale":1,"text":"99процентов","r":57.5380859375,"x":542,"y":346,"dash":"0.99, 1","percent":99.17,"firstGap":99.17,"error":0.17}
+{"share":1,"scale":1,"text":"100процентов","r":57.5380859375,"x":542,"y":346,"dash":"1, 1","percent":100,"firstGap":100,"error":0}
+Checked 5 strokes, 0 of 5 native strokes over 1 percentage point out of tolerance.

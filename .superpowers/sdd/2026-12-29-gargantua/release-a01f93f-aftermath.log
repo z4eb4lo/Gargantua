@@ -1,0 +1,114 @@
+Core 2de95ef32331b9e9bc7baeb9c41fe28d7b228306 SHA256=E1B4C955BEFA0331D137852851F810083CC561F5A1299A6F450FB3647623EAD7 Tests=24 launches=48 baseline=False
+Case purge-normal ab6e515649014edd96b5723759d7d33d
+purge-normal start pid=14300 second file removed, bytes=2, last file still held
+purge-normal resume pid=12320 newVersion=True staleDenied=True intactLogAndCopies=True victimInVault=True staleCallbacks=0
+PASS purge-normal cleaned
+Case purge-crash 05bac03ca8fb47e9aa35eea4fe242824
+purge-crash start pid=12304 second file removed, exiting directly from callback before final save
+purge-crash resume pid=6536 newVersion=True staleDenied=True intactLogAndCopies=True victimInVault=True staleCallbacks=0
+PASS purge-crash cleaned
+Case purge-zero 5b043551ab5b4352bad93c12efdcf11c
+purge-zero start pid=26768 second file removed, bytes=0, last file still held
+purge-zero resume pid=28264 newVersion=True staleDenied=True intactLogAndCopies=True victimInVault=True staleCallbacks=0
+PASS purge-zero cleaned
+Case restore-normal 79e9a89a6f76450ca43645cae4c5ab14
+restore-normal start pid=29832 second file removed, bytes=2, last file still held
+restore-normal resume pid=22384 newVersion=True staleDenied=True intactLogAndCopies=True victimInVault=True staleCallbacks=0
+PASS restore-normal cleaned
+Case restore-crash 1941a3cde24b487ab635e199c216fd24
+restore-crash start pid=21104 second file removed, exiting directly from callback before final save
+restore-crash resume pid=4564 newVersion=True staleDenied=True intactLogAndCopies=True victimInVault=True staleCallbacks=0
+PASS restore-crash cleaned
+Case restore-zero 08cda4d5791e41dc89d1fa011b00fd48
+restore-zero start pid=5608 second file removed, bytes=0, last file still held
+restore-zero resume pid=20824 newVersion=True staleDenied=True intactLogAndCopies=True victimInVault=True staleCallbacks=0
+PASS restore-zero cleaned
+Case watts-partial 2592f8b0a99a47789a9096f19ae50017
+watts-partial start pid=33024 device=128 -30 75 lostReadings=2 sidecar=False pending=1
+watts-partial resume pid=16536 first=128 -30 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS watts-partial cleaned
+Case watts-manual 9c79106fa1e54f1281644b900ba8478e
+watts-manual start pid=33264 device=128 -30 75 lostReadings=2 sidecar=False pending=1
+watts-manual resume pid=20600 first=125 -30 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS watts-manual cleaned
+Case watts-locked 1bbcf88a931b428da3eefbfb9936ffc7
+watts-locked start pid=10512 device=128 -30 75 lostReadings=2 sidecar=True pending=2
+watts-locked resume pid=12648 first=128 -30 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS watts-locked cleaned
+Case watts-ready 0aa135f80c9841db8234c59b1aba6349
+watts-ready start pid=30964 device=130 -30 75 lostReadings=2 sidecar=False pending=1
+watts-ready resume pid=26040 first=130 -30 75 status=Reverted writes=0 remaining=0 allowed=True preserved=True
+PASS watts-ready cleaned
+Case watts-invalid aa4fe9746be94da3a008cddec8b752f1
+watts-invalid start pid=31948 device=128 -30 75 lostReadings=2 sidecar=False pending=1
+watts-invalid resume pid=25576 first=128 -30 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS watts-invalid cleaned
+Case watts-both 88bced1fcdbb4d0e9fbb40a3fc7773d6
+watts-both start pid=19296 device=128 -30 75 lostReadings=2 sidecar=False pending=1
+watts-both resume pid=19848 first=125 -30 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS watts-both cleaned
+Case core-partial 3b5915bf24e5496dab026212dbbe9a63
+core-partial start pid=23352 device=130 0 75 lostReadings=2 sidecar=False pending=1
+core-partial resume pid=31124 first=130 0 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS core-partial cleaned
+Case core-manual 3e37f2a20352483a8764671bccce3f05
+core-manual start pid=10084 device=130 0 75 lostReadings=2 sidecar=False pending=1
+core-manual resume pid=29908 first=130 -90 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS core-manual cleaned
+Case core-locked b52a41bec66140aa84a78d0078f2e1c8
+core-locked start pid=13796 device=130 0 75 lostReadings=2 sidecar=True pending=2
+core-locked resume pid=18032 first=130 0 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS core-locked cleaned
+Case core-ready 15044b0b69734a698fd3adfd34e75b59
+core-ready start pid=1016 device=130 -30 75 lostReadings=2 sidecar=False pending=1
+core-ready resume pid=25136 first=130 -30 75 status=Reverted writes=0 remaining=0 allowed=True preserved=True
+PASS core-ready cleaned
+Case core-invalid a8981f8a90554569bc8f77ef61788a9a
+core-invalid start pid=11684 device=130 0 75 lostReadings=2 sidecar=False pending=1
+core-invalid resume pid=13288 first=130 0 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS core-invalid cleaned
+Case core-both db32413c82d3405783cda47462fc172e
+core-both start pid=12140 device=130 0 75 lostReadings=2 sidecar=False pending=1
+core-both resume pid=25320 first=130 -90 75 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS core-both cleaned
+Case memory-partial 463da7df47de4284befeddebd50d6018
+memory-partial start pid=33056 device=130 -30 60 lostReadings=2 sidecar=False pending=1
+memory-partial resume pid=24704 first=130 -30 60 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS memory-partial cleaned
+Case memory-manual f9607161053348ffb5f58620a5b4fd3b
+memory-manual start pid=22020 device=130 -30 60 lostReadings=2 sidecar=False pending=1
+memory-manual resume pid=22992 first=130 -30 225 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS memory-manual cleaned
+Case memory-locked 394a17c9b41d435bba27633501143fe8
+memory-locked start pid=25352 device=130 -30 60 lostReadings=2 sidecar=True pending=2
+memory-locked resume pid=21848 first=130 -30 60 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS memory-locked cleaned
+Case memory-ready 56d9b99f360141659d3c8374cab85e37
+memory-ready start pid=30212 device=130 -30 75 lostReadings=2 sidecar=False pending=1
+memory-ready resume pid=26364 first=130 -30 75 status=Reverted writes=0 remaining=0 allowed=True preserved=True
+PASS memory-ready cleaned
+Case memory-invalid 9352a2549a734c28b14c261bf9109e19
+memory-invalid start pid=21308 device=130 -30 60 lostReadings=2 sidecar=False pending=1
+memory-invalid resume pid=21688 first=130 -30 60 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS memory-invalid cleaned
+Case memory-both 30ddcbe655bf45ffaf19f7c087976365
+memory-both start pid=9788 device=130 -30 60 lostReadings=2 sidecar=False pending=1
+memory-both resume pid=20016 first=130 -30 225 status=Failed writes=0 remaining=1 allowed=False preserved=True
+after simulated manual correction: reopened=True additionalWrites=0
+PASS memory-both cleaned
+Working files unchanged: 4; verified absence of 24 sample directories.
+Passed 24/24. Failed: 

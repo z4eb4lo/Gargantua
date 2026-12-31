@@ -1,0 +1,22 @@
+Games: 9, in session: none, pending hardware change: False, running Gargantua: 0.
+Run: 980b962803e64659a5c2196ab0346096
+HEAD 2de95ef32331b9e9bc7baeb9c41fe28d7b228306
+Games: 9, in session: none, pending hardware change: False, running Gargantua: 0.
+Stage: write; PID=15580; assembly=1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306
+DuplicateFiles=2, Untangle=2, ignored before=0, same visible anchor, distinct original IDs.
+UI: loading
+UI: expanded
+UI: clicked
+UI: one-left
+PASS: ignore=640864479a319d73, remaining=b62961e0e65dae73; visible exclusion count=1; checkboxes empty.
+Commands: hello, machine, ignore:640864479a319d73
+Compared 4 user files: names, sizes, SHA-256 unchanged.
+Games: 9, in session: none, pending hardware change: False, running Gargantua: 0.
+Stage: read; PID=19068; assembly=1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306
+DuplicateFiles=2, Untangle=1, ignored before=1, same visible anchor, distinct original IDs.
+UI: loading
+UI: one-left
+PASS: ignore=640864479a319d73, remaining=b62961e0e65dae73; visible exclusion count=1; checkboxes empty.
+Commands: hello, machine
+Compared 4 user files: names, sizes, SHA-256 unchanged.
+Two independent launches with identical persisted test settings: EC6051C76A6DF61CFC9FBA62718203FB12862ADC585F51853727A2ED07ADEB21

@@ -1,0 +1,45 @@
+Reading 0987d812e4601d4ad8c862418327a498be3d4ac5 with 2de95ef32331b9e9bc7baeb9c41fe28d7b228306. SHA256=E1B4C955BEFA0331D137852851F810083CC561F5A1299A6F450FB3647623EAD7
+Core 2de95ef32331b9e9bc7baeb9c41fe28d7b228306 games pid=29684 sample=1172463ad69b40589f0ee4dc052db007
+PASS first matched=101 expected=101 writes=[140,130]
+PASS second matched=102 expected=102 writes=[140,130]
+PASS root-alias matched=103 expected=103 writes=[140,130]
+PASS first-copy matched=0 expected=0 writes=[]
+PASS second-copy matched=0 expected=0 writes=[]
+PASS adjacent matched=0 expected=0 writes=[]
+PASS other-session matched=0 expected=0 writes=[]
+PASS backup-and-real matched=109 expected=109 writes=[140,130]
+PASS epic-relative matched=110 expected=110 writes=[140,130]
+PASS epic-backup matched=0 expected=0 writes=[]
+PASS epic-root matched=0 expected=0 writes=[]
+PASS riot matched=113 expected=113 writes=[140,130]
+PASS steam-large matched=114 expected=114 writes=[140,130]
+PASS steam-setup matched=0 expected=0 writes=[]
+PASS steam-small matched=0 expected=0 writes=[]
+PASS stand-in matched=117 expected=117 writes=[140,130]
+PASS stand-in-copy matched=0 expected=0 writes=[]
+Passed 17/17. Removed 1172463ad69b40589f0ee4dc052db007
+Core 0987d812e4601d4ad8c862418327a498be3d4ac5 save pid=3312 sample=dd57cb4d02d146d2b68d2d3f4c9a23a4
+saved short-normal conflicts=10 before=23 after=41
+saved short-interrupted conflicts=10 before=23 after=41
+saved stem-normal conflicts=10 before=255 after=254
+saved stem-interrupted conflicts=10 before=255 after=254
+saved extension-normal conflicts=10 before=255 after=254
+saved extension-interrupted conflicts=10 before=255 after=254
+saved journal active sidecar=False
+saved journal manual sidecar=False
+saved journal pending sidecar=True
+saved journal legacy sidecar=False
+Core 2de95ef32331b9e9bc7baeb9c41fe28d7b228306 load pid=23136 sample=dd57cb4d02d146d2b68d2d3f4c9a23a4
+PASS short-normal sameIdentity=True conflictsIntact=10 returned=1 renamed=1 errors=0
+PASS short-interrupted sameIdentity=True conflictsIntact=10 returned=0 renamed=0 errors=0
+PASS stem-normal sameIdentity=True conflictsIntact=10 returned=1 renamed=1 errors=0
+PASS stem-interrupted sameIdentity=True conflictsIntact=10 returned=0 renamed=0 errors=0
+PASS extension-normal sameIdentity=True conflictsIntact=10 returned=1 renamed=1 errors=0
+PASS extension-interrupted sameIdentity=True conflictsIntact=10 returned=0 renamed=0 errors=0
+PASS journal active watts=130 writes=1
+PASS journal manual watts=124 writes=0
+PASS journal pending watts=130 writes=1
+PASS journal legacy watts=130 writes=1
+Passed 10/10. Removed dd57cb4d02d146d2b68d2d3f4c9a23a4
+Working files unchanged: 4
+Passed 27/27. Confirmed removal of both samples.

@@ -1,0 +1,6 @@
+{"tag":"SPAN","alert":true,"area":true,"close":false,"outline":"solid","focus":true,"visible":true,"offset":0,"more":862,"flat":false}
+{"tag":"SPAN","alert":true,"area":true,"close":false,"outline":"solid","focus":true,"visible":true,"offset":159,"more":862,"flat":false}
+{"tag":"SPAN","alert":true,"area":true,"close":false,"outline":"solid","focus":true,"visible":true,"offset":862,"more":862,"flat":false}
+{"tag":"BUTTON","alert":true,"area":false,"close":true,"outline":"solid","focus":true,"visible":true,"offset":862,"more":862,"flat":false}
+{"tag":"BODY","alert":false,"area":false,"close":false,"outline":"none","focus":false,"visible":true,"more":null,"flat":false}
+{"start":["Включить",[662,435.140625,116.125,40],[798.125,435.140625,161.984375,40]],"held":["Держите…",[662,435.140625,116.125,40],[798.125,435.140625,161.984375,40]],"end":["Включить",[662,435.140625,116.125,40],[798.125,435.140625,161.984375,40]]}

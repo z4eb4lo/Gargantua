@@ -1,0 +1,10 @@
+Core 1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306, probe 64afb9d84d404646876fb4d3fb7eda78
+PASS count=25000 seconds=100 expected=250 actual=250,000000 low1=250,000000 low0.1=250,000000 list=True full=True revision=True
+PASS count=2147483 seconds=8589 expected=250 actual=250,000000 low1=250,000000 low0.1=250,000000 list=True full=True revision=True
+PASS count=2147484 seconds=8589 expected=250 actual=250,000000 low1=250,000000 low0.1=250,000000 list=True full=True revision=True
+PASS count=2160000 seconds=21600 expected=100 actual=100,000000 low1=100,000000 low0.1=100,000000 list=True full=True revision=True
+PASS count=4500000 seconds=18000 expected=250 actual=250,000000 low1=250,000000 low0.1=250,000000 list=True full=True revision=True
+PASS count=2400000 seconds=12000 expected=200 actual=200,000000 low1=166,666667 low0.1=166,666667 list=True full=True revision=True
+Passed 6/6. All synthetic archives unchanged during reads and removed.
+Verified absence of 1 test directories.
+Working files unchanged: 4.

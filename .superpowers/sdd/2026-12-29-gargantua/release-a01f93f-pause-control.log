@@ -1,0 +1,5 @@
+Core 1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306; control; run=pause-2d6dbd705265461485c5056bee951cac
+Observed 3 idle beats, child=33344, noticed=-1 ms, cancelled=False, notifications=2, moved=2, skipped=0, bytes held=2
+Returned during same process=2; complete empty list.
+After exit: reversible test stage 0/0, no pending journal, disk gate open.
+PASS: both sample bytes and NTFS IDs unchanged; own test directory removed.

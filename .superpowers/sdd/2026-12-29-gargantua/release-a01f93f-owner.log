@@ -1,0 +1,26 @@
+Core 2de95ef32331b9e9bc7baeb9c41fe28d7b228306 SHA256=E1B4C955BEFA0331D137852851F810083CC561F5A1299A6F450FB3647623EAD7 PreviewWithOwnerSource=False
+Pin 56ec1f3ffcf6400d8acf2d0f32dc4252
+PASS missingTail=False concurrentHidden=True renameDenied=True identityAndContent=True released=True
+PASS missingTail=True concurrentHidden=True renameDenied=True identityAndContent=True released=True
+PASS deployment pin c5a0e7fe68f043e4af7e3ed54ce7f789 missingTail=False concurrentHidden=True renameDenied=True contents=True released=True
+PASS deployment pin 88235b57d7d347cbacf736eabcb92a2f missingTail=True concurrentHidden=True renameDenied=True contents=True released=True
+Owner ee80b8c4011b45cc914bc0d9847836f6 mode=hold pid=13132
+denied same pid=21996 before reading journal
+denied other pid=11740 before reading journal
+PASS while running: shared journal, second directory and maintenance excluded; hashes unchanged
+denied same pid=3312 before reading journal
+denied other pid=7252 before reading journal
+PASS during maintenance: both contenders excluded
+PASS empty pid=272 recoveries=0 then=0 totalWrites=140,130
+PASS hold exit=0 and sample removed
+Owner 2888c77ac8994df48a0d51855d1670f6 mode=crash pid=18516
+denied same pid=14340 before reading journal
+denied other pid=30420 before reading journal
+PASS while running: shared journal, second directory and maintenance excluded; hashes unchanged
+denied same pid=15340 before reading journal
+denied other pid=27980 before reading journal
+PASS during maintenance: both contenders excluded
+PASS recover pid=29292 recoveries=1 then=0 totalWrites=140,130
+PASS crash exit=41 and sample removed
+Working files unchanged: 4
+PASS Core and installer pins 4/4, owner lifetimes 2/2; five sample roots removed.

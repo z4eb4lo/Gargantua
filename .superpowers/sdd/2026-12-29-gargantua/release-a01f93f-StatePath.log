@@ -1,0 +1,14 @@
+Core 1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306; sample=7d9bd80aa0d2423a8b9bda17e61d82d6
+Fresh parent absent: PASS signal=0 blocked=False expected=False
+Parent junction with no records: PASS signal=1 blocked=True expected=True
+Parent is a file: PASS signal=1 blocked=True expected=True
+Fresh state absent: PASS signal=0 blocked=False expected=False
+State junction with no records: PASS signal=1 blocked=True expected=True
+State is a file: PASS signal=1 blocked=True expected=True
+Fresh records absent: PASS signal=0 blocked=False expected=False
+Records junction: PASS signal=1 blocked=True expected=True
+Records is a file: PASS signal=1 blocked=True expected=True
+Ordinary empty records: PASS signal=0 blocked=False expected=False
+Verified=10/10 failures=0; no test files remained.
+Verified absence of 1 test directories.
+Working files unchanged: 4.

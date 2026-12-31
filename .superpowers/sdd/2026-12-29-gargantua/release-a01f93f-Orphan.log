@@ -1,0 +1,13 @@
+Assembly 1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306
+Sample 301acde32c0f4a0688bdd0e06c4e8f0f
+Fresh install: known=0, incomplete=False (expected False)
+modern empty directories: known=0, incomplete=False (expected False)
+modern lost record folder: known=0, incomplete=True (expected True)
+modern no record copies: known=0, incomplete=True (expected True)
+legacy empty directories: known=0, incomplete=False (expected False)
+legacy lost record folder: known=0, incomplete=True (expected True)
+legacy no record copies: known=0, incomplete=True (expected True)
+Cleared probe: known=0, incomplete=False (expected False)
+Failures: 0; zero sample files left in vault. Evidence log directory kept: False.
+Verified absence of 1 test directories.
+Working files unchanged: 4.

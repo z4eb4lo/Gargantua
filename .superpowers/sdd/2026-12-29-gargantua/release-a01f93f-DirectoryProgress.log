@@ -1,0 +1,16 @@
+Core 1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306
+extra=none firstFiles=0 bytes=0 firstSkips=1 remaining=1 partial=False expected=False retryFiles=1 retryBytes=1 retrySkips=0
+PASS progress-92b286f646114858b05caea47fd8256d cleaned
+extra=none firstFiles=0 bytes=0 firstSkips=1 remaining=1 partial=False expected=False returned=1 warnings=0
+PASS progress-bcd6fb94dc16428d8eb5981eb5d5d488 cleaned
+extra=folders firstFiles=0 bytes=0 firstSkips=1 remaining=1 partial=True expected=True retryFiles=1 retryBytes=1 retrySkips=0
+PASS progress-4717e5e7622e455697317fe3c6cf128d cleaned
+extra=folders firstFiles=0 bytes=0 firstSkips=1 remaining=1 partial=True expected=True returned=1 warnings=1
+PASS progress-cfd2e0b229fc46269667899bb1c8163b cleaned
+extra=zero firstFiles=1 bytes=0 firstSkips=1 remaining=1 partial=True expected=True retryFiles=1 retryBytes=1 retrySkips=0
+PASS progress-25adb990938745c9ac36a3436453c8a1 cleaned
+extra=zero firstFiles=1 bytes=0 firstSkips=1 remaining=1 partial=True expected=True returned=1 warnings=1
+PASS progress-f22a04b16f6640b6809465ea0c6ad7a5 cleaned
+Passed 6/6, no sample directories retained.
+Verified absence of 6 test directories.
+Working files unchanged: 4.

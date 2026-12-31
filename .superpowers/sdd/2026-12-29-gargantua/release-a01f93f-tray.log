@@ -1,0 +1,67 @@
+OK available at first open
+OK busy before opening
+OK available after busy
+OK settings loss after first opening
+OK journal changed
+OK does not wait for calibration or offer ignition
+OK ready again after calibration
+OK transition Igniting
+OK no promise of success before confirmation
+OK transition Igniting
+OK no promise of success before confirmation
+OK transition Extinguishing
+OK transition Extinguishing
+OK old ignite never turns the profile off
+OK extinguish visible
+OK old extinguish never turns profile back on
+OK valid ignition works
+OK still able to extinguish after settings loss
+OK actual revert after settings loss
+OK cannot ignite again with broken settings
+FEEDBACK: Не удалось переключить квазар / Файл settings.json изменился или недоступен. Включён режим просмотра. Проверьте файл в %LOCALAPPDATA%\Gargantua и перезапустите программу.
+OK late settings loss: explicit feedback and no ignition
+FEEDBACK: Железо без изменений / Все ступени пропущены. Причины указаны в разделе «Квазар».
+OK skipped stages: explicit feedback
+FEEDBACK: Проверьте настройки / Квазар не смог применить или вернуть настройки. Подробности в разделе «Квазар».
+OK fast failure reported once if both changes queue before UI ready
+FEEDBACK: Квазар зажжён: Genshin Impact / ядро +315 МГц, память +2100 МГц
+OK one notification for the active automatic profile
+OK an automatic clock-only profile names both confirmed offsets
+OK automatic profile identifies the game
+OK unapplied changes are not announced
+OK title fits: {Width=262, Height=22} available 294x26
+OK details fit: {Width=219, Height=17} available 294x38
+OK all test changes returned after end
+FEEDBACK: Квазар зажжён: Genshin Impact / ядро +315 МГц, память +2100 МГц, 130 → 140 Вт, план питания, 60 → 260 Гц
+OK one notification for the active automatic profile
+OK all four applied changes appear in the notification
+OK full success is not a partial failure
+OK title fits: {Width=262, Height=22} available 294x26
+OK details fit: {Width=287, Height=34} available 294x38
+OK all test changes returned after end
+FEEDBACK: Есть ошибки: Genshin Impact / 130 → 140 Вт, план питания. См. «Квазар».
+OK one notification for the active automatic profile
+OK partial failure is visible in the title
+OK a failed overclock is not shown as applied, with guidance
+OK title fits: {Width=240, Height=22} available 294x26
+OK details fit: {Width=264, Height=17} available 294x38
+OK all test changes returned after end
+FEEDBACK: Есть ошибки: Genshin Impact / ядро +315 МГц, память +2100 МГц. См. «Квазар».
+OK one notification for the active automatic profile
+OK confirmed overclock remains visible on partial failure
+OK title fits: {Width=240, Height=22} available 294x26
+OK details fit: {Width=250, Height=34} available 294x38
+OK all test changes returned after end
+FEEDBACK: Есть ошибки: Genshin Impact / ядро +315 МГц, память +2100 МГц, 130 → 140 Вт, план питания. См. «Квазар».
+OK one notification for the active automatic profile
+OK error and applied settings remain distinguishable
+OK title fits: {Width=240, Height=22} available 294x26
+OK details fit: {Width=287, Height=34} available 294x38
+OK all test changes returned after end
+FEEDBACK: Квазар зажжён: Genshin Impact / план питания
+OK one notification for the active automatic profile
+OK a skipped step is not a failure or an applied overclock
+OK title fits: {Width=262, Height=22} available 294x26
+OK details fit: {Width=93, Height=17} available 294x38
+OK all test changes returned after end
+Total: 57; failed: 0

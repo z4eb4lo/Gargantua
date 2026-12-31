@@ -1,0 +1,6 @@
+Core 1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306; match; run=pause-6be45ca0212e4da980027d7580b012ae
+Observed 1 idle beats, child=17016, noticed=1481 ms, cancelled=True, notifications=1, moved=1, skipped=1, bytes held=1
+Automatic simulated stage logged before apply, protected work refused 3/3 while sample was running.
+Returned during same process=1; complete empty list.
+After exit: reversible test stage 1/1, no pending journal, disk gate open.
+PASS: both sample bytes and NTFS IDs unchanged; own test directory removed.

@@ -1,0 +1,18 @@
+Core 1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306
+extra=none firstFiles=0 bytes=0 firstSkips=1 remaining=1 partial=False expected=False retryFiles=1 retryBytes=1 retrySkips=0
+PASS revision-fff77180aef644baa85f518807541ad4 cleaned
+extra=none firstFiles=0 bytes=0 firstSkips=1 remaining=1 partial=False expected=False returned=1 warnings=0
+PASS revision-5500af54e1794930a9eb0a46dbb5f1fc cleaned
+DENIED extra=folders command=purge records=2 log=unchanged content=unchanged callbacks=0
+extra=folders firstFiles=0 bytes=0 firstSkips=1 remaining=1 partial=True expected=True retryFiles=1 retryBytes=1 retrySkips=0
+PASS revision-9bc3446f972b4ad398af6a90af565d40 cleaned
+DENIED extra=folders command=restore records=2 log=unchanged content=unchanged callbacks=0
+extra=folders firstFiles=0 bytes=0 firstSkips=1 remaining=1 partial=True expected=True returned=1 warnings=1
+PASS revision-ebe2a15eb6204a348f1e53f90290c56e cleaned
+DENIED extra=zero command=purge records=2 log=unchanged content=unchanged callbacks=0
+extra=zero firstFiles=1 bytes=0 firstSkips=1 remaining=1 partial=True expected=True retryFiles=1 retryBytes=1 retrySkips=0
+PASS revision-78e7fefacf4a4622a05b9e1a57b88041 cleaned
+DENIED extra=zero command=restore records=2 log=unchanged content=unchanged callbacks=0
+extra=zero firstFiles=1 bytes=0 firstSkips=1 remaining=1 partial=True expected=True returned=1 warnings=1
+PASS revision-a69c5a016a1b4700a4a39d4cecd32291 cleaned
+Passed 6/6, no sample directories retained.

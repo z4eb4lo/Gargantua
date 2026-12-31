@@ -1,0 +1,68 @@
+Version: 1.0.0+2de95ef32331b9e9bc7baeb9c41fe28d7b228306; 42 isolated process launches, simulated IGpuControls.
+Case: prepared 7bc9239f5ae940e5ab14848cfca9ddd6
+pid=29916 start interrupted during recheck before applying power; simulated manual change to 125
+pid=7536 recover prepared: PASS from=125 -30 75, actual=125 -30 75, expected=125 -30 75, writes=0, order=gpu-power, journalLeft=False
+Case: mid-core 6baa7d3b5fd64fa28922e48dc0322235
+pid=25352 start interrupted after core write before memory write 140 105 75
+pid=30596 recover mid-core: PASS from=140 105 75, actual=130 -30 75, expected=130 -30 75, writes=2, order=gpu-clocks,gpu-power, journalLeft=False
+Case: on 7915428ea9df4476afbf098bd3f187f8
+pid=23012 start interrupted while active 140 105 600
+pid=10860 recover on: PASS from=140 105 600, actual=130 -30 75, expected=130 -30 75, writes=3, order=gpu-clocks,gpu-power, journalLeft=False
+Case: on-manual 2454a0b8554d4db5a53ff77a785cce4e
+pid=7600 start interrupted while active 140 105 600
+pid=5372 recover on-manual: PASS from=125 45 600, actual=125 45 75, expected=125 45 75, writes=1, order=gpu-clocks,gpu-power, journalLeft=False
+Case: locked 37c9c1efdeac4bbcb3d0dd3f11376fb5
+pid=4356 start after simulated failure 128 -30 0, kept=2, sidecar=True, snapshots={"Before":130,"Target":128}|{"Core":-30,"Memory":75,"AppliedCore":-30,"AppliedMemory":0}
+pid=21764 recover locked: PASS from=128 -30 0, actual=130 -30 75, expected=130 -30 75, writes=2, order=gpu-clocks,gpu-power, journalLeft=False
+Case: locked-manual e6b91bdf179f49f49e65a5c85f3409ba
+pid=19892 start after simulated failure 128 -30 0, kept=2, sidecar=True, snapshots={"Before":130,"Target":128}|{"Core":-30,"Memory":75,"AppliedCore":-30,"AppliedMemory":0}
+pid=17880 recover locked-manual: PASS from=125 -30 150, actual=125 -30 150, expected=125 -30 150, writes=0, order=gpu-clocks,gpu-power, journalLeft=False
+Case: offset-fault 5b2bb918acea449bb0314d99e3b1537b
+pid=28252 start after simulated failure 130 0 75, kept=1, sidecar=False, snapshots={"Core":-30,"Memory":75,"AppliedCore":0,"AppliedMemory":75}
+pid=33136 recover offset-fault: PASS from=130 0 75, actual=130 -30 75, expected=130 -30 75, writes=1, order=gpu-clocks, journalLeft=False
+Case: offset-before b45a529f6cce4ac088e10a59834cd23d
+pid=19348 start after simulated failure 130 0 75, kept=1, sidecar=False, snapshots={"Core":45,"Memory":75,"AppliedCore":0,"AppliedMemory":75}
+pid=21652 recover offset-before: PASS from=130 0 75, actual=130 45 75, expected=130 45 75, writes=1, order=gpu-clocks, journalLeft=False
+Case: offset-after 47e20ac7e6f94df6be137295067c3922
+pid=19196 start after simulated failure 130 0 75, kept=1, sidecar=False, snapshots={"Core":-30,"Memory":75,"AppliedCore":0,"AppliedMemory":75}
+pid=28112 recover offset-after: PASS from=130 15 75, actual=130 15 75, expected=130 15 75, writes=0, order=gpu-clocks, journalLeft=False
+Case: offset-locked e2a34280a85f41aabddc444c4090fe0b
+pid=18884 start after simulated failure 130 0 75, kept=2, sidecar=True, snapshots={"Before":130,"Target":140}|{"Core":-30,"Memory":75,"AppliedCore":0,"AppliedMemory":75}
+pid=29824 recover offset-locked: PASS from=130 0 75, actual=130 -30 75, expected=130 -30 75, writes=1, order=gpu-clocks,gpu-power, journalLeft=False
+Case: power-fault 55ec2b9bb1844b62a5e0ea3c1b4aec09
+pid=24928 start after simulated failure 128 -30 75, kept=1, sidecar=False, snapshots={"Before":130,"Target":128}
+pid=14156 recover power-fault: PASS from=128 -30 75, actual=130 -30 75, expected=130 -30 75, writes=1, order=gpu-power, journalLeft=False
+Case: power-after e3cf7cb41fd244a38e4ae88520bfff7b
+pid=29456 start after simulated failure 128 -30 75, kept=1, sidecar=False, snapshots={"Before":130,"Target":128}
+pid=18964 recover power-after: PASS from=125 -30 75, actual=125 -30 75, expected=125 -30 75, writes=0, order=gpu-power, journalLeft=False
+Case: offset-same c4a0e42fb6ef47b7a30d3eb85bb648cc
+pid=21980 start after simulated failure 130 0 75, kept=1, sidecar=False, snapshots={"Core":-30,"Memory":75,"AppliedCore":0,"AppliedMemory":75}
+pid=4832 recover offset-same: PASS from=130 105 75, actual=130 105 75, expected=130 105 75, writes=0, order=gpu-clocks, journalLeft=False
+Case: power-same f49d94879b32465795194a92b6fd826b
+pid=23104 start after simulated failure 128 -30 75, kept=1, sidecar=False, snapshots={"Before":130,"Target":128}
+pid=22392 recover power-same: PASS from=140 -30 75, actual=140 -30 75, expected=140 -30 75, writes=0, order=gpu-power, journalLeft=False
+Case: memory-fault 24766277d4bc49ed878c22f3bf7af31b
+pid=24640 start after simulated failure 130 -30 60, kept=1, sidecar=False, snapshots={"Core":-30,"Memory":75,"AppliedCore":-30,"AppliedMemory":60}
+pid=24808 recover memory-fault: PASS from=130 -30 60, actual=130 -30 75, expected=130 -30 75, writes=1, order=gpu-clocks, journalLeft=False
+Case: clock-read 2fcd0ab785a048d985db81728f704a53
+pid=33256 start after simulated failure 130 -30 0, kept=1, sidecar=False, snapshots={"Core":-30,"Memory":75,"AppliedCore":-30,"AppliedMemory":0}
+pid=25988 recover clock-read: PASS from=130 -30 0, actual=130 -30 75, expected=130 -30 75, writes=1, order=gpu-clocks, journalLeft=False
+Case: power-read da366980ef41472886bf48f4029f15f6
+pid=25016 start after simulated failure 128 -30 75, kept=1, sidecar=False, snapshots={"Before":130,"Target":128}
+pid=27492 recover power-read: PASS from=128 -30 75, actual=130 -30 75, expected=130 -30 75, writes=1, order=gpu-power, journalLeft=False
+Case: power-range 9d56a1056917418fbada91a253f367d4
+pid=14340 start after simulated failure 128 -30 75, kept=1, sidecar=False, snapshots={"Before":130,"Target":128}
+pid=28812 recover power-range: PASS from=128 -30 75, actual=130 -30 75, expected=130 -30 75, writes=1, order=gpu-power, journalLeft=False
+Case: power-complete 950f04720f5b4d9d9cf815a89928aabf
+pid=4844 start after simulated failure 130 -30 75, kept=1, sidecar=False, snapshots={"Before":130,"Target":130}
+pid=31512 recover power-complete: PASS from=130 -30 75, actual=130 -30 75, expected=130 -30 75, writes=0, order=gpu-power, journalLeft=False
+Case: core-complete f69b095ebd9e4d57ab5fa22979c44d15
+pid=23212 start after simulated failure 130 -30 75, kept=1, sidecar=False, snapshots={"Core":-30,"Memory":75,"AppliedCore":-30,"AppliedMemory":75}
+pid=31284 recover core-complete: PASS from=130 -30 75, actual=130 -30 75, expected=130 -30 75, writes=0, order=gpu-clocks, journalLeft=False
+Case: memory-complete ac48c10f3868454a92a48d34d2be9365
+pid=13460 start after simulated failure 130 -30 75, kept=1, sidecar=False, snapshots={"Core":-30,"Memory":75,"AppliedCore":-30,"AppliedMemory":75}
+pid=29292 recover memory-complete: PASS from=130 -30 75, actual=130 -30 75, expected=130 -30 75, writes=0, order=gpu-clocks, journalLeft=False
+User data verified by name, size and digest: 4.
+Passed: 21/21. Failed: .
+Verified absence of 21 test directories.
+Working files unchanged: 4.

@@ -1,0 +1,43 @@
+{"size":[1084,692],"state":"empty","text":"отметьте, / что съесть","lines":2,"r":43,"worst":0.77,"overflow":0,"issues":[]}
+{"size":[1084,692],"state":"transfer","text":"32,1 / ГБ / держите","lines":3,"r":43,"worst":0.86,"overflow":0,"issues":[]}
+{"size":[1084,692],"state":"review","text":"Проверить / выбор","lines":2,"r":43,"worst":0.88,"overflow":0,"issues":[]}
+{"size":[1084,692],"state":"confirm","text":"Удалить / держите","lines":2,"r":43,"worst":0.73,"overflow":0,"issues":[]}
+{"size":[1084,692],"state":"unreadable","text":"Карантин","lines":1,"r":43,"worst":0.7,"overflow":0,"issues":[]}
+{"size":[1084,692],"state":"preview","text":"0 / Б выбрано","lines":2,"r":43,"worst":0.78,"overflow":0,"issues":[]}
+{"size":[1100,700],"state":"empty","text":"отметьте, / что съесть","lines":2,"r":43,"worst":0.77,"overflow":0,"issues":[]}
+{"size":[1100,700],"state":"transfer","text":"32,1 / ГБ / держите","lines":3,"r":43,"worst":0.87,"overflow":0,"issues":[]}
+{"size":[1100,700],"state":"review","text":"Проверить / выбор","lines":2,"r":43,"worst":0.89,"overflow":0,"issues":[]}
+{"size":[1100,700],"state":"confirm","text":"Удалить / держите","lines":2,"r":43,"worst":0.73,"overflow":0,"issues":[]}
+{"size":[1100,700],"state":"unreadable","text":"Карантин","lines":1,"r":43,"worst":0.7,"overflow":0,"issues":[]}
+{"size":[1100,700],"state":"preview","text":"0 / Б выбрано","lines":2,"r":43,"worst":0.78,"overflow":0,"issues":[]}
+{"size":[1084,1300],"state":"empty","text":"отметьте, / что съесть","lines":2,"r":43,"worst":0.77,"overflow":0,"issues":[]}
+{"size":[1084,1300],"state":"transfer","text":"32,1 / ГБ / держите","lines":3,"r":43,"worst":0.86,"overflow":0,"issues":[]}
+{"size":[1084,1300],"state":"review","text":"Проверить / выбор","lines":2,"r":43,"worst":0.88,"overflow":0,"issues":[]}
+{"size":[1084,1300],"state":"confirm","text":"Удалить / держите","lines":2,"r":43,"worst":0.73,"overflow":0,"issues":[]}
+{"size":[1084,1300],"state":"unreadable","text":"Карантин","lines":1,"r":43,"worst":0.7,"overflow":0,"issues":[]}
+{"size":[1084,1300],"state":"preview","text":"0 / Б выбрано","lines":2,"r":43,"worst":0.78,"overflow":0,"issues":[]}
+{"size":[1260,768],"state":"empty","text":"отметьте, / что съесть","lines":2,"r":46.8,"worst":0.72,"overflow":0,"issues":[]}
+{"size":[1260,768],"state":"transfer","text":"32,1 / ГБ / держите","lines":3,"r":46.8,"worst":0.95,"overflow":0,"issues":[]}
+{"size":[1260,768],"state":"review","text":"Проверить / выбор","lines":2,"r":46.8,"worst":0.83,"overflow":0,"issues":[]}
+{"size":[1260,768],"state":"confirm","text":"Удалить / держите","lines":2,"r":46.8,"worst":0.68,"overflow":0,"issues":[]}
+{"size":[1260,768],"state":"unreadable","text":"Карантин","lines":1,"r":46.8,"worst":0.74,"overflow":0,"issues":[]}
+{"size":[1260,768],"state":"preview","text":"0 / Б выбрано","lines":2,"r":46.8,"worst":0.73,"overflow":0,"issues":[]}
+{"size":[1401,820],"state":"empty","text":"отметьте, / что съесть","lines":2,"r":54.2,"worst":0.63,"overflow":0,"issues":[]}
+{"size":[1401,820],"state":"transfer","text":"32,1 / ГБ / держите","lines":3,"r":54.2,"worst":0.92,"overflow":0,"issues":[]}
+{"size":[1401,820],"state":"review","text":"Проверить / выбор","lines":2,"r":54.2,"worst":0.8,"overflow":0,"issues":[]}
+{"size":[1401,820],"state":"confirm","text":"Удалить / держите","lines":2,"r":54.2,"worst":0.65,"overflow":0,"issues":[]}
+{"size":[1401,820],"state":"unreadable","text":"Карантин","lines":1,"r":54.2,"worst":0.73,"overflow":0,"issues":[]}
+{"size":[1401,820],"state":"preview","text":"0 / Б выбрано","lines":2,"r":54.2,"worst":0.64,"overflow":0,"issues":[]}
+{"size":[1704,1032],"state":"empty","text":"отметьте, / что съесть","lines":2,"r":66,"worst":0.53,"overflow":0,"issues":[]}
+{"size":[1704,1032],"state":"transfer","text":"32,1 / ГБ / держите","lines":3,"r":66,"worst":0.88,"overflow":0,"issues":[]}
+{"size":[1704,1032],"state":"review","text":"Проверить / выбор","lines":2,"r":66,"worst":0.8,"overflow":0,"issues":[]}
+{"size":[1704,1032],"state":"confirm","text":"Удалить / держите","lines":2,"r":66,"worst":0.63,"overflow":0,"issues":[]}
+{"size":[1704,1032],"state":"unreadable","text":"Карантин","lines":1,"r":66,"worst":0.73,"overflow":0,"issues":[]}
+{"size":[1704,1032],"state":"preview","text":"0 / Б выбрано","lines":2,"r":66,"worst":0.6,"overflow":0,"issues":[]}
+{"size":[2560,1440],"state":"empty","text":"отметьте, / что съесть","lines":2,"r":113,"worst":0.45,"overflow":0,"issues":[]}
+{"size":[2560,1440],"state":"transfer","text":"32,1 / ГБ / держите","lines":3,"r":113,"worst":0.99,"overflow":0,"issues":[]}
+{"size":[2560,1440],"state":"review","text":"Проверить / выбор","lines":2,"r":113,"worst":0.8,"overflow":0,"issues":[]}
+{"size":[2560,1440],"state":"confirm","text":"Удалить / держите","lines":2,"r":113,"worst":0.65,"overflow":0,"issues":[]}
+{"size":[2560,1440],"state":"unreadable","text":"Карантин","lines":1,"r":113,"worst":0.51,"overflow":0,"issues":[]}
+{"size":[2560,1440],"state":"preview","text":"0 / Б выбрано","lines":2,"r":113,"worst":0.73,"overflow":0,"issues":[]}
+Mode 3d, 42 checks, 0 for inspection.
