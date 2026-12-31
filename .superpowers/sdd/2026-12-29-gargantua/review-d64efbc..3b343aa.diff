@@ -51,12 +51,12 @@ index 1d03113..c204043 100644
 +        Assert.True(exitedNormally, "Reader required forced termination.");
 +        Assert.Equal(0, reader.ExitCode);
      }
- 
+
      [Fact]
      public void Reused_pid_does_not_identify_a_new_process_as_the_owner()
      {
          var names = FileOwners.Names([(42, 100)], [new(42, 0, "other.exe", 0, 0, 0, 101, 1, 0, null)]);
          Assert.Empty(names);
      }
- 
+
      [Fact]

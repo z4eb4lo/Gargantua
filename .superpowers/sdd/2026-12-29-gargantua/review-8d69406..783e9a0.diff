@@ -21,7 +21,7 @@ index d2c22b3..7118224 100644
      public int FpsCap { get; init; }
      public FrameSummary Summary { get; init; }
      public IReadOnlyList<Sample> Samples { get; init; } = [];
- 
+
 -    internal Session WithActivity()
 +    internal Session WithActivity(bool preserveMixed = false)
      {
@@ -37,11 +37,11 @@ index d2c22b3..7118224 100644
 +        return this with { ActiveSeconds = on + off, Quasar = on > 0, Mixed = (on > 0 && off > 0) || (preserveMixed && incomplete) };
      }
  }
- 
+
  public enum Bottleneck { Unknown, Gpu, Cpu, Cap, Mixed }
- 
+
  public sealed record Note(string Kind, string Text);
- 
+
  /// Во что упёрлась игра и что ей мешало.
  public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Detail, IReadOnlyList<Note> Notes)
  {
@@ -78,7 +78,7 @@ index 7fc060e..0bfb4cf 100644
          Assert.True(restored.Quasar);
          Assert.Equal(1, restored.ActiveSeconds);
      }
- 
+
 +    [Theory]
 +    [InlineData(true, 0)]
 +    [InlineData(true, 299)]

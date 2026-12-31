@@ -5,4 +5,4 @@
    at Gargantua.Core.Quasar.Stages.GpuClocksStage.Revert(String snapshot) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 218
    at Gargantua.Core.Quasar.Stages.GpuClocksStage.Revert(String snapshot) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 207
    at Gargantua.Core.Quasar.QuasarEngine.Undo(IStage s, String snapshot, Boolean prepared) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\QuasarEngine.cs:line 398
-2026-12-31 00:33:36 Квазар погашен: gpu-clocks Failed SetOffset: test: refused restoring core (код 3); gpu-power Reverted 
+2026-12-31 00:33:36 Квазар погашен: gpu-clocks Failed SetOffset: test: refused restoring core (код 3); gpu-power Reverted

@@ -98,29 +98,29 @@ index 57e3aad..b6fe02a 100644
 +   Если пропусков больше, над списком указано, сколько из них показано.
     Если переключились на «Горизонт», вернитесь к результату кнопкой **«К отчёту»**. В самом отчёте нажмите **«К списку»** для просмотра оставшихся находок.
     Пока агент работает, он сохраняет последний отчёт и список в памяти. После полной выгрузки окна галочки снимаются.
- 
+
  **Карантин бессрочный.** В «Излучении» можно вернуть файлы или удержать кнопку удаления. Если прежнее имя занято,
  файл получит другое имя. После прерванного удаления вернуть можно только уцелевшие файлы. Подключите исходный диск,
  если он недоступен. Сохраните папки `$Gargantua` в корне томов и обе описи в `%LOCALAPPDATA%\Gargantua\quarantine`.
  Карантин на том же диске не защищает от поломки диска. Держите отдельную резервную копию важных данных.
- 
+
  Если показано **«Опись неполна»**, сохраните все копии описей, включая `.bak` и `.new`. Программа приостанавливает
  очистку и окончательное удаление. Вернуть можно то, для чего удалось однозначно определить место возврата.
  При изменении списка во время удержания отпустите кнопку и ещё раз проверьте содержимое.
- 
+
 +В `%LOCALAPPDATA%\Gargantua\log.txt` начало переноса, возврата и удаления можно сопоставить по номеру порции.
 +Номер процесса (PID) помогает различать запуски программы. По нему нельзя установить, кто дал команду.
 +Для проверки результата откройте «Излучение»: запись о начале операции не подтверждает её завершение.
 +
  ## Как использовать игровой профиль
- 
+
  Оставьте программу в трее и запустите Genshin Impact. Автоматический профиль для Genshin включён по умолчанию.
  **Запуск самой программы при входе в Windows** настраивается отдельно в «Квазар → Игры» и изначально выключен.
  Автоматический профиль гаснет при выходе из игры. Включённый вручную действует до ручного выключения или выхода из программы.
  Для ручного переключения удерживайте чёрную дыру в «Квазаре» или откройте меню значка у часов.
  Перед включением проверьте лимит мощности и прибавки к частотам в «Квазар → Ступени».
  При изменении параметров во время удержания отпустите кнопку, проверьте новые значения и повторите действие.
- 
+
  Если при возврате остался временный план «Гаргантюа: квазар», не переименовывайте его.
 @@ -96,40 +109,52 @@
  **«Вернуть как было»**. До подтверждения возврата оставьте `repairs.json` в той же папке.
@@ -129,10 +129,10 @@ index 57e3aad..b6fe02a 100644
  в нём могут быть параметры операции, которую программа ещё не начала.
  Если во время настройки запустится игра, программа отменит подготовку или дождётся завершения уже начатой
  записи. Затем она проверит, нужно ли включить профиль для этой игры.
- 
+
  При осмотре рядом с мощностью видеокарты указана загрузка в момент замера. На «Горизонте» внизу
  видны текущие показания. Они могут быть выше: само окно с 3D-сценой тоже нагружает карту.
- 
+
 +В **«Железо → Осмотр»** выберите «Шина видеокарты», чтобы сравнить текущий режим PCIe с пределом карты.
 +При малой нагрузке поколение шины может снижаться. Статус Resizable BAR оценён по размеру окна BAR1.
 +Для памяти показана самая низкая из настроенных скоростей всех планок. Если хотя бы одна скорость
@@ -141,12 +141,12 @@ index 57e3aad..b6fe02a 100644
  Действие **«Дать карте отдыхать»** сохраняет настройку питания NVIDIA после выхода из программы. Максимальная производительность
  остаётся в существующем профиле Genshin Impact, установленной через HoYoPlay. Общий режим возвращается к значению
  по умолчанию. Это затронет и другие игры и приложения, если у них нет своего режима питания.
- 
+
  Сеть, DNS, VPN, прокси, приоритеты приложений, распределение потоков и службы остаются без изменений.
  Программа не ставит драйвер ядра, не открывает процесс игры и не меняет лимит FPS игры.
- 
+
  ## Как проверить эффект
- 
+
  - **«Чёрный ящик»** измеряет интервалы между отправками кадров игрой через ETW. Это позволяет оценить плавность отрисовки.
    Частота обновления экрана показана отдельно. Для сохранения нужна минимум минута с кадрами игры на переднем плане.
    Время в фоне и секунды со сменой активного окна в зачёт не идут. Пауза при сворачивании не считается рывком.
@@ -166,12 +166,12 @@ index 57e3aad..b6fe02a 100644
 +  Для диска показаны лучшая скорость последовательного чтения из трёх проб и медиана времени чтения
 +  случайного блока 4 КБ. На время загрузки игры влияют также распаковка ресурсов и подготовка шейдеров.
    **«Задержки»** измеряет работу драйверов за десять секунд. Это наблюдение за конкретным интервалом.
- 
+
  ## Установка или обновление
- 
+
  Windows x64. Для сборки нужны .NET 10 SDK и Node.js с npm, для запуска — .NET 10 Desktop Runtime и WebView2 Runtime.
  Запустите 64-разрядный PowerShell от имени администратора в корне проекта:
- 
+
  ```powershell
  .\tools\install.ps1
  ```
@@ -180,13 +180,13 @@ index 5ac9415..74e81a4 100644
 --- a/docs/DESIGN.md
 +++ b/docs/DESIGN.md
 @@ -6,21 +6,21 @@
- 
+
  При осмотре ПК диск D: был заполнен на 99 %, а видеокарта при малой загрузке потребляла около 51 Вт.
  Задача программы — объяснить, чем заняты диски, дать выбрать безопасное действие и показать,
  как меняется работа железа во время игры. Для оценки эффекта нужны сопоставимые игровые сессии.
- 
+
  ## Машина (снято 29.12.2026)
- 
+
  | Узел | Факт | Что из этого следует |
  |---|---|---|
  | CPU | i5-11400F, 6C/12T, множитель закрыт | временная схема питания, EPP, парковка ядер; разгона CPU нет |
@@ -198,16 +198,16 @@ index 5ac9415..74e81a4 100644
  | E: | Kingston KC3000 1 ТБ NVMe | скорость и задержка чтения диска игры |
  | Экран | 2560×1440, номинально 260 Гц | частота текущего режима проверяется только за физическим монитором |
  | Genshin | `E:\Genshin Impact game` | автоматический профиль и запись времени кадров через ETW |
- 
+
  ## Принципы
- 
+
  1. **Явное решение.** У каждой находки есть причина, факты, предполагаемый результат и действие. Очистка без подтверждения запрещена.
 @@ -41,36 +41,44 @@
  Движок строит индекс по `$MFT` готовых локальных томов NTFS. Сначала ищет копии деревьев, затем запускает
  основные детекторы, в последнюю очередь оценивает редко используемые крупные объекты и сжатие.
  Радиус орбиты передаёт уверенность, размер тела — объём. В списке четыре действия:
  **удалить сразу**, **перенести в карантин**, **сжать на месте** и **только совет**.
- 
+
  Детекторы: корзины исчезнувших пользователей; забытое в своей корзине; осиротевшие MSI/MSP; обёртки видеодрайвера;
  зависшие образы восстановления; следы удалённых программ и игр; оборванные загрузки; заброшенный Temp; отработавшие и
  чужеродные установщики; прошлые версии программ; сборки заброшенных проектов (со списком пакетов для восстановления venv);
@@ -218,14 +218,14 @@ index 5ac9415..74e81a4 100644
 +выбираются 12 образцов по объёму. Движок сжимает отрезки до 1 МиБ во временных файлах с уникальными именами.
 +Каждый файл создаётся без перезаписи, сжимается и удаляется при закрытии одного и того же дескриптора.
 +Для непрочитанной доли выборки экономия равна нулю. Без единой успешной пробы предложение не появляется.
- 
+
  Прямое удаление предусмотрено для опознанных кэшей и загрузок из кэша NVIDIA App. Для драйвера проверяются
  каталог, содержимое, имя, версия относительно установленной, давность от семи дней и отсутствие запущенного установщика.
  Распакованные компоненты драйвера и копии проектов оставляются для ручного выбора в карантин.
  Корзины, системные установщики, Windows.old и образы восстановления показываются как советы.
  Защищены известные каталоги облачной синхронизации, сетевых инструментов, ИИ-агентов и шейдерные кэши активных игр.
  Файлы с дополнительными потоками NTFS пропускаются. Для сравнения архивов установлен предел в 8192 файла.
- 
+
  При прямом удалении окно показывает выбранные находки по группам. Команда содержит точное время скана в UTC,
  идентификаторы всех выбранных находок и отдельно — подтверждённых для безвозвратного удаления.
  Движок отклоняет несовпадение, повторы, советы и ошибочно помеченную эвристику. Перед операцией проверяются
@@ -239,7 +239,7 @@ index 5ac9415..74e81a4 100644
 +файлов, перенос в карантин и экономия от сжатия. Для каждой находки сохраняется до 40 причин пропуска.
 +В отчёте видны полное число пропусков и все сохранённые причины с путями.
 +После выгрузки интерфейса список открывается без галочек.
- 
+
  ### Квазар (игровой режим)
  Для Genshin автопрофиль включён по умолчанию и работает, пока агент запущен. Игры учитываются только в своём
  сеансе Windows. Квазар, включённый автоматически, гаснет при выходе из игры. Ручной режим живёт до явного
@@ -273,7 +273,7 @@ index 5ac9415..74e81a4 100644
  Постоянная смена частоты экрана требует совпадения действующего и сохранённого в Windows режимов.
  Новая копия содержит разрешение и частоту. При отмене проверяются оба режима; старые копии с одной
  частотой допускаются только при её доступности для текущего разрешения.
- 
+
  При настройке питания NVIDIA максимум переносится в уже существующий профиль установленного через HoYoPlay
  Genshin Impact. Остальные программы без собственного режима переходят на общий режим по умолчанию. Результат
  проверяется повторным чтением в новой сессии драйвера. Исходная копия остаётся доступной до подтверждения возврата.
@@ -282,7 +282,7 @@ index 5ac9415..74e81a4 100644
  Отмена на этапе подготовки не даёт права на возврат этой настройки. Повторная починка сохраняет самый
  первый снимок. При повреждении `repairs.json` или оставшемся `repairs.json.new` новые постоянные изменения
  и отмена блокируются до восстановления данных.
- 
+
  История хранит 20 последних замеров ЦП, памяти и дисков. Если старый файл не читается, новая запись его не заменяет.
 -Для диска игры используется буква тома из фактической установки. Вкладка «Задержки» за десять секунд собирает
 +Замер ЦП сопоставляет скорость одного потока с суммарной скоростью по числу доступных логических процессоров.
@@ -290,7 +290,7 @@ index 5ac9415..74e81a4 100644
 +областей тома, отклик оценивается по медиане времени случайного чтения блоков по 4096 байт.
 +Вкладка «Задержки» за десять секунд собирает
  время работы драйверов; результаты описывают только этот отрезок.
- 
+
  ### Чёрный ящик
  Запись сохраняется от 60 активных секунд с кадрами игры на переднем плане. Движок измеряет интервалы между
  событиями подачи кадров через DXGI и D3D9. Если у игры несколько цепочек вывода, за каждый интервал берётся
@@ -310,7 +310,7 @@ index 5ac9415..74e81a4 100644
 +Предупреждение появляется, когда свободно менее 2048 МБ более чем в 5 % активных отсчётов.
 +Для предположения о подгрузке при рывках нужны одновременные показания загрузки потока ЦП,
 +доступной ОЗУ и занятой видеопамяти. Короткие всплески между показаниями могут остаться незамеченными.
- 
+
  Сравнение одной игры доступно при накоплении пяти активных минут в каждом режиме. Метрики сессий взвешены
 -по активному времени. Смешанные сессии исключены. Для старых заголовков длительность оценивается по кадрам и FPS,
 -при чтении полного файла пересчитывается по отсчётам. Тестовые игры отделены от пользовательского архива.
@@ -321,11 +321,11 @@ index 5ac9415..74e81a4 100644
  Повторные свойства и некорректные численные показатели отклоняются. При удалении проверяются версия
  прочитанного архива по меткам NTFS, номер файла, том и отсутствие других ссылок и потоков.
 +`PathGuard` разрешает удалять из архива только обычный файл указанной записи прямо в папке архива.
- 
+
  Для кадров и задержек выделены отдельные имена и GUID трассировки. Живой владелец занимает именованное
  событие. Для перезапуска после сбоя программа сверяет имя и GUID, затем останавливает прежнюю трассу
  по полученному от Windows номеру. Если подтвердить принадлежность не удалось, трасса остаётся работать.
- 
+
  ### Излучение (карантин)
  Перед перемещением записываются две описи. Файлы остаются на своём томе в `$Gargantua` до ручного решения.
  При возврате занятое имя сохраняется за существующим файлом. Если перенос прерван, программа предлагает
@@ -338,9 +338,9 @@ index 5ac9415..74e81a4 100644
 +исходного тома. Старые порции без номеров файлов допускают только возврат. Для начала переноса, возврата
 +и удаления журнал хранит вид действия, проверенный номер порции и PID без личных путей. PID относится к
 +запущенному процессу и не идентифицирует человека.
- 
+
  ## Визуальный язык
- 
+
  - Одна непрерывная 3D-сцена: трассировка света вокруг чёрной дыры в реальном времени, линзирование, доплеровское усиление.
    Переход между разделами = полёт камеры.
  - Данные = физика: мусор летает обломками на орбитах и падает за горизонт по мере реального удаления.
@@ -359,7 +359,7 @@ index 095bbc5..7e1fae2 100644
                  context + "Потребление выше 30 Вт. Проверьте открытые программы и частоту монитора. Если недавно меняли режим питания, повторите замер после перезагрузки.")
              : new("gpu-idle", "gpu", "Отдых видеокарты", Grade.Good, resting ? sample : "разрешён", context + "В общем профиле не обнаружен принудительный максимум. Потребление зависит от нагрузки и режима монитора.");
      }
- 
+
      static Check? GpuLink(MachineFacts m)
      {
          if (m.Gpu is not { } g) return null;
@@ -378,7 +378,7 @@ index 095bbc5..7e1fae2 100644
 +            $"Максимум по данным драйвера — PCIe {g.PcieMaxGen}.0. Под нагрузкой режим может измениться. " +
 +            (full ? "Ширина шины соответствует карте." : $"Карта поддерживает ×{lanes}. Проверьте ширину слота по инструкции к плате."));
      }
- 
+
      static Check? ReBar(MachineFacts m)
      {
          if (m.Gpu is not { } g) return null;
@@ -392,7 +392,7 @@ index 095bbc5..7e1fae2 100644
 +            $"Размер окна BAR1 по данным драйвера: {Say.Size(g.Bar1)}." +
 +            (on ? "" : " Проверьте в BIOS настройки Above 4G Decoding и Re-Size BAR Support."));
      }
- 
+
      static Check? Scheduling(MachineFacts m) => m.HardwareScheduling switch
      {
          null => null,
@@ -400,12 +400,12 @@ index 095bbc5..7e1fae2 100644
          false when m.HardwareSchedulingWanted => new("hags", "gpu", "Аппаратный планировщик", Grade.Note, "включится после перезагрузки", "Настройка записана."),
          false => new("hags", "gpu", "Аппаратный планировщик", Grade.Warn, "выключен", "Без него недоступна генерация кадров DLSS, а очередью кадров занимается процессор.") { Fix = "Включить", Restart = true },
      };
- 
+
 @@ -125,32 +126,33 @@ public static class Auditor
              _ => new("hvci", "cpu", title, Grade.Note, "выключена", "Windows не проверяет код ядра с помощью виртуализации. Игровой режим не меняет эту настройку."),
          };
      }
- 
+
      static Check? Ram(MachineFacts m)
      {
          var sticks = m.Firmware.Memory;
@@ -438,7 +438,7 @@ index 095bbc5..7e1fae2 100644
 +        return new("ram", "ram", "Оперативная память", grade, value,
 +            (known ? "Модули установлены в каналах A и B." : "По обозначениям слотов каналы определить не удалось.") + mixed);
      }
- 
+
      static Check Screen(MachineFacts m)
      {
          var (now, best) = (m.Screen.Hz, m.BestHz);
@@ -461,7 +461,7 @@ index 095bbc5..7e1fae2 100644
 -        var free = volume.Total > 0 ? volume.Free * 100.0 / volume.Total : 100;
 +        double? free = volume.Total > 0 ? volume.Free * 100.0 / volume.Total : null;
          var name = $"{(d.Letters.Length > 0 ? d.Letters[0] + ": " : "")}{d.Model}";
- 
+
          if (h is { LifeLeft: < 10 } or { Bad: >= 20 })
              return new(id, id, name, Grade.Bad, h.LifeLeft is { } l and < 10 ? $"ресурс {l} %" : $"сбойных блоков: {h.Bad}", story + " Диск на исходе: перенесите важное и замените его.");
 -        if (free < 10)
@@ -478,7 +478,7 @@ index 095bbc5..7e1fae2 100644
 +            return new(id, id, name, Grade.Note, h?.LifeLeft is { } life ? $"ресурс {life} %" : "нет данных о месте", story + " Свободное место определить не удалось.");
 +        return new(id, id, name, h is null ? Grade.Note : Grade.Good, h?.LifeLeft is { } ok ? $"ресурс {ok} %" : $"свободно {Say.Size(volume.Free)}", story);
      }
- 
+
      static Check? NvmeSlot(MachineFacts m)
      {
 -        if (m.NvmeLinks.Count == 0 || m.Disks.FirstOrDefault(d => d.Kind == DiskKind.Nvme) is not { } disk) return null;
@@ -494,7 +494,7 @@ index 095bbc5..7e1fae2 100644
 +            ? new("nvme-slot", part, "Слот NVMe", Grade.Good, $"PCIe {l.Gen}.0 ×{l.Width}", "Режим PCIe соответствует заявленному максимуму.")
 +            : new("nvme-slot", part, "Слот NVMe", Grade.Warn, $"PCIe {l.Gen}.0 ×{l.Width} из {l.MaxGen}.0 ×{l.MaxWidth}", "Режим PCIe ниже заявленного максимума. Проверьте характеристики разъёма M.2 по инструкции к плате.");
      }
- 
+
      static Check? GameDisk(MachineFacts m)
      {
          if (m.GameDrive is not { } letter || m.Disks.FirstOrDefault(d => d.Letters.Contains(letter)) is not { } d) return null;
@@ -506,11 +506,11 @@ index 095bbc5..7e1fae2 100644
 +            _ => new("game-disk", "disk-" + d.Letters, "Где живёт Genshin", Grade.Good, d.Kind == DiskKind.Nvme ? $"NVMe {letter}:" : $"SSD {letter}:", "Игра установлена на твердотельном накопителе. Скорость подгрузки не измерялась."),
          };
      }
- 
+
      static Check Trim(MachineFacts m) => m.Trim
          ? new("trim", "system", "TRIM", Grade.Good, "включён", "SSD знают, какие блоки свободны, и не теряют скорость записи.")
          : new("trim", "system", "TRIM", Grade.Bad, "выключен", "SSD не знают, какие блоки свободны, и со временем пишут всё медленнее.") { Fix = "Включить" };
- 
+
      static Check GameMode(MachineFacts m) => m.GameMode
          ? new("game-mode", "system", "Игровой режим Windows", Grade.Good, "включён", "Windows не ставит обновления и отдаёт игре приоритет.")
          : new("game-mode", "system", "Игровой режим Windows", Grade.Note, "выключен", "Настройка Windows действует независимо от квазара.");
@@ -538,7 +538,7 @@ index 9e278b6..94d3683 100644
          }
          return new(bios, date, maker, board, memory);
      }
- 
+
      /// Строки структуры идут сразу за ней и заканчиваются двойным нулём.
      static List<string> Strings(ReadOnlySpan<byte> tail, out int used)
 diff --git a/src/Gargantua.Core/Audit/MachineFacts.cs b/src/Gargantua.Core/Audit/MachineFacts.cs
@@ -547,9 +547,9 @@ index be00f20..0ff756a 100644
 +++ b/src/Gargantua.Core/Audit/MachineFacts.cs
 @@ -59,21 +59,21 @@ public static unsafe partial class MachineReader
          GameBarKey = Cu + @"Software\Microsoft\GameBar", CaptureKey = Cu + @"Software\Microsoft\Windows\CurrentVersion\GameDVR";
- 
+
      static int Number(string key, string name, int otherwise) => Registry.GetValue(key, name, null) as int? ?? otherwise;
- 
+
      /// При всплеске нагрузки берём отдельный замер перед открытием окна, если он есть.
      public static (double Watts, int Load) Quiet(IReadOnlyList<GpuReading> now, GpuReading? before)
      {
@@ -566,7 +566,7 @@ index be00f20..0ff756a 100644
          }
          return (readings.Average(r => r.Watts), (int)Math.Round(readings.Average(r => r.Load!.Value)));
      }
- 
+
      /// Загрузка, ниже которой карта считается отдыхающей, в процентах.
 diff --git a/src/Gargantua.Core/Audit/Repairs.cs b/src/Gargantua.Core/Audit/Repairs.cs
 index 82dac7c..1427749 100644
@@ -575,14 +575,14 @@ index 82dac7c..1427749 100644
 @@ -17,30 +17,40 @@ public interface IRepair
      bool Restored(string was) => Capture() == was;
  }
- 
+
  public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
  {
      static readonly JsonSerializerOptions Json = new() { AllowDuplicateProperties = false };
      readonly Lock _gate = new();
      sealed record Backup(Dictionary<string, string> Values, byte[]? Bytes);
      Backup? _was = File.Exists(path + ".new") ? null : Load(path, repairs);
- 
+
 -    public string? Error => _was is null ? "Проверьте repairs.json и repairs.json.new в %LOCALAPPDATA%\\Gargantua. Сохраните копию исходных файлов и перезапустите программу после восстановления." : null;
 -    public bool CanUndo(string id) { lock (_gate) return _was?.Values.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
 +    bool _staging;
@@ -597,7 +597,7 @@ index 82dac7c..1427749 100644
 +
 +    public string? Error { get { lock (_gate) return Status() is null ? BackupError : null; } }
 +    public bool CanUndo(string id) { lock (_gate) return Status()?.Values.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
- 
+
      // Учитываем изменения за время работы, в том числе из другого сеанса Windows.
      Dictionary<string, string> Original(bool staged = false)
      {
@@ -607,7 +607,7 @@ index 82dac7c..1427749 100644
 -        throw new InvalidOperationException(Error);
 +        throw new InvalidOperationException(BackupError);
      }
- 
+
      public void Fix(string id, CancellationToken stop = default)
      {
          lock (_gate)
@@ -617,7 +617,7 @@ index 82dac7c..1427749 100644
              stop.ThrowIfCancellationRequested();
              // Повторная починка не должна затереть память о том, что было в самом начале.
 @@ -75,34 +85,46 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
- 
+
      // До начала записи копия остаётся под временным именем: даже при отказе удаления
      // она не даёт права менять устройство. После начала сохраняем её при любом исходе.
      void Save(Dictionary<string, string> next, CancellationToken stop, IRepair? repair = null)
@@ -673,13 +673,13 @@ index 5f4c8e6..c7aeca6 100644
 @@ -1,21 +1,34 @@
  using System.Diagnostics;
  using Gargantua.Core.Junk;
- 
+
  namespace Gargantua.Core.Devour;
- 
+
  public sealed record DevourProgress(string FindingId, string Stage, string? Path, long Bytes, int Files, bool Done);
- 
+
  public sealed record DevourOutcome(string FindingId, string Title, Method Method, long Bytes, int Files, int SkippedCount, IReadOnlyList<Skip> Skipped, string? QuarantineId);
- 
+
 -/// Freed: сколько места прибавилось на дисках на самом деле, по данным системы, а не по сумме размеров.
 -public sealed record DevourReport(DateTime At, double Seconds, long Freed, long Held, IReadOnlyList<DevourOutcome> Outcomes, IReadOnlyDictionary<char, (long Before, long After, long Total)> Drives);
 +/// Freed: изменение свободного места со знаком на сопоставимых томах, включая влияние других процессов.
@@ -697,7 +697,7 @@ index 5f4c8e6..c7aeca6 100644
 +            $"перенесено в карантин {Say.Size(Held)}. Изменение свободного места по данным Windows на томах, доступных до и после: {change}";
 +    }
 +}
- 
+
  /// Исполняет выбранное: удаляет, уносит в карантин или сжимает, по одной находке за раз.
  public sealed class DevourEngine(Quarantine quarantine, DateTime scannedAt)
  {
@@ -720,7 +720,7 @@ index e1e183f..778cf46 100644
              return MftReader.ConfirmedAbsent(path[0], expected.Volume, expected.Id);
          }
      }
- 
+
      /// Сравнение двойников охватывает только основной поток. Именованные данные считаем отдельной ценностью.
 -    static unsafe void VerifyStreams(SafeFileHandle h, bool directory)
 +    internal static unsafe void VerifyStreams(SafeFileHandle h, bool directory)
@@ -743,14 +743,14 @@ index 1a7ff1b..31076ff 100644
 +using Gargantua.Core.Recorder;
 +
  namespace Gargantua.Core.Devour;
- 
+
  /// Последний рубеж перед удалением. Что бы ни решил детектор, сюда утилита не дотянется.
  public static class PathGuard
  {
      static readonly string Windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
      static readonly string Disk = Windows[..2];
      static readonly string Profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
- 
+
      /// Нельзя трогать ни саму папку, ни любую, внутри которой она лежит. Содержимое проверяется отдельно.
 @@ -67,13 +70,44 @@ public static class PathGuard
          if (Vital.Any(v => Inside(v, path)) || Sealed.Any(s => Inside(path, s) || Inside(s, path))) return false;
@@ -759,10 +759,10 @@ index 1a7ff1b..31076ff 100644
              var inner = path[(Windows.Length + 1)..];
              return inner.Equals("MEMORY.DMP", StringComparison.OrdinalIgnoreCase) || WindowsJunk.Any(w => inner.StartsWith(w, StringComparison.OrdinalIgnoreCase));
          }
- 
+
          return true;
      }
- 
+
 +    internal abstract record Storage;
 +    internal sealed record Archive(string Folder, string Id) : Storage;
 +    internal sealed record Portion(string Vault, string Id) : Storage;
@@ -811,7 +811,7 @@ index 172113b..5411ee3 100644
      string Records => Path.Combine(stateFolder, "quarantine");
      string VaultFor(string path) => vault ?? Path.Combine(path[..3], VaultName);
      string Record(string id) => Path.Combine(Records, id + ".json");
- 
+
 +    static void LogStart(string action, Batch batch) =>
 +        Log.Write($"Карантин: начало, {action}, порция {batch.Id}, процесс {Environment.ProcessId}");
 +
@@ -821,7 +821,7 @@ index 172113b..5411ee3 100644
          try { return Store(f, out tally, onGone, stop); }
          finally { Active.TryRemove(Records, out _); }
      }
- 
+
      Batch Store(Finding f, out Tally tally, Action<string, long>? onGone, CancellationToken stop)
      {
          tally = new();
@@ -838,7 +838,7 @@ index 172113b..5411ee3 100644
          batch = Save(batch);
 +        if (!stop.IsCancellationRequested && PathGuard.HeldAddress(plan[0].Item.At, VaultFor(plan[0].Item.From), batch.Id))
 +            LogStart("перенос", batch);
- 
+
          var moved = new List<Held>();
          foreach (var (target, item) in plan)
          {
@@ -855,7 +855,7 @@ index 172113b..5411ee3 100644
          }
          return File.ReadAllBytes(file);
      }
- 
+
      Batch Parse(byte[] data, string id)
      {
          var batch = JsonSerializer.Deserialize<Batch>(data, Json);
@@ -869,7 +869,7 @@ index 172113b..5411ee3 100644
              throw new JsonException("неверный состав описи");
          return batch;
      }
- 
+
      bool Valid(Held item, string id, string kind)
      {
 -        if (item is null || item.Bytes < 0 || item.Files < 0 || !PathGuard.Local(item.From) || !PathGuard.Local(item.At) || item.From[0] != item.At[0]) return false;
@@ -892,12 +892,12 @@ index 172113b..5411ee3 100644
              paths.All(p => PathGuard.Local(p) && ScanContext.IsUnder(p, item.Twin)) &&
              paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == paths.Length;
      }
- 
+
      internal PathSet Reserved()
 @@ -220,20 +221,21 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
          return paths;
      }
- 
+
      public Comeback Restore(string id, string? revision = null)
      {
          if (!Active.TryAdd(Records, 0)) return new(0, 0, [new(id, Busy)]);
@@ -979,7 +979,7 @@ index 18158e4..fde5f86 100644
          catch (Exception e) when (e is IOException or UnauthorizedAccessException) { tally.Skip(target.Path, Reason(e, target.Path)); }
          return tally;
      }
- 
+
      /// Проходим только по именам из описи. Проверка и удаление относятся к одному открытому объекту.
 -    internal void EraseRecorded(Target target, Tally tally)
 +    internal void EraseRecorded(Target target, Tally tally, PathGuard.Storage? storage)
@@ -1009,7 +1009,7 @@ index 298a4c8..5356f90 100644
          }
          catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return SqueezeOutcome.Skipped; }
      }
- 
+
      internal static SqueezeOutcome Squeeze(SafeFileHandle file)
      {
 +        FileTree.VerifyStreams(file, directory: false);
@@ -1018,7 +1018,7 @@ index 298a4c8..5356f90 100644
          if (hr == NotBeneficial) return SqueezeOutcome.NotWorth;
          return hr >= 0 ? SqueezeOutcome.Squeezed : SqueezeOutcome.Skipped;
      }
- 
+
      public static bool Release(string path)
      {
          try
@@ -1029,7 +1029,7 @@ index 298a4c8..5356f90 100644
          }
          catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
      }
- 
+
      /// Доля от исходного размера после сжатия. Не формула: куски настоящих файлов сжимаются тем же алгоритмом в служебной папке.
      public static double? Predict(IReadOnlyList<string> samples, string scratch)
      {
@@ -1092,13 +1092,13 @@ index 4d05990..471ebdf 100644
              Targets = [x.Target(dir) with { Compressible = files.Select(f => f.Ix.Reference(f.Id)).ToHashSet() }],
          };
      }
- 
+
      static bool Fits(ScanContext x, Volume.VolumeIndex ix, int id) =>
 -        !ix.IsDir(id) && (ix.Flags(id) & (Volume.NodeFlags.Wof | Volume.NodeFlags.NtfsCompressed | Volume.NodeFlags.Sparse | Volume.NodeFlags.Encrypted | Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) == 0 &&
 +        !ix.IsDir(id) && (ix.Flags(id) & (Volume.NodeFlags.NamedData | Volume.NodeFlags.Wof | Volume.NodeFlags.NtfsCompressed | Volume.NodeFlags.Sparse | Volume.NodeFlags.Encrypted | Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) == 0 &&
          ix.Links(id) == 1 && ix.Size(id) >= MinFile && x.Days(ix.Modified(id)) >= QuietDays &&
          x.Days(ix.Created(id)) >= QuietDays && Suits(ix.Name(id), ix.Size(id)) && !x.IsForeign(ix.PathOf(id));
- 
+
      /// Образцы берём равномерно по объёму: большой файл попадёт в выборку чаще мелкого.
      static string[] Sample(Node[] files)
      {
@@ -1112,31 +1112,31 @@ index 9608b7e..2951d5d 100644
 +++ b/src/Gargantua.Core/Platform/Memory.cs
 @@ -1,34 +1,41 @@
  using System.Runtime.InteropServices;
- 
+
  namespace Gargantua.Core.Platform;
- 
+
 -public readonly record struct MemoryState(long Total, long Available, long Standby);
 +public readonly record struct MemoryState(long Total, long Available, long? Standby)
 +{
 +    internal int? AvailableMb => Total > 0 && Available >= 0 && Available <= Total && (Available >> 20) <= int.MaxValue
 +        ? (int)(Available >> 20) : null;
 +}
- 
+
  public static unsafe partial class Memory
  {
      [StructLayout(LayoutKind.Sequential)]
      struct Status { public uint Length, Load; public ulong Total, Available, TotalPage, AvailablePage, TotalVirtual, AvailableVirtual, Extended; }
- 
+
      [StructLayout(LayoutKind.Sequential)]
      struct MemoryLists { public nuint Zero, Free, Modified, ModifiedNoWrite, Bad; public fixed ulong Standby[8]; public fixed ulong Repurposed[8]; public nuint ModifiedPagefile; }
- 
+
      [LibraryImport("kernel32", SetLastError = true)]
      [return: MarshalAs(UnmanagedType.Bool)]
      private static partial bool GlobalMemoryStatusEx(ref Status status);
- 
+
      [LibraryImport("ntdll")]
      private static partial int NtQuerySystemInformation(int kind, void* buffer, int size, out int needed);
- 
+
      /// Standby: файлы, оставшиеся в ОЗУ про запас. Это и есть полезный кэш, а не «занятая память».
      public static MemoryState Read()
      {
@@ -1176,7 +1176,7 @@ index ff87b44..d2c22b3 100644
      /// В старых записях известен только режим всей сессии.
      public bool? Quasar { get; init; }
  }
- 
+
  public sealed record Session
  {
      public required string Id { get; init; }
@@ -1196,11 +1196,11 @@ index ff87b44..d2c22b3 100644
 -        if (Share(x => x.FreeRam < 2048) is > 0.05 and var tight)
 +        if (Share(x => x.FreeRam is >= 0 and < 2048) is > 0.05 and var tight)
              notes.Add(new("ram", $"Свободной ОЗУ оставалось меньше 2 ГБ {Percent(tight)} времени."));
- 
+
          if (Hitches(s, play) is { } hitches) notes.Add(hitches);
          if (notes.All(n => n.Kind != "heat") && hottest > 0)
              notes.Add(new("calm", $"Максимальная температура видеокарты за время записи: {hottest} °C."));
- 
+
          if (measured.Length <= play.Length / 2) return new(Bottleneck.Unknown, "Мало данных о видеокарте", "Кадры записаны, но не хватает показаний загрузки видеокарты, чтобы понять, что ограничивало скорость.", notes);
          var gpu = measured.Count(x => x.GpuLoad >= 95) / (double)play.Length;
          var load = (int)Math.Round(measured.Average(x => x.GpuLoad!.Value));
@@ -1224,7 +1224,7 @@ index ff87b44..d2c22b3 100644
          return new("hitch", $"Секунд с рывком дольше {visible} мс: {bad.Length} из {play.Length}. {cause}");
      }
  }
- 
+
 -/// Сессии на диске: по одному сжатому файлу. Заголовок лежит отдельной строкой, чтобы список не читал замеры.
 +/// Сессии на диске: по одному сжатому файлу. Для списка достаточно заголовка, если в нём есть активное время.
  public sealed class SessionStore(string folder)
@@ -1235,7 +1235,7 @@ index ff87b44..d2c22b3 100644
      static readonly char[] Invalid = Path.GetInvalidFileNameChars();
 -    static bool ValidId(string id) => !string.IsNullOrWhiteSpace(id) && id.IndexOfAny(Invalid) < 0;
 +    internal static bool ValidId(string id) => !string.IsNullOrWhiteSpace(id) && id.IndexOfAny(Invalid) < 0;
- 
+
      public Session Save(Session s)
      {
          if (!ValidId(s.Id)) throw new ArgumentException("Недопустимое имя записи.", nameof(s));
@@ -1260,7 +1260,7 @@ index ff87b44..d2c22b3 100644
 +        new Remover(default).EraseRecorded(target, result, new PathGuard.Archive(Path.GetFullPath(folder).TrimEnd('\\'), id));
          if (result.Files != 1) throw new IOException("Запись не удалена: " + result.Skipped.FirstOrDefault()?.Reason);
      }
- 
+
      static Session? Read(string path, bool samples, out FileStamp stamp)
      {
          stamp = default;
@@ -1325,7 +1325,7 @@ index 03e4912..899bb4f 100644
              Live = new(front ? fps : 0, front ? worst : 0, tape.Samples.Count);
          }
      }
- 
+
      /// Останавливает запись. Короткие запуски не сохраняются.
      public Session? Stop()
      {
@@ -1348,12 +1348,12 @@ index 8d01923..02fbaf1 100644
      Encrypted = 512,
 +    NamedData = 1024,
  }
- 
+
  /// Секунды с 1970 года в uint: миллионам файлов не нужны восьмибайтовые даты.
  public static class UnixTime
  {
      const long FileTimeEpoch = 116_444_736_000_000_000;
- 
+
      public static uint FromFileTime(long ft)
      {
          var s = (ft - FileTimeEpoch) / 10_000_000;
@@ -1363,7 +1363,7 @@ index 8d01923..02fbaf1 100644
          if (body[65] == dosOnly || chars == 0 || 66 + chars * 2 > body.Length) return;
          Names.Add(new((int)(I64(body, 0) & 0xFFFF_FFFF_FFFF), offset + 66, chars));
      }
- 
+
      void Data(ReadOnlySpan<byte> attr)
      {
          int nameLen = attr[9];
@@ -1375,7 +1375,7 @@ index 8d01923..02fbaf1 100644
              return;
          }
          if (attr.Length < 0x40 || I64(attr, 0x10) != 0) return; // продолжение потока размеров не несёт
- 
+
          var kind = U16(attr, 0x0C);
          var squeezed = (kind & 0x80FF) != 0 && attr.Length >= 0x48;
          Alloc += squeezed ? I64(attr, 0x40) : I64(attr, 0x28);
@@ -1387,7 +1387,7 @@ index 1f2a373..7fc81f1 100644
          stop.ThrowIfCancellationRequested();
          return work(stop);
      });
- 
+
      public ScanResult RunScan(Action<ScanProgress> report) => DiskWork("скан дисков", stop =>
      {
          var ignored = Settings.Ignored;
@@ -1398,13 +1398,13 @@ index 1f2a373..7fc81f1 100644
 +        try { return Scan = new ScanEngine(Path.Combine(Home.Folder, "scratch"), f => ignored.Contains(f.Id)).Run(report, stop); }
          finally { Compact(); }
      });
- 
+
      public static void Compact()
      {
          System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
          GC.Collect(2, GCCollectionMode.Aggressive, true, true);
      }
- 
+
      public DevourReport Devour(CleanupRequest request, Action<DevourProgress> report) => DiskWork("поглощение", stop =>
 @@ -166,21 +166,21 @@ public sealed class Agent : IDisposable
          var chosen = request.Resolve(scan);
@@ -1421,7 +1421,7 @@ index 1f2a373..7fc81f1 100644
 +        Log.Write(meal.ToString());
          return LastMeal = meal;
      });
- 
+
      public void Ignore(string id) => Alone("сохранение исключения", _ =>
      {
          if (Scan is not { } scan || !scan.Findings.Any(f => f.Id == id))
@@ -1434,13 +1434,13 @@ index 46100fb..e8a3c38 100644
 --- a/src/Gargantua/Bridge.cs
 +++ b/src/Gargantua/Bridge.cs
 @@ -160,26 +160,28 @@ public sealed class Bridge : IDisposable
- 
+
      static string Text(JsonElement x, string name) => x.GetProperty(name).GetString() ?? "";
      static string Revision(JsonElement x) => x.TryGetProperty("revision", out var value) && value.ValueKind == JsonValueKind.String
          ? value.GetString() ?? "" : "";
      static int Offset(JsonElement x, int count) => x.TryGetProperty("offset", out var value) && value.ValueKind == JsonValueKind.Number &&
          value.TryGetInt32(out var n) && n >= 0 && n < count ? n : throw new InvalidOperationException("В списке нет такой страницы.");
- 
+
      object Hello()
      {
          var settings = _agent.Settings;
@@ -1456,9 +1456,9 @@ index 46100fb..e8a3c38 100644
              Drives = Drives(), LastMeal = _agent.LastMeal is { } meal ? Show(meal) : null,
          };
      }
- 
+
      static object Drives() => DevourEngine.ReadSpace().Select(d => new { Letter = d.Key.ToString(), d.Value.Total, d.Value.Free });
- 
+
      object Batches(out bool incomplete)
      {
          var failed = false;
@@ -1496,7 +1496,7 @@ index a55d764..2c1ed92 100644
          if (_mood == QuasarMood.Off && q.Report.Any(r => r.Status == StageStatus.Failed))
              Toast.Show("Проверьте настройки", "Квазар не смог применить или вернуть настройки. Подробности в разделе «Квазар».", Glyph.Ember, () => ShowWindow("quasar"));
      }
- 
+
      void OnRecorded(Session s)
      {
          var v = Verdict.Of(s);
@@ -1509,14 +1509,14 @@ index 833c5b1..1535dce 100644
 @@ -40,20 +40,29 @@ public class FirmwareTests
              Module(0, 0, 0, "ChannelB-DIMM0", "", ""),
              (127, 4, [], [])));
- 
+
          Assert.Equal("1.D0", f.BiosVersion);
          Assert.Equal(new DateOnly(2024, 7, 10), f.BiosDate);
          Assert.Equal("MAG B560M MORTAR WIFI (MS-7D17)", f.Board);
          Assert.Equal(2, f.Memory.Count); // пустой слот не считается
          Assert.Equal(new("ChannelA-DIMM0", "Kingston", "ACR32D4S2S1ME-8", 8L << 30, 3200, 3333), f.Memory[0]);
      }
- 
+
 +    [Fact]
 +    public void Missing_configured_speed_is_not_the_rated_speed()
 +    {
@@ -1532,13 +1532,13 @@ index 833c5b1..1535dce 100644
          Assert.Empty(Firmware.Parse([]).Memory);
          Assert.Empty(Firmware.Parse([0, 3, 3, 0, 255, 0, 0, 0, 17, 200, 1]).Memory);
      }
- 
+
      [Fact]
      public void This_machine_introduces_itself()
      {
 @@ -88,20 +97,31 @@ public class QuietCardTests
      }
- 
+
      [Fact]
      public void A_busy_sample_without_watts_still_rules_out_a_quiet_window()
      {
@@ -1546,7 +1546,7 @@ index 833c5b1..1535dce 100644
          Assert.Equal((17.0, 0), MachineReader.Quiet(now, At(17, 0)));
          Assert.Equal(0, MachineReader.Quiet(now, null).Watts);
      }
- 
+
 +    [Fact]
 +    public void Missing_load_rules_out_a_quiet_window()
 +    {
@@ -1560,7 +1560,7 @@ index 833c5b1..1535dce 100644
 +
      [Fact]
      public void No_card_no_numbers() => Assert.Equal((0.0, 0), MachineReader.Quiet([], null));
- 
+
      [Fact]
      public void Missing_power_limits_are_null_in_the_inspection()
      {
@@ -1578,7 +1578,7 @@ index 833c5b1..1535dce 100644
          Assert.Null(check.Fix);
          Assert.DoesNotContain("×0", check.Value);
      }
- 
+
 +    [Fact]
 +    public void Gpu_link_separates_current_generation_from_limit()
 +    {
@@ -1610,23 +1610,23 @@ index 833c5b1..1535dce 100644
      public void Card_that_never_rests_is_reported_with_its_real_consumption()
      {
          var c = Get(Healthy with { GlobalPowerMode = new(NvProfiles.PowerMax, true, false), GpuWatts = 51 }, "gpu-idle")!;
- 
+
          Assert.Equal(Grade.Bad, c.Grade);
          Assert.Contains("51 Вт", c.Value);
          Assert.NotNull(c.Fix);
      }
- 
+
 @@ -244,20 +291,46 @@ public class AuditorTests
          var single = Get(Healthy with { Firmware = Healthy.Firmware with { Memory = [Stick("ChannelA-DIMM0"), Stick("ChannelA-DIMM1")] } }, "ram")!;
          var slow = Get(Healthy with { Firmware = Healthy.Firmware with { Memory = [Stick("ChannelA-DIMM0", actual: 2133), Stick("ChannelB-DIMM0", actual: 2133)] } }, "ram")!;
- 
+
          Assert.Equal(Grade.Note, mixed.Grade);
          Assert.Contains("Samsung", mixed.Why);
          Assert.Equal(Grade.Bad, single.Grade);
          Assert.Equal(Grade.Bad, slow.Grade);
          Assert.Contains("XMP", slow.Why);
      }
- 
+
 +    [Fact]
 +    public void Unknown_speed_does_not_diagnose_xmp()
 +    {
@@ -1657,23 +1657,23 @@ index 833c5b1..1535dce 100644
      public void Screen_below_its_best_rate_can_be_fixed_in_one_click()
      {
          var c = Get(Healthy with { Screen = new(2560, 1440, 60) }, "screen")!;
- 
+
          Assert.Equal(Grade.Bad, c.Grade);
          Assert.Contains("60", c.Value);
          Assert.NotNull(c.Fix);
      }
- 
+
 @@ -300,20 +373,54 @@ public class AuditorTests
      [Fact]
      public void Full_disk_is_sent_to_the_black_hole()
      {
          var disk = new DiskInfo(1, "WDC WD10EZEX", DiskKind.Hdd, 1000L << 30, "D", new(39, 49125, null, null, 0));
          var c = Get(Healthy with { Disks = [disk], Volumes = [new('D', 1000L << 30, 10L << 30)] }, "disk-D")!;
- 
+
          Assert.Equal(Grade.Bad, c.Grade);
          Assert.Equal("accretion", c.Goto);
      }
- 
+
 +    [Fact]
 +    public void Missing_volume_and_smart_do_not_imply_zero_free_bytes()
 +    {
@@ -1714,7 +1714,7 @@ index 833c5b1..1535dce 100644
          Assert.Equal(Grade.Warn, Get(Healthy with { NvmeLinks = [new(3, 4, 4, 4)] }, "nvme-slot")!.Grade);
          Assert.Equal(Grade.Good, Get(Healthy with { NvmeLinks = [new(4, 4, 4, 4)] }, "nvme-slot")!.Grade);
      }
- 
+
      [Fact]
      public void Game_on_a_hard_drive_is_a_problem()
      {
@@ -1728,7 +1728,7 @@ index 833c5b1..1535dce 100644
          }
          public void Undo(string was, CancellationToken stop = default) { if (!Stuck) Value = was; }
      }
- 
+
 +    [Theory]
 +    [InlineData(false)]
 +    [InlineData(true)]
@@ -1781,10 +1781,10 @@ index 833c5b1..1535dce 100644
 +
      [Fact]
      public void Cancellation_during_validation_cannot_offer_undo_for_an_untouched_device() => CancelFirst(true);
- 
+
      [Fact]
      public void Cancellation_inside_apply_cannot_offer_undo_for_an_untouched_device() => CancelFirst(false);
- 
+
      void CancelFirst(bool validation)
      {
          var path = Path.Combine(_folder, "repairs.json");
@@ -1803,7 +1803,7 @@ index 48b83c0..109f66e 100644
          Assert.Equal("surprise", File.ReadAllText(extra));
          Assert.Single(Q.List());
      }
- 
+
 +    // Подставляем прежнее имя прямо на потоке, который запросил образец.
 +    sealed class Sample(Func<string> get) : IReadOnlyList<string>
 +    {
@@ -1902,9 +1902,9 @@ index a4a0ca0..544664b 100644
  using Gargantua.Core.Junk;
 +using Gargantua.Core.Recorder;
  using Gargantua.Core.Volume;
- 
+
  namespace Gargantua.Tests.Devour;
- 
+
  /// Настоящие файлы во временной папке. Папка своя у каждого теста и убирается за собой.
  public abstract class OnDisk : IDisposable
  {
@@ -1917,11 +1917,11 @@ index a4a0ca0..544664b 100644
          Targets = targets, Bytes = targets.Sum(t => t.Bytes), Files = targets.Sum(t => t.Files), Method = method, Selected = true,
      };
  }
- 
+
  public class RemoverTests : OnDisk
  {
      Remover Remover => new(Scanned);
- 
+
 +    [Theory]
 +    [InlineData(@"Dropbox\data", @"Dropbox\data")]
 +    [InlineData(@"tree\Dropbox\data", "tree")]
@@ -2012,20 +2012,20 @@ index a4a0ca0..544664b 100644
      {
          File.SetAttributes(Put(@"junk\a\readonly.bin"), FileAttributes.ReadOnly);
          File.SetAttributes(Put(@"junk\a\b\hidden.bin"), FileAttributes.Hidden | FileAttributes.System);
- 
+
          var r = Remover.Delete(Aim("junk"));
- 
+
          Assert.False(Directory.Exists(At("junk")));
          Assert.Equal(2, r.Files);
 @@ -318,20 +404,46 @@ public class QuarantineTests : OnDisk
          Assert.Equal("уникальное", File.ReadAllText(At(@"old\q\only-here.txt")));
          Assert.Single(r.Skipped);
      }
- 
+
      static string Fingerprint(string dir) => string.Join('\n', Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
          .Select(f => $"{Path.GetRelativePath(dir, f)} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))} {File.GetLastWriteTimeUtc(f):O}"));
  }
- 
+
  public class SqueezerTests : OnDisk
  {
 +    [Theory]
@@ -2060,34 +2060,34 @@ index a4a0ca0..544664b 100644
          var path = Put("frames.bgra", string.Concat(Enumerable.Repeat("пиксель за пикселем ", 60_000)));
          var before = SHA256.HashData(File.ReadAllBytes(path));
          var size = Squeezer.SizeOnDisk(path);
- 
+
          Assert.Equal(SqueezeOutcome.Squeezed, Squeezer.Squeeze(path));
- 
+
          Assert.True(Squeezer.SizeOnDisk(path) < size / 4);
 @@ -351,30 +463,51 @@ public class SqueezerTests : OnDisk
      }
- 
+
      [Fact]
      public void Forecast_matches_the_real_result()
      {
          var random = new Random(7);
          var text = string.Concat(Enumerable.Range(0, 200_000).Select(_ => (char)('a' + random.Next(4))));
          string[] files = [Put("a.txt", text), Put("b.txt", text), Put("c.txt", text)];
- 
+
          var forecast = Squeezer.Predict(files, At("scratch"))!.Value;
 +        Assert.Empty(Directory.GetFileSystemEntries(At("scratch")));
 +        Assert.All(files, f => Assert.Equal(text, File.ReadAllText(f)));
 +        Assert.True(forecast < 0.5);
          var real = files.Sum(f => { Squeezer.Squeeze(f); return Squeezer.SizeOnDisk(f); }) / (double)files.Sum(f => new FileInfo(f).Length);
- 
+
          Assert.Equal(real, forecast, 0.03);
      }
  }
- 
+
  public class DevourEngineTests : OnDisk
  {
      DevourEngine Engine => new(new Quarantine(At("state"), Scanned, At("vault")), Scanned);
- 
+
 +    [Theory]
 +    [InlineData(-110592, true, "−108 КБ")]
 +    [InlineData(110592, true, "+108 КБ")]
@@ -2114,7 +2114,7 @@ index a4a0ca0..544664b 100644
          var sample = report.Drives[drive.Name[0]];
          Assert.Equal(drive.TotalSize, sample.Total);
      }
- 
+
      [Fact]
 diff --git a/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs b/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs
 index e645596..e8f64cc 100644
@@ -2131,7 +2131,7 @@ index e645596..e8f64cc 100644
  using Gargantua.Core.Quasar;
  using Gargantua.Core.Recorder;
  using Gargantua.Tests.Devour;
- 
+
 @@ -97,20 +98,50 @@ public class SettingsBridgeTests : OnDisk
              Assert.Equal(2, last.GetArrayLength());
              Assert.Equal(At("оригинал-1"), last[1].GetProperty("twin").GetString());
@@ -2142,7 +2142,7 @@ index e645596..e8f64cc 100644
              Assert.Same(scan, agent.Scan);
          });
      }
- 
+
 +    [Theory]
 +    [InlineData("restore", "возврат")]
 +    [InlineData("purge", "удаление")]
@@ -2193,7 +2193,7 @@ index e645596..e8f64cc 100644
              if (command == "restore") Assert.Equal("second", File.ReadAllText(At(stale ? "different" : "two")));
          });
      }
- 
+
 +    [Fact]
 +    public async Task Hello_uses_the_same_recordings_for_the_archive_and_game_time()
 +    {
@@ -2248,13 +2248,13 @@ index e203f0e..ce88507 100644
 +++ b/tests/Gargantua.Tests/Junk/CacheAndTraceTests.cs
 @@ -217,20 +217,50 @@ public class ColdGiantsTests
              .Run(new ColdGiants()));
- 
+
          Assert.Equal([@"D:\Archive\Models"], f.Paths());
          Assert.Equal(Method.Advice, f.Method);
          Assert.False(f.Selected);
      }
  }
- 
+
  public class SqueezeTests
  {
 +    [Fact]
@@ -2294,7 +2294,7 @@ index e203f0e..ce88507 100644
              .File(@"D:\work\frames\1.bgra", 2 * GB, days: 30).File(@"D:\work\frames\2.bgra", 2 * GB, days: 30)
              .File(@"D:\work\frames\video.mp4", 5 * GB, days: 30)
              .Run(new Squeeze()));
- 
+
          Assert.Equal(Method.Squeeze, f.Method);
          Assert.Equal(4 * GB, f.Bytes);
 diff --git a/tests/Gargantua.Tests/Recorder/RecorderTests.cs b/tests/Gargantua.Tests/Recorder/RecorderTests.cs
@@ -2307,11 +2307,11 @@ index e4320a8..7fc060e 100644
          Assert.Equal(FrameStats.Of([5, 6]), FrameStats.Of([5, 0, float.NaN, -4, 6, float.PositiveInfinity]));
          Assert.Equal(default, FrameStats.Of([0, -1]));
      }
- 
+
      [Fact]
      public void Nothing_recorded_gives_zeros() => Assert.Equal(new FrameSummary(0, 0, 0, 0, 0, 0), FrameStats.Of([]));
  }
- 
+
 +public class MemoryStateTests
 +{
 +    [Theory]
@@ -2343,11 +2343,11 @@ index e4320a8..7fc060e 100644
          Assert.Contains(v.Notes, n => n.Kind == "power");
          Assert.DoesNotContain(v.Notes, n => n.Text.Contains("0 °C") || n.Text.Contains("0 Вт"));
      }
- 
+
      [Fact] public void Full_video_memory_is_reported() => Assert.Contains(Verdict.Of(Play(vram: 7900)).Notes, n => n.Kind == "vram");
- 
+
      [Fact] public void Low_ram_is_reported() => Assert.Contains(Verdict.Of(Play(freeGb: 1)).Notes, n => n.Kind == "ram");
- 
+
 +    [Theory]
 +    [InlineData(0, 0, false)]
 +    [InlineData(5, 0, false)]
@@ -2363,25 +2363,25 @@ index e4320a8..7fc060e 100644
 +
      [Fact]
      public void Healthy_session_has_only_good_news() => Assert.Equal(["calm"], Verdict.Of(Play()).Notes.Select(n => n.Kind));
- 
+
      /// Каждая пятидесятая секунда с рывком в 70 мс, занятость процессора в этот миг задаёт тест.
      static Session Hitchy(int peak, int vram = 5000)
      {
          var s = Play();
          return s with { Samples = [.. s.Samples.Select(x => x.T % 50 == 7 ? x with { Worst = 70, CpuPeak = peak, Vram = vram } : x)] };
      }
- 
+
 @@ -270,20 +298,50 @@ public class VerdictTests
      }
- 
+
      [Fact]
      public void Hitches_with_full_video_memory_are_blamed_on_it() =>
          Assert.Contains("видеопамять", Assert.Single(Verdict.Of(Hitchy(60, vram: 8000)).Notes, n => n.Kind == "hitch").Text);
- 
+
      [Fact]
      public void Hitches_with_nothing_busy_point_at_loading() =>
          Assert.Contains("подгрузк", Assert.Single(Verdict.Of(Hitchy(60)).Notes, n => n.Kind == "hitch").Text);
- 
+
 +    [Theory]
 +    [InlineData(true)]
 +    [InlineData(false)]
@@ -2432,7 +2432,7 @@ index e4320a8..7fc060e 100644
          Assert.Equal(0, points[1].CpuLoad);
          Assert.Equal(0, points[1].CpuPeak);
      }
- 
+
 +    [Fact]
 +    public void Archive_distinguishes_missing_ram_from_measured_zero()
 +    {
@@ -2458,7 +2458,7 @@ index e4320a8..7fc060e 100644
          Summary = new(200, 200, 170, 160, 6.25, 0),
          Samples = [new() { T = 1, Fps = 200, Front = true }, new() { T = 2, Fps = 20 }],
      };
- 
+
      void Archive(string id, string header, string? samples)
      {
          Directory.CreateDirectory(_folder);
@@ -2472,7 +2472,7 @@ index e4320a8..7fc060e 100644
          Assert.True(restored.Quasar);
          Assert.Equal(1, restored.ActiveSeconds);
      }
- 
+
 +    [Fact]
 +    public void Legacy_list_counts_focused_seconds_and_recovers_mixed_profile_without_rewriting()
 +    {
@@ -2570,23 +2570,23 @@ index 2acffcc..9dfb53c 100644
      public void Small_file_lives_inside_the_record_and_takes_no_clusters()
      {
          var raw = new RawRecord().Info().Name("notes.txt", parent: 77).ResidentData(312).Seal();
- 
+
          var rec = Parse(raw);
- 
+
          Assert.Equal(312, rec.Size);
          Assert.Equal(0, rec.Alloc);
 +        Assert.False(rec.Flags.HasFlag(NodeFlags.NamedData));
          Assert.Equal(77, rec.Names[0].Parent);
          Assert.Equal("notes.txt", rec.NameText(raw, 0));
      }
- 
+
      [Fact]
      public void Regular_file_takes_its_allocated_size()
      {
          var raw = new RawRecord().Info().Name("movie.mkv").Data(size: 9_000_000, alloc: 9_003_008).Seal();
- 
+
          var rec = Parse(raw);
- 
+
          Assert.Equal(9_000_000, rec.Size);
          Assert.Equal(9_003_008, rec.Alloc);
 +        Assert.False(rec.Flags.HasFlag(NodeFlags.NamedData));
@@ -2613,13 +2613,13 @@ index 2acffcc..9dfb53c 100644
 +        Assert.Equal(0, rec.Alloc);
 +        Assert.True(rec.Flags.HasFlag(NodeFlags.NamedData));
      }
- 
+
      [Fact]
      public void Sparse_file_takes_only_the_really_allocated_part()
      {
          var raw = new RawRecord().Info().Name("disk.vhdx")
              .Data(size: 64_000_000, alloc: 64_000_000, attrFlags: 0x8000, reallyAllocated: 1_048_576).Seal();
- 
+
          Assert.Equal(1_048_576, Parse(raw).Alloc);
      }
 @@ -159,21 +183,21 @@ public class MftRecordTests
@@ -2632,17 +2632,17 @@ index 2acffcc..9dfb53c 100644
              Encoding.Unicode.GetBytes(name).CopyTo(body, 66);
              return Resident(0x30, body);
          }
- 
+
 -        public RawRecord ResidentData(int size) => Resident(0x80, new byte[size]);
 +        public RawRecord ResidentData(int size, string stream = "") => Resident(0x80, new byte[size], stream);
- 
+
          public RawRecord Reparse(uint tag)
          {
              var body = new byte[16];
              BinaryPrimitives.WriteUInt32LittleEndian(body, tag);
              return Resident(0xC0, body);
          }
- 
+
          public RawRecord Data(long size, long alloc, string stream = "", ushort attrFlags = 0, long reallyAllocated = 0, long startVcn = 0)
          {
 @@ -200,27 +224,29 @@ public class MftRecordTests
@@ -2655,7 +2655,7 @@ index 2acffcc..9dfb53c 100644
              }
              return _b;
          }
- 
+
 -        RawRecord Resident(uint type, byte[] body)
 +        RawRecord Resident(uint type, byte[] body, string stream = "")
          {
@@ -2673,7 +2673,7 @@ index 2acffcc..9dfb53c 100644
              _at += len;
              return this;
          }
- 
+
          void Attr(uint type, int len, byte nonResident, byte nameLen, ushort nameAt, ushort flags)
          {
              U32(_at, type);
@@ -2911,7 +2911,7 @@ index 06e84ee..0ca352e 100644
 +  el('.notice button')?.click()
    return { size: [innerWidth, innerHeight], total, problems }
  }
- 
+
  for (const size of [[1100, 700], [1704, 1032], [2560, 1440]]) {
    const go = `http://localhost:5199/?with=scan&speed=40&k=${Date.now()}`
    const input = JSON.stringify([{ size, go, wait: 1500 }, { eval: `(${check})()` }])
@@ -3100,7 +3100,7 @@ index f8bc522..d5a55cc 100644
    expect(/Прогрев файлов/.test(explanation()) && !/\bNaN\b|undefined|Infinity/.test(explanation()), 'Замер без дисков сломал объяснение')
    return { total, problems }
  }
- 
+
  const port = process.argv[2] ?? '9333'
  const go = `http://localhost:5199/?k=${Date.now()}#quasar`
  const before = process.argv.includes('--flat') ? `const get = HTMLCanvasElement.prototype.getContext
@@ -3229,7 +3229,7 @@ index dc144cf..29389de 100644
    await until(() => !app.part && !twin.focus)
    return { width, height, total, problems }
  }
- 
+
  const port = process.argv[2] ?? '9333'
  const go = `http://localhost:5199/?k=${Date.now()}#iron`
  const input = JSON.stringify([[1100, 700], [1704, 1032], [2560, 1440]].flatMap(([w, h], i) => [
@@ -3243,7 +3243,7 @@ index 43c6dfc..59cbdad 100644
  import { execFileSync } from 'node:child_process'
  import { fileURLToPath } from 'node:url'
  import assert from 'node:assert/strict'
- 
+
  async function check() {
    if (location.origin !== 'http://localhost:5199' || window.chrome?.webview) throw Error('Нужен стенд')
    const load = name => import(performance.getEntriesByType('resource').find(e => e.name.includes(`/src/lib/${name}.ts`)).name)
@@ -3496,7 +3496,7 @@ index 9b14820..05a94d0 100644
      <button class="link" aria-label="Спрятать в трей" onclick={() => app.window('close')}>Спрятать в трей</button>
    </div>
  {/if}
- 
+
  {#if app.notice}
    {#key app.notice.key}
 -    <div class={['notice', { bad: app.notice.bad }]} in:fly={{ y: app.calm ? 0 : 16, duration: app.calm ? 0 : 400 }} out:fade={{ duration: 160 }} role={app.notice.bad ? 'alert' : 'status'}>{app.notice.text}<button aria-label="Закрыть" onclick={() => { app.notice = null; sound.tap(false) }}><Icon name="close" size={16} /></button></div>
@@ -3506,7 +3506,7 @@ index 9b14820..05a94d0 100644
 +    </div>
    {/key}
  {/if}
- 
+
  <style>
    canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
    canvas.flat { visibility: hidden; }
@@ -3533,17 +3533,17 @@ index e73d87a..27d2ffb 100644
    background: linear-gradient(to right, transparent, rgb(5 5 6 / .50) 90px, rgb(5 5 6 / .84) 190px, rgb(5 5 6 / .92));
  }
  .panel > * { pointer-events: auto; }
- 
+
  .scroll { overflow-y: auto; overflow-x: hidden; min-height: 0; flex: 1; scrollbar-width: thin; scrollbar-color: rgb(244 239 230 / .20) transparent; overscroll-behavior: contain; }
  .fade { mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 42px), transparent); }
  .scroll.fade { scroll-padding-block: 20px 44px; }
  .scroll.fade:focus-within { mask-image: none; }
  .scroll:focus-visible { outline-offset: -2px; }
- 
+
 -.link { color: var(--soft); text-decoration: underline; text-decoration-color: rgb(244 239 230 / .28); text-underline-offset: 4px; text-decoration-thickness: 1px; transition: color .2s, text-decoration-color .2s; }
 +.link { min-height: 24px; color: var(--soft); text-decoration: underline; text-decoration-color: rgb(244 239 230 / .28); text-underline-offset: 4px; text-decoration-thickness: 1px; transition: color .2s, text-decoration-color .2s; }
  .link:hover { color: var(--paper); text-decoration-color: var(--accent); }
- 
+
  .pill {
    display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; padding: 0 20px; border-radius: 99px; font-size: 14px; white-space: nowrap;
    box-shadow: inset 0 0 0 1px rgb(244 239 230 / .24); transition: box-shadow .25s, background .25s, color .25s;
@@ -3557,16 +3557,16 @@ index 56e8df0..2b876f4 100644
 --- a/ui/src/lib/format.ts
 +++ b/ui/src/lib/format.ts
 @@ -9,36 +9,43 @@ export function num(n: number, digits = 0) {
- 
+
  /** Объём отдельно числом и единицей: число набирается крупно. */
  export function split(bytes: number) {
    let v = Math.abs(bytes), i = 0
    while (v >= 1000 && i < UNITS.length - 1) { v /= 1024; i++ }
    return { n: num(v, i < 3 || v >= 99.95 ? 0 : v >= 0.095 || v === 0 ? 1 : 2), unit: UNITS[i] }
  }
- 
+
  export const size = (bytes: number) => { const s = split(bytes); return s.n + NB + s.unit }
- 
+
 +/** Нулевой остаток возможен и у тома, и у ОЗУ. Нулевая ёмкость означает пропуск. */
 +export function knownBytes(total: number, bytes: number | null): bytes is number {
 +  return Number.isFinite(total) && total > 0 && bytes != null && Number.isFinite(bytes) && bytes >= 0 && bytes <= total
@@ -3578,14 +3578,14 @@ index 56e8df0..2b876f4 100644
  }
  export const count = (n: number, one: string, few: string, many: string) => num(n) + NB + plural(n, one, few, many)
  export const files = (n: number) => count(n, 'файл', 'файла', 'файлов')
- 
+
  const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
  export function day(iso: string | Date) {
    const d = new Date(iso)
    return `${d.getDate()}${NB}${MONTHS[d.getMonth()]}${d.getFullYear() === new Date().getFullYear() ? '' : NB + d.getFullYear()}`
  }
  export const clock = (iso: string | Date) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
- 
+
  export function ago(iso: string) {
 -  const days = Math.floor((Date.now() - +new Date(iso)) / 864e5)
 +  // Между соседними местными полуночами при переводе часов бывает 23 или 25 часов.
@@ -3597,7 +3597,7 @@ index 56e8df0..2b876f4 100644
    if (days < 700) return `${count(Math.round(days / 30.4), 'месяц', 'месяца', 'месяцев')} назад`
    return `${count(Math.round(days / 365), 'год', 'года', 'лет')} назад`
  }
- 
+
  /** Длительность часами: 1:04:09 или 4:09. */
  export function span(seconds: number) {
    const s = Math.max(0, Math.floor(seconds)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
@@ -3612,18 +3612,18 @@ index cdd97ee..0ad9119 100644
 +import { day, knownBytes, num, size, split } from './format'
  import { app } from './state.svelte'
  import type { Disk, Grade } from './types'
- 
+
  export interface Spec { name: string; value: string; unit?: string }
  export interface Part { id: PartId; tab: string; label: string; brief: string; full: string; note: string; specs: Spec[]; grade: Grade }
- 
+
  const GIB = 1024 ** 3
  const YEAR = 8766
  const worst: Grade[] = ['good', 'note', 'warn', 'bad']
- 
+
  export const age = (hours: number) => hours > YEAR ? { value: num(hours / YEAR, 1), unit: 'года' } : { value: num(hours), unit: 'ч' }
  /** Слот памяти по-человечески: «Controller0-ChannelA-DIMM1» → «A2». */
  export const slot = (s: string) => { const m = /Channel(\w).*DIMM(\d)/i.exec(s); return m ? m[1] + (Number(m[2]) + 1) : s }
- 
+
  function disk(d: Disk): Omit<Part, 'grade'> {
 -  const drive = app.drives.find(x => x.letter === d.letters), score = app.bench[0]?.disks.find(x => x.letter === d.letters), h = d.health
 +  const drive = app.drives.find(x => x.letter === d.letters && knownBytes(x.total, x.free))
@@ -3645,7 +3645,7 @@ index cdd97ee..0ad9119 100644
 +    full: d.model.replace(/^(KINGSTON) SKC3000S1024G$/, 'Kingston KC3000').replace(/^WDC (WD\w+)-.*/, 'WD Blue $1'), note: { nvme, sata: 'твердотельный, SATA', hdd: 'жёсткий диск' }[d.kind], specs,
    }
  }
- 
+
  export function parts(): Part[] {
    const m = app.machine, p = app.pulse
    if (!m) return []
@@ -3706,10 +3706,10 @@ index 6ad82dc..e294b98 100644
  import type {
      Batch, Check, DevourStep, Drive, Finding, Game, Hello, Latency, Machine, Meal, Measurement, Program, Pulse, Quasar, QuasarSettings, Scan, ScanStep, Section, Session, Settings, Skip, TuneResult, TuneStep, Vault, Verdict,
  } from './types'
- 
+
  export type Job = 'scan' | 'devour' | 'ignore' | 'bench' | 'tune' | 'xray' | 'quarantine'
  export type Course = 'waiting' | 'eating' | 'done' | 'kept'
- 
+
 @@ -50,40 +50,42 @@ class App {
    readonly gpuPower = $derived.by(() => {
      const p = this.machine?.gpuPower
@@ -3723,12 +3723,12 @@ index 6ad82dc..e294b98 100644
    /** Последние полторы минуты датчиков: рисуются на холсте, поэтому без реактивности. */
 -  readonly past = { gpu: [] as (number | null)[], cpu: [] as (number | null)[], ram: [] as number[], watts: [] as number[] }
 +  readonly past = { gpu: [] as (number | null)[], cpu: [] as (number | null)[], ram: [] as (number | null)[], watts: [] as number[] }
- 
+
    job = $state<Job | null>(null)
    readonly measuring = $derived(this.job === 'tune' || this.job === 'bench' || this.job === 'xray')
    saving = $state(0)
    notice = $state.raw<{ text: string; bad: boolean; key: number } | null>(null)
- 
+
    scan = $state.raw<Scan | null>(null)
    readonly picked = new SvelteSet<string>()
    scanStep = $state.raw<ScanStep | null>(null)
@@ -3737,7 +3737,7 @@ index 6ad82dc..e294b98 100644
    opened = $state<string | null>(null)
    /** Наведение пришло из сцены, а не из списка: телу нужна подпись. */
    pointed = $state(false)
- 
+
    readonly courses = new SvelteMap<string, Course>()
    devourStep = $state.raw<DevourStep | null>(null)
    eaten = $state(0)
@@ -3746,7 +3746,7 @@ index 6ad82dc..e294b98 100644
 +  readonly squeezed = $derived(this.meal?.outcomes.reduce((sum, o) => sum + (o.method === 'squeeze' ? o.bytes : 0), 0) ?? 0)
    /** Комета летит: список уже ушёл, итог ещё не показан. */
    flying = $state(false)
- 
+
    benchStep = $state.raw<{ stage: string; fraction: number } | null>(null)
    tuneSteps = $state.raw<TuneStep[]>([])
    tuned = $state.raw<TuneResult | null>(null)
@@ -3775,7 +3775,7 @@ index 6ad82dc..e294b98 100644
      })
      on<boolean>('maximized', v => { this.maximized = v })
      on<Section>('section', s => this.go(s))
- 
+
      const initial = this.quasar
      const h = await ask<Hello>('hello')
      Object.assign(this, { version: h.version, autostart: h.autostart, games: h.games, bench: h.bench })
@@ -3796,7 +3796,7 @@ index 6ad82dc..e294b98 100644
 @@ -176,21 +177,23 @@ class App {
    }
    stop() { void ask('stop') }
- 
+
    private beat(p: Pulse) {
      const was = this.pulse?.screen ?? this.machine?.screen, screen = p.screen
      this.pulse = p
@@ -3811,9 +3811,9 @@ index 6ad82dc..e294b98 100644
      push(this.past.gpu, p.gpu?.load ?? null)
      if (p.gpu) push(this.past.watts, p.gpu.watts)
    }
- 
+
    // Аккреция
- 
+
    startScan() {
      if (!this.canScan) return
      this.cancelReview()
@@ -3826,9 +3826,9 @@ index 6ad82dc..e294b98 100644
      return this.run('bench', async () => { this.benchStep = { stage: 'Готовлюсь', fraction: 0 }; this.bench = await ask<Measurement[]>('bench') }).finally(() => { this.benchStep = null })
    }
    listen(seconds: number) { this.latency = null; return this.run('xray', async () => { this.latency = await ask<Latency>('xray', { seconds }) }) }
- 
+
    // Чёрный ящик
- 
+
 +  /** Записи, полученные во время запроса, новее его ответа. Время в «Играх» считаем по тому же списку. */
 +  private archive(list: Session[], received: Session[]) {
 +    const ids = new Set(received.map(s => s.id))
@@ -3849,12 +3849,12 @@ index 6ad82dc..e294b98 100644
      this.say('Запись удалена.')
      return true
    }
- 
+
    reveal(path: string) { if (!this.preview) void this.attempt(() => ask('reveal', { path })) }
    open(what: 'features' | 'log' | 'home') { void this.attempt(() => ask('open', { what })) }
    window(action: 'minimize' | 'maximize' | 'fullscreen' | 'close') { void ask('window', { action }) }
  }
- 
+
  export const app = new App()
 diff --git a/ui/src/lib/types.ts b/ui/src/lib/types.ts
 index f545341..29c860f 100644
@@ -3865,7 +3865,7 @@ index f545341..29c860f 100644
  export interface Settings { quasar: QuasarSettings; ignored: string[]; sound: boolean; reducedMotion: boolean }
  export interface Game { id: string; name: string; source: string; seconds: number }
  export interface Program { name: string; count: number; bytes: number; cpu: number }
- 
+
  /** Загрузка везде в процентах, частоты в мегагерцах. */
  export interface Pulse {
    screen: Machine['screen']
@@ -3875,7 +3875,7 @@ index f545341..29c860f 100644
 +  memory: { total: number; available: number; standby: number | null }
    live: { fps: number; worst: number; seconds: number } | null
  }
- 
+
  export interface Check { id: string; part: string; title: string; grade: Grade; value: string; why: string; fix: string | null; warning: string | null; restart: boolean; canUndo: boolean; goto: string | null }
  export interface Disk { number: number; model: string; kind: 'hdd' | 'sata' | 'nvme'; size: number; letters: string; health: { temperature: number | null; powerOnHours: number | null; lifeLeft: number | null; writtenBytes: number | null; bad: number | null } | null }
  export interface MemoryModule { slot: string; maker: string; part: string; bytes: number; ratedMts: number; actualMts: number }
@@ -3889,7 +3889,7 @@ index f545341..29c860f 100644
    trial: { errors: number; compute: number; bandwidth: number; temperature: number; watts: number; mhz: number } | null
  }
  export interface TuneResult { core: number; memory: number; computeGain: number; bandwidthGain: number; resets: number; steps: TuneStep[]; seconds: number }
- 
+
  export interface FrameSummary { frames: number; fps: number; low1: number; low01: number; worst: number; stutters: number }
  /** Видеопамять и ОЗУ в записях полётов хранятся в мегабайтах. */
  export interface Sample {
@@ -3902,7 +3902,7 @@ index f545341..29c860f 100644
    activeSeconds: number; mixed: boolean; summary: FrameSummary; samples: Sample[]
  }
  export interface Verdict { bottleneck: 'unknown' | 'gpu' | 'cpu' | 'cap' | 'mixed'; headline: string; detail: string; notes: { kind: string; text: string }[] }
- 
+
  export interface Hello extends Vault {
    version: string; preview: boolean; canExtinguish: boolean; settings: Settings; settingsError: string | null; autostart: boolean; quasar: Quasar; scan: Scan | null; lastMeal: Meal | null; sessions: Session[]; games: Game[]; bench: Measurement[]; drives: Drive[]
  }
@@ -3919,14 +3919,14 @@ index f5fea88..ab09d34 100644
    } = $props()
    const hold = new Hold({ seconds: (() => seconds)(), able: () => !disabled, target: () => target, done: () => done() })
  </script>
- 
+
 -<button class={{ danger, wide }} {disabled} aria-label={label ?? text} title={disabled ? undefined : 'Держите'} {@attach hold.on}><i style:scale="{hold.share} 1"></i><span>{hold.held ? 'Держите…' : text}</span></button>
 +<button class={{ danger, wide }} {disabled} aria-label={label ?? text} title={disabled ? undefined : 'Держите'} {@attach hold.on}>
 +  <i style:scale="{hold.share} 1"></i>
 +  <span class={{ hidden: hold.held }}>{text}</span>
 +  <span class={{ hidden: !hold.held }}>Держите…</span>
 +</button>
- 
+
  <style>
 -  button { position: relative; overflow: hidden; display: inline-grid; place-items: center; min-height: 40px; padding: 0 20px; border-radius: 99px; font-size: 14px; white-space: nowrap; box-shadow: inset 0 0 0 1px rgb(244 239 230 / .24); touch-action: none; transition: box-shadow .25s, opacity .3s; --fill: var(--accent); }
 +  button { position: relative; flex: none; overflow: hidden; display: inline-grid; place-items: center; min-height: 40px; padding: 0 20px; border-radius: 99px; font-size: 14px; white-space: nowrap; box-shadow: inset 0 0 0 1px rgb(244 239 230 / .24); touch-action: none; transition: box-shadow .25s, opacity .3s; --fill: var(--accent); }
@@ -3960,11 +3960,11 @@ index d0446ef..9d17965 100644
    const scanning = $derived(mode === 'scan' || (mode === 'summary' && app.job === 'scan'))
    const share = $derived(mode === 'hold' ? eat.share : mode === 'light' ? light.share : scanning ? app.scanStep?.fraction ?? 0 : 0)
    const percent = $derived(Math.round(share * 100))
- 
+
    let now = $state(Date.now())
    $effect(() => { if (!app.quasar.since) return; const t = setInterval(() => { now = Date.now() }, 1000); return () => clearInterval(t) })
    const lit = $derived(app.quasar.since ? span((now - +new Date(app.quasar.since)) / 1000) : '0:00')
- 
+
    const hot = (on: boolean) => { director.warm(on); if (on) sound.tick() }
  </script>
 @@ -73,21 +74,21 @@
@@ -3991,7 +3991,7 @@ index d0446ef..9d17965 100644
              {#if mode === 'light' && app.canToggleQuasar}<small class="mono hint">держите, чтобы погасить</small>{/if}
            {:else if app.preview}<b class="call">Просмотр</b>
 @@ -106,21 +107,21 @@
- 
+
  <style>
    .hole { --r: 200px; --free: .3; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
    .flat { --r: min(16vh, 12vw); --free: 0; left: 50%; top: 37%; }
@@ -4021,17 +4021,17 @@ index 9836f83..94cb75a 100644
      tag.style.translate = `${(spot.x + (flip ? r + 12 : -r - 12)).toFixed(1)}px ${spot.y.toFixed(1)}px`
      tag.dataset.flip = String(flip)
    }))
- 
+
    // Лента едет за тем, что сейчас падает, если человек сам её не листает.
    const falling = $derived(app.job === 'devour' ? app.devourStep?.findingId : undefined)
    $effect(() => { if (falling && list && !app.calm && !list.matches(':hover')) list.querySelector(`[data-id="${falling}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) })
- 
+
    const RANKS = ['Голубая комета', 'Лиловая комета', 'Золотая комета']
    const skipped = $derived((app.meal?.outcomes ?? []).filter(o => o.skippedCount))
 +  const misses = $derived(skipped.reduce((sum, o) => sum + o.skippedCount, 0))
 +  const reasons = $derived(skipped.flatMap(o => o.skipped))
  </script>
- 
+
  {#snippet exclusions()}
    {#if app.settings.ignored.length}
      <div class="excluded">
@@ -4126,17 +4126,17 @@ index 9836f83..94cb75a 100644
      </div>
    {/if}
  </section>
- 
+
  <style>
    section { position: absolute; inset: 0; pointer-events: none; }
    h1 { font-size: clamp(30px, 2.7vw, 54px); font-weight: 230; line-height: 1.08; letter-spacing: -.03em; }
    h2 { font-size: 20px; font-weight: 400; letter-spacing: -.012em; }
- 
+
 @@ -267,25 +292,28 @@
    .eat:active:not(:disabled) { scale: .985; }
    .eat:disabled { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--line); font-weight: 400; }
    .wide { width: 100%; height: 60px; border-radius: 30px; font-size: 15px; }
- 
+
    .meal { position: absolute; inset: auto var(--edge) 48px; display: grid; grid-template-columns: 1fr minmax(380px, 40%); gap: 60px; align-items: end; }
    .meal p { color: var(--soft); margin-top: 14px; max-width: 52ch; }
    .when { margin-bottom: 12px; color: var(--soft); }
@@ -4197,7 +4197,7 @@ index 336e50c..bdfcf6f 100644
      </div>
    {/if}
  </section>
- 
+
  <style>
    section { position: absolute; inset: 0; pointer-events: none; display: grid; grid-template: "word . score" minmax(300px, 35vh) "flight flight flight" minmax(0, 1fr) "log log log" auto / minmax(0, 1fr) clamp(300px, 24vw, 460px) minmax(0, 1fr); gap: 0 20px; padding: calc(var(--bar) + 20px) var(--edge) 22px; }
    section::before { content: ''; position: absolute; inset: 34% 0 0; z-index: -1; background: linear-gradient(to bottom, transparent, rgb(5 5 6 / .82) 24%, rgb(5 5 6 / .92)); }
@@ -4227,13 +4227,13 @@ index e0ded48..14c2e66 100644
 +  import { day, knownBytes, num, size, split } from '../lib/format'
    import { app } from '../lib/state.svelte'
    import type { Section } from '../lib/types'
- 
+
 -  const tight = $derived([...app.drives].filter(d => d.free / d.total < 0.05).sort((a, b) => a.free / a.total - b.free / b.total)[0])
 +  const measured = $derived(app.drives.filter(d => knownBytes(d.total, d.free)))
 +  const tight = $derived(measured.filter(d => d.free / d.total < 0.05).sort((a, b) => a.free / a.total - b.free / b.total)[0])
    const now = $derived(app.selection.filter(f => f.method !== 'quarantine').reduce((s, f) => s + f.gain, 0))
    const later = $derived(app.gain - now)
- 
+
    // Подсказка на главной соответствует действию в центре экрана.
    const word = $derived.by((): { head: string; text: string } => {
      if (app.settingsError) return { head: 'Проверьте настройки.', text: app.settingsError }
@@ -4256,7 +4256,7 @@ index e0ded48..14c2e66 100644
 +    if (measured.length < app.drives.length) return { head: 'Данные не по всем дискам.', text: 'Прочерк означает, что свободное место на этом томе определить не удалось.' }
      return { head: 'Всё спокойно.', text: 'Нажмите на дыру, чтобы найти мусор.' }
    })
- 
+
    interface Line { title: string; value: string; go: Section; tone: 'bad' | 'warn' | 'good' | 'plain' }
    const lines = $derived.by((): Line[] => {
      const list: Line[] = []
@@ -4306,7 +4306,7 @@ index e0ded48..14c2e66 100644
      {/each}
    </div>
  </section>
- 
+
  <style>
    section { position: absolute; inset: 0; pointer-events: none; }
    section::after { content: ''; position: absolute; inset: auto 0 0; height: 46%; z-index: -1; background: linear-gradient(to top, rgb(5 5 6 / .86), rgb(5 5 6 / .52) 38%, transparent); }
@@ -4322,7 +4322,7 @@ index e26d817..cedc3d8 100644
    const unavailable = $derived(flat || app.measuring || model === 'failed')
    const TABS = [{ id: 'checks', name: 'Осмотр' }, { id: 'bench', name: 'Замеры' }, { id: 'xray', name: 'Задержки' }] as const
    let tab = $state<(typeof TABS)[number]['id']>('checks')
- 
+
    const list = $derived(parts()), part = $derived(list.find(p => p.id === app.part))
    const by = $derived((g: string) => app.machine?.checks.filter(c => c.grade === g).length ?? 0)
    const head = $derived.by(() => {
@@ -4337,7 +4337,7 @@ index e26d817..cedc3d8 100644
        warn ? count(warn, 'предупреждение', 'предупреждения', 'предупреждений') : '',
      ].filter(Boolean).join(' и ') + '.'
    })
- 
+
    const LEADS: Record<PartId, Lead> = {
      gpu: { x: 0.08, y: 0.58, dx: -42, dy: 20 }, cpu: { x: 0.48, y: 0.14, dx: 16, dy: -46 }, ram: { x: 0.88, y: 0.32, dx: 38, dy: -42 }, board: { x: 0.56, y: 0.09, dx: 60, dy: -76 },
      'disk-C': { x: 0.86, y: 0.72, dx: 30, dy: 34 }, 'disk-D': { x: 0.84, y: 0.86, dx: 36, dy: 26 }, 'disk-E': { x: 0.26, y: 0.24, dx: -30, dy: -44 }, screen: { x: 0.1, y: 0.7, dx: -32, dy: 36 },
@@ -4349,7 +4349,7 @@ index 13420dd..9aef61f 100644
 @@ -14,21 +14,21 @@
    let tab = $state<(typeof TABS)[number]['id']>('stages')
    const panel = $props.id()
- 
+
    const q = $derived(app.quasar), genshin = $derived(app.games.find(g => g.id === 'genshin'))
    const done = $derived(q.report.filter(r => r.status === 'applied').length), broken = $derived(q.report.filter(r => r.status === 'failed').length)
    const word = $derived(
@@ -4364,7 +4364,7 @@ index 13420dd..9aef61f 100644
      : q.report.length && q.report.every(r => r.status === 'skipped') ? { head: 'Железо без изменений.', text: 'Все ступени пропущены. Причины указаны рядом с их названиями. После настройки можно повторить запуск.' }
      : { head: 'Железо готово к игре.', text: app.preview ? 'Режим просмотра. Для настройки игрового профиля откройте программу без отладки.' : 'Удерживайте чёрную дыру, чтобы зажечь квазар. Исходные значения сохраняются на диске. После сбоя попробую вернуть их при следующем запуске.' })
  </script>
- 
+
  <section class="panel" in:fade={{ duration: 500, delay: 260 }}>
    <div class="top">
      {#key word.head}<h1 in:fade={{ duration: 400 }}>{word.head}</h1>{/key}
@@ -4379,7 +4379,7 @@ index c3cc2bf..dc181c2 100644
 +  import { ago, clamp, clock, count, num } from '../../lib/format'
    import { app } from '../../lib/state.svelte'
    import Digits from '../../parts/Digits.svelte'
- 
+
    const now = $derived(app.bench[0]), was = $derived(app.bench[1])
    /** Логарифм: между кэшем и жёстким диском семь порядков, на прямой шкале видно было бы только диск. */
    const log = (x: number, from: number, to: number) => clamp(Math.log(x / from) / Math.log(to / from), 0.015)
@@ -4397,7 +4397,7 @@ index c3cc2bf..dc181c2 100644
    })
    const dip = $derived(now && now.cpu.dip < now.cpu.mhz * 0.97)
  </script>
- 
+
  <div class="go">
    {#if app.job === 'bench'}
      <div class="run"><p>{app.benchStep?.stage}</p><i><u style:scale="{app.benchStep?.fraction ?? 0} 1"></u></i></div>
@@ -4407,7 +4407,7 @@ index c3cc2bf..dc181c2 100644
 @@ -40,26 +41,26 @@
      <p>Читать подряд память успевает {num(now.memory.bandwidth)} ГБ в секунду.</p>
    </section>
- 
+
    <section class="rise" style:--i={3}>
      <h2>Диски</h2>
      <ul class="disks">
@@ -4418,7 +4418,7 @@ index c3cc2bf..dc181c2 100644
 -    {#if insight}<p>{insight}</p>{/if}
 +    {#if !now.disks.length}<p>Нет замеров дисков.</p>{:else if insight}<p>{insight}</p>{/if}
    </section>
- 
+
    <section class="rise" style:--i={5}>
      <h2>Процессор под полной нагрузкой</h2>
 -    <p><strong>{num(now.cpu.mhz)} МГц</strong>{dip ? `, но проваливался до ${num(now.cpu.dip)}. Похоже на перегрев или предел питания.` : ', ровно, без провалов.'} Все двенадцать потоков вместе быстрее одного в {num(now.cpu.multi / now.cpu.single, 1)} раза.</p>
@@ -4426,7 +4426,7 @@ index c3cc2bf..dc181c2 100644
    </section>
    {#if was}<p class="legend mono">засечка на шкале: прошлый замер, {ago(was.at)}</p>{/if}
  {/if}
- 
+
  <style>
    .go { display: flex; align-items: center; gap: 20px; padding: 16px 0 4px; min-height: 60px; }
    .go > p { color: var(--faint); }
@@ -4440,7 +4440,7 @@ index 9e5cc14..dd7b5c2 100644
 @@ -54,22 +54,22 @@
    <ul>{#each quiet as c, i (c.id)}{@render row(c, loud.length + i)}{/each}</ul>
  {/if}
- 
+
  <style>
    h2 { font-size: 15px; color: var(--soft); padding: 22px 0 6px; }
    li { position: relative; }
@@ -4471,7 +4471,7 @@ index 1fb43cb..1aec259 100644
 -  import { num, size } from '../../lib/format'
 +  import { knownBytes, num, size } from '../../lib/format'
    import { app } from '../../lib/state.svelte'
- 
+
    const disk = $derived(app.bench[0]?.disks.find(d => d.letter === app.machine?.gameDrive))
    const read = $derived(disk ? `Genshin на ${disk.letter}: последний замер чтения — ${disk.sequential >= 1000 ? `${num(disk.sequential / 1000, 1)} ГБ/с` : `${num(disk.sequential)} МБ/с`}, отклик ${num(disk.random / 1000, 2)} мс. ` : '')
 -  const free = $derived(app.pulse ? `Сейчас доступно ${size(app.pulse.memory.available)}. ` : '')
@@ -4495,13 +4495,13 @@ index 1fb43cb..1aec259 100644
 +    ['Чистка реестра', 'По одному возрасту записи нельзя судить, нужна ли она. Удаление настроек может нарушить работу приложения.'],
    ])
  </script>
- 
+
 -<p class="lead">Всё это советуют чаще всего, и ничего из этого я не делаю.</p>
 +<p class="lead">Эти советы часто встречаются в руководствах по ускорению игр. Квазар их не применяет.</p>
  <dl>
    {#each list as [name, why], i (name)}<div class="rise" style:--i={i}><dt>{name}</dt><dd>{why}</dd></div>{/each}
  </dl>
- 
+
  <style>
    .lead { padding: 14px 0 6px; color: var(--soft); }
    div { padding: 11px 0; }
@@ -4516,7 +4516,7 @@ index eea1ed8..a299222 100644
    {/each}
  </ul>
  {#if app.burning}<p class="note">Переключатели подействуют при следующем зажигании.</p>{/if}
- 
+
  <style>
    li { display: grid; grid-template-columns: 44px 1fr; gap: 20px; padding: 15px 0; }
    h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; font-size: 15.5px; line-height: 1.5; transition: color .4s; }

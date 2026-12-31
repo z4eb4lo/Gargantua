@@ -145,7 +145,7 @@ index 9d17965..a517870 100644
              {:else}<b class="big thin"><Digits value={gain.n} /></b><small class="mono">{gain.unit}<span class="rest">держите</span></small>{/if}
            </button>
 @@ -107,32 +107,41 @@
- 
+
  <style>
    .hole { --r: 200px; --free: .3; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
    .flat { --r: min(16vh, 12vw); --free: 0; left: 50%; top: 37%; }

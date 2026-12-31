@@ -14,9 +14,9 @@ index 41815a3..82dac7c 100644
 +++ b/src/Gargantua.Core/Audit/Repairs.cs
 @@ -4,95 +4,144 @@ using Gargantua.Core.Quasar;
  using Microsoft.Win32;
- 
+
  namespace Gargantua.Core.Audit;
- 
+
  /// Постоянная починка, которую можно отменить. В отличие от ступеней квазара живёт до решения человека.
  public interface IRepair
  {
@@ -29,7 +29,7 @@ index 41815a3..82dac7c 100644
      void Undo(string was, CancellationToken stop = default);
      bool Restored(string was) => Capture() == was;
  }
- 
+
  public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
  {
      static readonly JsonSerializerOptions Json = new() { AllowDuplicateProperties = false };
@@ -37,11 +37,11 @@ index 41815a3..82dac7c 100644
 -    Dictionary<string, string>? _was = Load(path, repairs);
 +    sealed record Backup(Dictionary<string, string> Values, byte[]? Bytes);
 +    Backup? _was = File.Exists(path + ".new") ? null : Load(path, repairs);
- 
+
      public string? Error => _was is null ? "Проверьте repairs.json и repairs.json.new в %LOCALAPPDATA%\\Gargantua. Сохраните копию исходных файлов и перезапустите программу после восстановления." : null;
 -    public bool CanUndo(string id) { lock (_gate) return _was?.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
 +    public bool CanUndo(string id) { lock (_gate) return _was?.Values.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
- 
+
      // Учитываем изменения за время работы, в том числе из другого сеанса Windows.
 -    Dictionary<string, string> Original()
 +    Dictionary<string, string> Original(bool staged = false)
@@ -53,7 +53,7 @@ index 41815a3..82dac7c 100644
          _was = null;
          throw new InvalidOperationException(Error);
      }
- 
+
      public void Fix(string id, CancellationToken stop = default)
      {
          lock (_gate)
@@ -78,7 +78,7 @@ index 41815a3..82dac7c 100644
              Log.Write($"Починка {id} применена");
          }
      }
- 
+
      public void Undo(string id, CancellationToken stop = default)
      {
          lock (_gate)
@@ -99,7 +99,7 @@ index 41815a3..82dac7c 100644
              Log.Write($"Починка {id} отменена");
          }
      }
- 
+
 -    void Save(Dictionary<string, string> next) => StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(next));
 +    // До начала записи копия остаётся под временным именем: даже при отказе удаления
 +    // она не даёт права менять устройство. После начала сохраняем её при любом исходе.
@@ -150,7 +150,7 @@ index 41815a3..82dac7c 100644
 +            _was = new(next, bytes);
 +        }
 +    }
- 
+
 -    static Dictionary<string, string>? Load(string path, IReadOnlyList<IRepair> choices)
 +    static Backup? Load(string path, IReadOnlyList<IRepair> choices)
      {
@@ -170,7 +170,7 @@ index 41815a3..82dac7c 100644
          catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { Log.Write($"Память о починках не читается: {e.Message}"); return null; }
      }
  }
- 
+
  /// Одно число в реестре.
  public sealed class RegistryRepair(string id, string key, string name, int value) : IRepair
  {
@@ -187,7 +187,7 @@ index 41815a3..82dac7c 100644
          int n => n.ToString(),
          _ => throw new InvalidOperationException($"Неожиданный тип параметра {name}. Изменения отменены."),
      };
- 
+
 -    public void Apply(string snapshot, CancellationToken stop = default)
 +    public void Apply(string snapshot, Action begin)
      {
@@ -199,7 +199,7 @@ index 41815a3..82dac7c 100644
          Registry.SetValue(key, name, value, RegistryValueKind.DWord);
          if (Capture() != value.ToString()) throw new InvalidOperationException($"Windows не подтвердила запись {name}");
      }
- 
+
      public void Undo(string was, CancellationToken stop = default)
      {
          stop.ThrowIfCancellationRequested();
@@ -216,7 +216,7 @@ index 41815a3..82dac7c 100644
          if (initial != NvProfiles.PowerMax) throw new InvalidOperationException("Общий режим питания NVIDIA уже изменился");
          return JsonSerializer.Serialize(new Was(initial, games.ToDictionary(exe => exe, exe => Own(p, Profile(p, exe)))));
      }
- 
+
 -    public void Apply(string snapshot, CancellationToken stop = default)
 +    public void Apply(string snapshot, Action begin)
      {
@@ -235,14 +235,14 @@ index 41815a3..82dac7c 100644
          using var check = Open();
          if (!Matches(check, goal)) throw new InvalidOperationException("Драйвер не подтвердил новые параметры питания. Проверьте их или верните прежние.");
      }
- 
+
      public void Undo(string snapshot, CancellationToken stop = default)
      {
          using var p = Open();
          var was = JsonSerializer.Deserialize<Was>(snapshot, Json)!;
 @@ -241,29 +290,30 @@ public sealed class ScreenRepair : IRepair
      }
- 
+
      public string Capture()
      {
          var mode = Monitor();
@@ -250,7 +250,7 @@ index 41815a3..82dac7c 100644
              throw new InvalidOperationException("Не удалось подтвердить сохранённый режим экрана. Проверьте частоту и разрешение в Windows.");
          return JsonSerializer.Serialize(mode);
      }
- 
+
 -    public void Apply(string snapshot, CancellationToken stop = default)
 +    public void Apply(string snapshot, Action begin)
      {
@@ -265,7 +265,7 @@ index 41815a3..82dac7c 100644
 +        begin();
 +        Switch(now, best);
      }
- 
+
      public void Undo(string was, CancellationToken stop = default)
      {
          var now = Monitor();
@@ -280,10 +280,10 @@ index db8d676..ddc4fca 100644
 +++ b/src/Gargantua.Core/Quasar/QuasarEngine.cs
 @@ -144,21 +144,24 @@ public sealed class Journal
      }
- 
+
      internal void Confirm(string stage, string snapshot) =>
          Save([.. Entries.Select(e => e.Stage == stage ? e with { Snapshot = snapshot, Prepared = false } : e)]);
- 
+
      // Устройство уже ответило. Даже при отказе замены файла нельзя повторять действие по старому снимку.
      internal void Remember(string stage, string snapshot, bool prepared = false)
      {
@@ -314,7 +314,7 @@ index db8d676..ddc4fca 100644
          Save([.. Entries.Except(old)]);
          Log.Write($"Прежние настройки фона оставлены без изменений. Архив: {archive}");
      }
- 
+
 +    bool PendingMatches() => StateFile.Matches(_path + ".new", _pending) && !File.Exists(_path + ".new.new");
 +
      public string? Check()
@@ -333,7 +333,7 @@ index db8d676..ddc4fca 100644
              return $"Не удалось проверить quasar.json. Повторите попытку, когда файл будет доступен. {e.Message}";
          }
      }
- 
+
      static void WriteNew(string path, byte[] bytes)
 diff --git a/tests/Gargantua.Tests/Audit/AuditTests.cs b/tests/Gargantua.Tests/Audit/AuditTests.cs
 index 43d9267..833c5b1 100644
@@ -341,15 +341,15 @@ index 43d9267..833c5b1 100644
 +++ b/tests/Gargantua.Tests/Audit/AuditTests.cs
 @@ -325,30 +325,167 @@ public class AuditorTests
  }
- 
+
  public class RepairsTests : IDisposable
  {
      readonly string _folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N")[..12]);
- 
+
      public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); GC.SuppressFinalize(this); }
- 
+
      static CancellationToken Stop => TestContext.Current.CancellationToken;
- 
+
 -    sealed class Knob(string value) : IRepair
 +    sealed class Knob(string value, string id = "knob") : IRepair
      {
@@ -370,7 +370,7 @@ index 43d9267..833c5b1 100644
 +        }
          public void Undo(string was, CancellationToken stop = default) { if (!Stuck) Value = was; }
      }
- 
+
 +    [Fact]
 +    public void Cancellation_during_validation_cannot_offer_undo_for_an_untouched_device() => CancelFirst(true);
 +
@@ -506,7 +506,7 @@ index 43d9267..833c5b1 100644
          var r = new RegistryRepair("read-only", @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", 0);
          Assert.Throws<InvalidOperationException>(() => r.Capture());
      }
- 
+
      [Fact]
      public void A_silent_failure_to_restore_preserves_the_original_for_a_retry()
      {
@@ -518,13 +518,13 @@ index 376086d..d8f3f87 100644
      readonly Driver _driver = new();
      readonly List<Game> _library = [];
      Repairs Manager() => new([new GpuIdleRepair(() => _library, _driver.Open)], At("repairs.json"));
- 
+
      public GpuIdleRepairTests()
      {
          Put("GenshinImpact.exe");
          _library.Add(new("genshin", "Genshin Impact", Root, ["GenshinImpact.exe", "YuanShen.exe"], "HoYoPlay"));
      }
- 
+
 +    [Fact]
 +    public void Cancellation_during_the_final_driver_check_leaves_no_undo_after_restart()
 +    {
@@ -549,7 +549,7 @@ index 376086d..d8f3f87 100644
          Assert.Null(MachineReader.GlobalPowerMode(() => throw new NvApiException("GetBaseProfile", -1)));
          Assert.Equal(new NvSetting(NvProfiles.PowerMax, true, false), MachineReader.GlobalPowerMode(_driver.Open));
      }
- 
+
      [Fact]
      public void Unsupported_profile_value_is_not_interpreted_as_factory_default()
      {
@@ -581,7 +581,7 @@ index 5a69333..e645596 100644
          public string Apply(Ignition x, string snapshot) { Calls.Add("игра"); return "120"; }
          public void Revert(string snapshot) { }
      }
- 
+
 diff --git a/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs b/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
 index 24509b5..6e7f788 100644
 --- a/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
@@ -595,7 +595,7 @@ index 24509b5..6e7f788 100644
          }
          finally { held?.Dispose(); if (Directory.Exists(folder)) Directory.Delete(folder, true); }
      }
- 
+
      [Theory]
 -    [InlineData(false, false)]
 -    [InlineData(true, false)]
@@ -645,7 +645,7 @@ index 24509b5..6e7f788 100644
          }
          finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
      }
- 
+
      [Theory]
 -    [InlineData(false)]
 -    [InlineData(true)]
@@ -691,7 +691,7 @@ index 1394b17..74e86af 100644
          Assert.Equal(text, File.ReadAllText(path));
          Assert.Equal(StageStatus.Failed, Assert.Single(q.Last).Status);
      }
- 
+
 +    [Fact]
 +    public void An_exclusive_writer_cannot_inherit_a_revision_for_the_old_journal()
 +    {

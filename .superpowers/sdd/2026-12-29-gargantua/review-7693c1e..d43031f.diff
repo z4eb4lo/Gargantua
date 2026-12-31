@@ -48,12 +48,12 @@ index 44e16dc..e90ccab 100644
 +        throw failure ?? new InvalidOperationException("Карта не вернула прежний лимит");
      }
  }
- 
+
  /// Разгон смещением частоты. Выключен, пока человек сам его не включит.
  public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
  {
      sealed record Was(int Core, int Memory, int? AppliedCore = null, int? AppliedMemory = null);
- 
+
      public string Id => "gpu-clocks";
      public string Title => "Разгон видеокарты";
 @@ -207,28 +222,56 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
@@ -112,7 +112,7 @@ index 44e16dc..e90ccab 100644
 +        }
 +        throw failure ?? new InvalidOperationException("Карта не вернула обе частоты");
      }
- 
+
      void Set(bool memory, int offset)
      {
          var now = gpu!.Offset(memory);
@@ -126,7 +126,7 @@ index 6e7f788..025a155 100644
 --- a/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
 +++ b/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
 @@ -7,38 +7,46 @@ namespace Gargantua.Tests.Quasar;
- 
+
  public sealed class HardwareStageTests
  {
      sealed class Card : IGpuControls
@@ -165,9 +165,9 @@ index 6e7f788..025a155 100644
 +            OnOffsetWrite?.Invoke(memory);
          }
      }
- 
+
      static readonly Ignition Game = new(null, 0, new() { Off = [], CoreOffset = 105, MemoryOffset = 600 });
- 
+
      [Theory]
      [InlineData("gpu-clocks", "{}")]
      [InlineData("gpu-clocks", """{"Core":45}""")]
@@ -183,7 +183,7 @@ index 6e7f788..025a155 100644
          }
          finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
      }
- 
+
 +    static void Replay(bool power, Action<Card> fail, Action<Card> beforeRestart, Action<Card> recovered,
 +        string diagnostic = "", bool locked = false)
 +    {

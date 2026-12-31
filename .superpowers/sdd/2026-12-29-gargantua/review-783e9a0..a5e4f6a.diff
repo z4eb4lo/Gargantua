@@ -14,7 +14,7 @@ index 0b55543..bdb717c 100644
 --- a/src/Gargantua.Core/Junk/Detectors/Twins.cs
 +++ b/src/Gargantua.Core/Junk/Detectors/Twins.cs
 @@ -26,21 +26,25 @@ public sealed class DuplicateFiles : IDetector
- 
+
          // Рой мелких повторов в одном месте это одно решение, а не сто.
          foreach (var swarm in repeats.Where(r => r.Extra.Alloc < OwnCard).GroupBy(r => (Place: Top(r.Extra), r.Clear)))
          {
@@ -32,7 +32,7 @@ index 0b55543..bdb717c 100644
 +                };
          }
      }
- 
+
      static IEnumerable<Repeat> Find(ScanContext x)
      {
          var bySize = new Dictionary<long, List<Node>>();
@@ -51,10 +51,10 @@ index 0782e41..e0a1fd8 100644
      public Recipe? Recipe { get; init; }
      /// Для сжатия: ожидаемый размер после.
      public long? BytesAfter { get; init; }
- 
+
      /// О чём находка: папка проекта, корень копии, имя программы. От состава целей не зависит.
      public required string Anchor { get; init; }
- 
+
 +    /// Различает группы с одной привязкой независимо от текущего выбора.
 +    internal string? IdSuffix { get; init; }
 +
@@ -62,14 +62,14 @@ index 0782e41..e0a1fd8 100644
 -    public string Id => Convert.ToHexStringLower(XxHash64.Hash(Encoding.UTF8.GetBytes($"{Kind}|{Anchor.ToUpperInvariant()}")));
 +    public string Id => Convert.ToHexStringLower(XxHash64.Hash(Encoding.UTF8.GetBytes($"{Kind}|{Anchor.ToUpperInvariant()}{IdSuffix}")));
  }
- 
+
  public sealed record Recipe(string Path, string Text);
 diff --git a/tests/Gargantua.Tests/CleaningRegressionTests.cs b/tests/Gargantua.Tests/CleaningRegressionTests.cs
 index 109f66e..749246c 100644
 --- a/tests/Gargantua.Tests/CleaningRegressionTests.cs
 +++ b/tests/Gargantua.Tests/CleaningRegressionTests.cs
 @@ -941,23 +941,54 @@ public class ReviewDetectors
- 
+
      [Fact]
      public void D24_two_cards_never_share_an_id()
      {
@@ -114,7 +114,7 @@ index 109f66e..749246c 100644
 +        Assert.Equal(folder, card.Facts[0]);
 +        Assert.Equal(folder, card.Anchor);
      }
- 
+
      [Fact]
      public void D25_not_junk_survives_a_change_in_the_number_of_targets()
      {
@@ -201,7 +201,7 @@ index 2b876f4..3bac8ef 100644
    return `${d.getDate()}${NB}${MONTHS[d.getMonth()]}${d.getFullYear() === new Date().getFullYear() ? '' : NB + d.getFullYear()}`
  }
  export const clock = (iso: string | Date) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
- 
+
  export function ago(iso: string) {
    // Между соседними местными полуночами при переводе часов бывает 23 или 25 часов.
    const date = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
@@ -214,7 +214,7 @@ index 2b876f4..3bac8ef 100644
    if (days < 700) return `${count(Math.round(days / 30.4), 'месяц', 'месяца', 'месяцев')} назад`
    return `${count(Math.round(days / 365), 'год', 'года', 'лет')} назад`
  }
- 
+
  /** Длительность часами: 1:04:09 или 4:09. */
  export function span(seconds: number) {
    const s = Math.max(0, Math.floor(seconds)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60

@@ -20,7 +20,7 @@ index 7118224..ee960e4 100644
 -        return new(ms.Length, ms.Length * 1000 / total, Slowest(sorted, 0.01), Slowest(sorted, 0.001), sorted[^1], Stutters(ms));
 +        return new(ms.Length, ms.Length * 1000.0 / total, Slowest(sorted, 0.01), Slowest(sorted, 0.001), sorted[^1], Stutters(ms));
      }
- 
+
      static double Slowest(float[] sorted, double share)
      {
          var count = Math.Max(1, (int)(sorted.Length * share));
@@ -29,7 +29,7 @@ index 7118224..ee960e4 100644
 -        return count * 1000 / sum;
 +        return count * 1000.0 / sum;
      }
- 
+
      /// Рывок: кадр в 2,5 раза дольше соседей и заметный глазу. Просто тяжёлая сцена рывком не считается.
      static int Stutters(ReadOnlySpan<float> ms)
      {
@@ -46,13 +46,13 @@ index 0bfb4cf..4b5c194 100644
      public void Steady_stream_has_the_same_average_and_lows()
      {
          var s = FrameStats.Of(Frames(10_000, 4f));
- 
+
          Assert.Equal(250, s.Fps, 0.1);
          Assert.Equal(250, s.Low1, 0.1);
          Assert.Equal(250, s.Low01, 0.1);
          Assert.Equal(0, s.Stutters);
      }
- 
+
 +    [Fact]
 +    public void Long_stream_keeps_correct_stats_when_frame_count_times_1000_exceeds_int_range()
 +    {
@@ -70,6 +70,6 @@ index 0bfb4cf..4b5c194 100644
          var s = FrameStats.Of([.. Frames(1000, 5), .. Frames(1000, 15)]);
          Assert.Equal(100, s.Fps, 0.1);
      }
- 
+
      [Fact]
      public void One_percent_low_is_the_mean_of_the_slowest_hundredth()

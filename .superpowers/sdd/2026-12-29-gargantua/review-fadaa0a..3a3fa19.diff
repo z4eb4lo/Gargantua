@@ -141,14 +141,14 @@ index a517870..eec24a8 100644
 --- a/ui/src/parts/Hole.svelte
 +++ b/ui/src/parts/Hole.svelte
 @@ -37,22 +37,23 @@
- 
+
    let now = $state(Date.now())
    $effect(() => { if (!app.quasar.since) return; const t = setInterval(() => { now = Date.now() }, 1000); return () => clearInterval(t) })
    const lit = $derived(app.quasar.since ? span((now - +new Date(app.quasar.since)) / 1000) : '0:00')
- 
+
    const hot = (on: boolean) => { director.warm(on); if (on) sound.tick() }
  </script>
- 
+
  <div class={['hole', { flat, side: app.section === 'quasar' || app.section === 'hawking' || mode === 'hold' || mode === 'eating' }]} bind:this={el}>
    {#if share > 0}
 -    <svg class="arc" viewBox="-1.2 -1.2 2.4 2.4" aria-hidden="true" transition:fade={{ duration: 200 }}>

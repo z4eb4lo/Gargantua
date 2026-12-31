@@ -11,7 +11,7 @@ index fde5f86..e72acd2 100644
 @@ -99,51 +99,58 @@ public sealed class Remover(DateTime scannedAt, Action<string, long>? onGone = n
      }
  }
- 
+
  /// Кто держит файл открытым, по данным диспетчера перезапуска Windows.
  public static unsafe partial class FileOwners
  {
@@ -25,19 +25,19 @@ index fde5f86..e72acd2 100644
          public fixed char Service[64];
          public int Type, Status, Session, Restartable;
      }
- 
+
      [LibraryImport("rstrtmgr", StringMarshalling = StringMarshalling.Utf16)]
      private static partial int RmStartSession(out uint session, int flags, char* key);
- 
+
      [LibraryImport("rstrtmgr")]
      private static partial int RmEndSession(uint session);
- 
+
      [LibraryImport("rstrtmgr", StringMarshalling = StringMarshalling.Utf16)]
      private static partial int RmRegisterResources(uint session, uint files, string[]? names, uint apps, nint ids, uint services, string[]? serviceNames);
- 
+
      [LibraryImport("rstrtmgr")]
      private static partial int RmGetList(uint session, out uint needed, ref uint count, RmProcess* list, out uint reason);
- 
+
      public static IReadOnlyList<string> Of(string path)
 +    {
 +        try { return Query(path); }
@@ -81,7 +81,7 @@ index 544664b..1d03113 100644
 +++ b/tests/Gargantua.Tests/Devour/DevourTests.cs
 @@ -194,20 +194,83 @@ public class RemoverTests : OnDisk
          var r = Remover.Delete(Aim("junk"));
- 
+
          Assert.False(File.Exists(At(@"junk\free.bin")));
          Assert.True(File.Exists(At(@"junk\busy.bin")));
          var skip = Assert.Single(r.Skipped);
@@ -89,7 +89,7 @@ index 544664b..1d03113 100644
          Assert.Contains(Process.GetCurrentProcess().ProcessName, skip.Reason, StringComparison.OrdinalIgnoreCase);
          Assert.Equal(1, r.Files);
      }
- 
+
 +    [Fact]
 +    public async Task Busy_file_reports_both_readers_without_counting_a_deletion()
 +    {
@@ -158,8 +158,8 @@ index 544664b..1d03113 100644
      {
          Put(@"junk\old.bin");
          Put(@"junk\new.bin", written: DateTime.UtcNow);
- 
+
          Remover.Delete(Aim("junk"));
- 
+
          Assert.True(File.Exists(At(@"junk\new.bin")));
          Assert.True(File.Exists(At(@"junk\old.bin")));

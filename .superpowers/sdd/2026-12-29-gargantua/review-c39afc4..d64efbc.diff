@@ -12,13 +12,13 @@ index 778cf46..5502734 100644
 @@ -135,31 +135,45 @@ internal static partial class FileTree
          catch (IOException) { return expected; }
      }
- 
+
      sealed class Chain : IDisposable
      {
          public readonly Stack<SafeFileHandle> Parents = [];
          public void Dispose() { while (Parents.TryPop(out var h)) h.Dispose(); }
      }
- 
+
      /// Пока идёт операция, ни один родительский каталог нельзя переставить на место другого.
 -    internal static IDisposable PinParents(string path, bool create = false)
 +    internal static IDisposable PinParents(string path, bool create = false) =>
@@ -54,7 +54,7 @@ index 778cf46..5502734 100644
          }
          catch { chain.Dispose(); throw; }
      }
- 
+
      internal static Dictionary<string, FileStamp> FromIndex(Node root, IReadOnlySet<ulong>? only = null, CancellationToken stop = default)
      {
 diff --git a/src/Gargantua.Core/Devour/Quarantine.cs b/src/Gargantua.Core/Devour/Quarantine.cs
@@ -110,7 +110,7 @@ index b660778..4cc1d2f 100644
          }
          finally { Active.TryRemove(Records, out _); }
      }
- 
+
      static bool StillAtSource(Held item)
      {
          if (item.Snapshot is not { } s) return false;
@@ -122,9 +122,9 @@ index b660778..4cc1d2f 100644
              Path.GetFileName(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
              path.EndsWith(")" + ext, StringComparison.OrdinalIgnoreCase) && Returned(path));
      }
- 
+
      static bool SameObject(FileStamp was, FileStamp now) => was.Volume == now.Volume && was.Id == now.Id && was.Link == now.Link;
- 
+
 +    static bool MissingTarget(string path)
 +    {
 +        try { using var h = FileTree.Open(path); return false; }
@@ -134,7 +134,7 @@ index b660778..4cc1d2f 100644
      static bool AlreadyPurged(Batch batch, Held item) =>
 -        batch.Partial && item.Snapshot is { } snapshot && !Exists(item.At) && FileTree.ConfirmGone(item.At, snapshot[""]);
 +        batch.Partial && item.Snapshot is { } snapshot && FileTree.ConfirmGone(item.At, snapshot[""]);
- 
+
      public Tally Purge(string id, Action<string, long>? onGone = null, CancellationToken stop = default, string? revision = null)
      {
          var total = new Tally();
@@ -199,7 +199,7 @@ index 2eebfa1..d72a9eb 100644
          Assert.Throws<InvalidOperationException>(() => Q.Reserved());
          Assert.Empty(target.GetFileSystemInfos());
      }
- 
+
 +    [Theory]
 +    [InlineData(0)]
 +    [InlineData(1)]
@@ -260,7 +260,7 @@ index bf4f747..f44181d 100644
 +++ b/tools/Deployment.ps1
 @@ -127,34 +127,94 @@ function Remove-GargantuaTask($tasks, [string]$exe) {
  }
- 
+
  function Get-GargantuaVaults {
      foreach ($drive in [IO.DriveInfo]::GetDrives()) {
          if ($drive.DriveType -eq 'Fixed' -and $drive.IsReady -and $drive.DriveFormat -eq 'NTFS') {
@@ -268,7 +268,7 @@ index bf4f747..f44181d 100644
          }
      }
  }
- 
+
 -function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links, $tasks) {
 -    if (Test-InstallPath $state -Directory) {
 -        $records = Join-Path $state 'quarantine'

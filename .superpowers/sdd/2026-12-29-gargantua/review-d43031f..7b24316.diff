@@ -11,9 +11,9 @@ index 4cc1d2f..7c9087d 100644
 @@ -102,26 +102,23 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
          return result with { Revision = "", Pending = true };
      }
- 
+
      public IReadOnlyList<Batch> List(Action? incomplete = null) => ReadAll(strict: false, incomplete);
- 
+
      IReadOnlyList<Batch> ReadAll(bool strict, Action? incomplete = null)
      {
          string[] names;
@@ -45,13 +45,13 @@ index d72a9eb..9750549 100644
  {
      Quarantine Q => new(At("state"), Scanned, At("vault"));
      string Record(Batch b) => At($@"state\quarantine\{b.Id}.json");
- 
+
      Batch Store(string name = "draft.bin")
      {
          Put(name, "draft");
          return Q.Swallow(Of(Method.Quarantine, Aim(name)), out _, stop: Stop);
      }
- 
+
 +    [Theory]
 +    [InlineData("parent", true)]
 +    [InlineData("parent", false)]
@@ -117,7 +117,7 @@ index f44181d..8434def 100644
          }
      }
  }
- 
+
  # Проверяем тип по тому же дескриптору, который запрещает переименование до конца чтения.
  function Open-GargantuaDirectory([string]$path) {
      if (-not ('Gargantua.DeploymentDirectory' -as [type])) {
@@ -128,7 +128,7 @@ index f44181d..8434def 100644
  using System.IO;
  using System.Runtime.InteropServices;
  using Microsoft.Win32.SafeHandles;
- 
+
  namespace Gargantua {
 -    public static class DeploymentDirectory {
 +    public sealed class DeploymentDirectory : IDisposable {
@@ -165,13 +165,13 @@ index f44181d..8434def 100644
              public long Created, Accessed, Written;
              public uint Volume, High, Low, Links, IdHigh, IdLow;
          }
- 
+
          [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
          static extern SafeFileHandle CreateFile(string path, uint access, FileShare share,
              IntPtr security, FileMode mode, uint flags, IntPtr template);
          [DllImport("kernel32.dll", SetLastError = true)]
          static extern bool GetFileInformationByHandle(SafeFileHandle handle, out Info info);
- 
+
 -        public static SafeFileHandle Open(string path) {
 +        static SafeFileHandle Pin(string path, bool parentPinned) {
              const uint listAndReadAttributes = 0x81, backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
@@ -198,7 +198,7 @@ index f44181d..8434def 100644
      }
      return [Gargantua.DeploymentDirectory]::Open($path)
  }
- 
+
  function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links, $tasks) {
      $statePin = Open-GargantuaDirectory $state
 -    if ($statePin) {

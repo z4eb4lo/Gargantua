@@ -35,9 +35,9 @@ index 071ad88..41815a3 100644
 +++ b/src/Gargantua.Core/Audit/Repairs.cs
 @@ -4,22 +4,22 @@ using Gargantua.Core.Quasar;
  using Microsoft.Win32;
- 
+
  namespace Gargantua.Core.Audit;
- 
+
  /// Постоянная починка, которую можно отменить. В отличие от ступеней квазара живёт до решения человека.
  public interface IRepair
  {
@@ -50,16 +50,16 @@ index 071ad88..41815a3 100644
 +    void Undo(string was, CancellationToken stop = default);
      bool Restored(string was) => Capture() == was;
  }
- 
+
  public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
  {
      static readonly JsonSerializerOptions Json = new() { AllowDuplicateProperties = false };
      readonly Lock _gate = new();
      Dictionary<string, string>? _was = Load(path, repairs);
- 
+
      public string? Error => _was is null ? "Проверьте repairs.json и repairs.json.new в %LOCALAPPDATA%\\Gargantua. Сохраните копию исходных файлов и перезапустите программу после восстановления." : null;
 @@ -27,46 +27,50 @@ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
- 
+
      // Учитываем изменения за время работы, в том числе из другого сеанса Windows.
      Dictionary<string, string> Original()
      {
@@ -68,7 +68,7 @@ index 071ad88..41815a3 100644
          _was = null;
          throw new InvalidOperationException(Error);
      }
- 
+
 -    public void Fix(string id)
 +    public void Fix(string id, CancellationToken stop = default)
      {
@@ -92,7 +92,7 @@ index 071ad88..41815a3 100644
              Log.Write($"Починка {id} применена");
          }
      }
- 
+
 -    public void Undo(string id)
 +    public void Undo(string id, CancellationToken stop = default)
      {
@@ -111,7 +111,7 @@ index 071ad88..41815a3 100644
              Log.Write($"Починка {id} отменена");
          }
      }
- 
+
      void Save(Dictionary<string, string> next) => StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(next));
 @@ -97,34 +101,37 @@ public sealed class RegistryRepair(string id, string key, string name, int value
          "trim" => snapshot is "0" or "1",
@@ -123,7 +123,7 @@ index 071ad88..41815a3 100644
          int n => n.ToString(),
          _ => throw new InvalidOperationException($"Неожиданный тип параметра {name}. Изменения отменены."),
      };
- 
+
 -    public void Apply(string snapshot)
 +    public void Apply(string snapshot, CancellationToken stop = default)
      {
@@ -134,7 +134,7 @@ index 071ad88..41815a3 100644
          Registry.SetValue(key, name, value, RegistryValueKind.DWord);
          if (Capture() != value.ToString()) throw new InvalidOperationException($"Windows не подтвердила запись {name}");
      }
- 
+
 -    public void Undo(string was)
 +    public void Undo(string was, CancellationToken stop = default)
      {
@@ -146,7 +146,7 @@ index 071ad88..41815a3 100644
          root?.DeleteValue(name, false);
      }
  }
- 
+
  /// Переносит максимум в существующий профиль установленного Genshin. Старые копии могут содержать и другие игры.
  public sealed class GpuIdleRepair(Func<IReadOnlyList<Game>> library, Func<INvProfiles?>? profiles = null) : IRepair
  {
@@ -163,7 +163,7 @@ index 071ad88..41815a3 100644
          if (initial != NvProfiles.PowerMax) throw new InvalidOperationException("Общий режим питания NVIDIA уже изменился");
          return JsonSerializer.Serialize(new Was(initial, games.ToDictionary(exe => exe, exe => Own(p, Profile(p, exe)))));
      }
- 
+
 -    public void Apply(string snapshot)
 +    public void Apply(string snapshot, CancellationToken stop = default)
      {
@@ -181,7 +181,7 @@ index 071ad88..41815a3 100644
          using var check = Open();
          if (!Matches(check, goal)) throw new InvalidOperationException("Драйвер не подтвердил новые параметры питания. Проверьте их или верните прежние.");
      }
- 
+
 -    public void Undo(string snapshot)
 +    public void Undo(string snapshot, CancellationToken stop = default)
      {
@@ -191,18 +191,18 @@ index 071ad88..41815a3 100644
 +        stop.ThrowIfCancellationRequested();
 +        Write(p, was);
      }
- 
+
      public bool Restored(string was)
      {
          using var p = Open();
          return Matches(p, JsonSerializer.Deserialize<Was>(was, Json)!);
      }
- 
+
      static bool Matches(INvProfiles p, Was state) => Own(p, p.Base()) == state.Base &&
          state.Games.All(g => Own(p, Profile(p, g.Key)) == g.Value);
 @@ -231,37 +241,39 @@ public sealed class ScreenRepair : IRepair
      }
- 
+
      public string Capture()
      {
          var mode = Monitor();
@@ -210,7 +210,7 @@ index 071ad88..41815a3 100644
              throw new InvalidOperationException("Не удалось подтвердить сохранённый режим экрана. Проверьте частоту и разрешение в Windows.");
          return JsonSerializer.Serialize(mode);
      }
- 
+
 -    public void Apply(string snapshot)
 +    public void Apply(string snapshot, CancellationToken stop = default)
      {
@@ -222,7 +222,7 @@ index 071ad88..41815a3 100644
 +        stop.ThrowIfCancellationRequested();
          if (best != now.Hz) Switch(now, best);
      }
- 
+
 -    public void Undo(string was)
 +    public void Undo(string was, CancellationToken stop = default)
      {
@@ -234,13 +234,13 @@ index 071ad88..41815a3 100644
 +        stop.ThrowIfCancellationRequested();
          if (now != before || saved != before) Switch(now, before.Hz);
      }
- 
+
      public bool Restored(string was)
      {
          var now = Monitor();
          return now == Original(was, now) && now == Display.Saved();
      }
- 
+
      // В прежней описи сохранялась только частота. Для неё разрешение можно узнать лишь при возврате.
 diff --git a/src/Gargantua.Core/Quasar/QuasarController.cs b/src/Gargantua.Core/Quasar/QuasarController.cs
 index 9650536..f5b2b3d 100644
@@ -249,7 +249,7 @@ index 9650536..f5b2b3d 100644
 @@ -9,20 +9,21 @@ public sealed class QuasarController : IDisposable
  {
      static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(6);
- 
+
      readonly QuasarEngine _engine;
      readonly GameWatcher _watcher;
      readonly SessionRecorder _recorder;
@@ -259,7 +259,7 @@ index 9650536..f5b2b3d 100644
      Running? _retry;
 +    bool _repairing;
      bool _closing;
- 
+
      public QuasarMood Mood { get; private set; }
      /// Зажжён рукой, поэтому с выходом из игры сам не погаснет.
      public bool ByHand { get; private set; }
@@ -267,14 +267,14 @@ index 9650536..f5b2b3d 100644
      public Running? Game => _watcher.Now;
      public IReadOnlyList<StageReport> Report => _engine.Last;
      public QuasarEngine Engine => _engine;
- 
+
 @@ -62,39 +63,59 @@ public sealed class QuasarController : IDisposable
      {
          if (!ByHand) Extinguish();
          if (_recorder.Stop() is { } session) Recorded?.Invoke(session);
          Changed?.Invoke();
      }
- 
+
      void OnBeat()
      {
          lock (_gate)
@@ -294,9 +294,9 @@ index 9650536..f5b2b3d 100644
          }
          Changed?.Invoke();
      }
- 
+
      public void IgniteByHand() => Ignite(_watcher.Now, byHand: true);
- 
+
 +    // Наблюдатель продолжает видеть выход и смену игры, пока драйвер завершает запись.
 +    public void Repair(Action work)
 +    {
@@ -339,17 +339,17 @@ index 9a998e2..db8d676 100644
 @@ -1,10 +1,11 @@
 +using System.Security.Cryptography;
  using System.Text.Json;
- 
+
  namespace Gargantua.Core.Quasar;
- 
+
  public enum StageStatus { Applied, Skipped, Failed, Reverted }
- 
+
  public sealed record StageReport(string Id, string Title, StageStatus Status, string Detail);
- 
+
  /// Что решила ступень перед розжигом: снимок исходного состояния либо причина, почему она сейчас не нужна.
  public readonly record struct Plan(string? Snapshot, string? Reason, string? Pending = null)
 @@ -34,125 +35,213 @@ public sealed record Ignition(Game? Game, int GamePid, QuasarSettings Settings);
- 
+
  /// Одна обратимая перемена в системе. Снимок состояния попадает на диск раньше, чем ступень что-либо изменит.
  public interface IStage
  {
@@ -366,14 +366,14 @@ index 9a998e2..db8d676 100644
 +    }
      void Revert(string snapshot);
  }
- 
+
  /// Записи о том, что изменено и как вернуть. Переживает сбой питания: файл сбрасывается на диск до каждой перемены.
  public sealed class Journal
  {
 -    public sealed record Entry(string Stage, string Snapshot, DateTime At);
 +    public sealed record Entry(string Stage, string Snapshot, DateTime At, bool Prepared = false);
 +    sealed record Revision(string Parent, List<Entry> Entries, string Checksum);
- 
+
      static readonly JsonSerializerOptions Json = new()
      {
          AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true,
@@ -417,7 +417,7 @@ index 9a998e2..db8d676 100644
              Log.Write($"{Error} {e.Message}");
          }
      }
- 
+
 +    static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 +    static string Checksum(string parent, List<Entry> entries) =>
 +        Hash(JsonSerializer.SerializeToUtf8Bytes(new { Parent = parent, Entries = entries }));
@@ -448,7 +448,7 @@ index 9a998e2..db8d676 100644
          try { return JsonSerializer.Deserialize<T>(snapshot, Json) ?? throw new JsonException(); }
          catch (JsonException e) { throw new InvalidDataException("В quasar.json повреждены данные для возврата настройки.", e); }
      }
- 
+
 -    public void Put(string stage, string snapshot)
 +    public void Put(string stage, string snapshot, bool prepared = false)
      {
@@ -456,7 +456,7 @@ index 9a998e2..db8d676 100644
 -        Save([.. Entries, new(stage, snapshot, DateTime.UtcNow)]);
 +        Save([.. Entries, new(stage, snapshot, DateTime.UtcNow, prepared)]);
      }
- 
+
      public void Remove(string stage)
      {
          var rest = Entries.Where(e => e.Stage != stage).ToList();
@@ -468,7 +468,7 @@ index 9a998e2..db8d676 100644
              throw;
          }
      }
- 
+
 -    internal void Confirm(string stage, string snapshot, bool retry = false)
 +    internal void Confirm(string stage, string snapshot) =>
 +        Save([.. Entries.Select(e => e.Stage == stage ? e with { Snapshot = snapshot, Prepared = false } : e)]);
@@ -496,7 +496,7 @@ index 9a998e2..db8d676 100644
 +        _pending = bytes;
 +        Promote();
      }
- 
+
      // Старая сборка управляла фоном. Сохраняем записи без вмешательства в процессы и службы.
      internal void ArchiveLegacy()
      {
@@ -509,7 +509,7 @@ index 9a998e2..db8d676 100644
          Save([.. Entries.Except(old)]);
          Log.Write($"Прежние настройки фона оставлены без изменений. Архив: {archive}");
      }
- 
+
      public string? Check()
      {
          if (Error is not null) return Error;
@@ -526,7 +526,7 @@ index 9a998e2..db8d676 100644
              return $"Не удалось проверить quasar.json. Повторите попытку, когда файл будет доступен. {e.Message}";
          }
      }
- 
+
 +    static void WriteNew(string path, byte[] bytes)
 +    {
 +        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -571,7 +571,7 @@ index 9a998e2..db8d676 100644
          Entries = entries;
      }
  }
- 
+
  /// Разжигает и гасит квазар. Все вызовы безопасны из любых потоков и выполняются по очереди.
  public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
  {
@@ -579,7 +579,7 @@ index 9a998e2..db8d676 100644
      Ignition? _now;
 @@ -212,26 +301,41 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
      }
- 
+
      StageReport Start(IStage s, Ignition x)
      {
          if (x.Settings.Off.Contains(s.Id)) return new(s.Id, s.Title, StageStatus.Skipped, "выключена в настройках");
@@ -629,7 +629,7 @@ index 9a998e2..db8d676 100644
              return done;
          }
      }
- 
+
      public IReadOnlyList<StageReport> Recover()
      {
          lock (_gate)
@@ -641,13 +641,13 @@ index 9a998e2..db8d676 100644
              return done;
          }
      }
- 
+
      static IReadOnlyList<StageReport> Failures(IEnumerable<StageReport> reports) =>
          [.. reports.Where(r => r.Status == StageStatus.Failed)];
- 
+
      static List<StageReport> JournalFailures(IReadOnlyList<IStage> steps, string? error) =>
 @@ -268,42 +373,42 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
- 
+
      List<StageReport> RevertAll()
      {
          if (journal.Error is not null && journal.Entries.Count == 0) return JournalFailures(stages, journal.Error);
@@ -664,7 +664,7 @@ index 9a998e2..db8d676 100644
          }
          return done;
      }
- 
+
 -    StageReport Undo(IStage s, string snapshot)
 +    StageReport Undo(IStage s, string snapshot, bool prepared = false)
      {
@@ -692,7 +692,7 @@ index 9a998e2..db8d676 100644
              return new(s.Id, s.Title, StageStatus.Failed, e.Message);
          }
      }
- 
+
 diff --git a/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs b/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs
 index 0567ca6..44e16dc 100644
 --- a/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs
@@ -700,14 +700,14 @@ index 0567ca6..44e16dc 100644
 @@ -29,25 +29,27 @@ public sealed class PowerStage : IStage
      public string Title => "План питания";
      public string About => "На копии вашего плана ставит минимум процессора на 100 %, отключает парковку ядер и экономию PCIe и USB. Диску разрешает крутиться до конца игры.";
- 
+
      public Plan Prepare(Ignition x)
      {
          var now = PowerPlans.Active();
          if (now == Ours || PowerPlans.Exists(Ours)) return Plan.Skip("схема с этим идентификатором уже существует");
          return Plan.With(now.ToString());
      }
- 
+
 -    public string Apply(Ignition x, string snapshot)
 +    public string Apply(Ignition x, string snapshot) => Apply(x, snapshot, () => { });
 +    public string Apply(Ignition x, string snapshot, Action begin)
@@ -727,16 +727,16 @@ index 0567ca6..44e16dc 100644
                  if (PowerPlans.Read(Ours, group, setting) == value) changed++;
              }
 @@ -99,26 +101,28 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
- 
+
      static int Goal(GpuPowerRange p, Ignition x) => x.Settings.GpuWatts == 0 ? p.MaxWatts : Math.Clamp(x.Settings.GpuWatts, p.MinWatts, p.MaxWatts);
- 
+
      internal static GpuPowerRange Current(IGpuControls gpu)
      {
          var p = gpu.Power();
          if (!p.Valid) throw new InvalidOperationException("Карта не сообщила допустимый лимит мощности");
          return p;
      }
- 
+
 -    public string Apply(Ignition x, string snapshot)
 +    public string Apply(Ignition x, string snapshot) => Apply(x, snapshot, () => { });
 +    public string Apply(Ignition x, string snapshot, Action begin)
@@ -750,7 +750,7 @@ index 0567ca6..44e16dc 100644
          var now = gpu.Power().CurrentWatts;
          return now == goal ? $"{before} → {now} Вт" : throw new InvalidOperationException($"карта осталась на {now} Вт");
      }
- 
+
      public void Revert(string snapshot)
      {
          if (gpu is null) throw new InvalidOperationException("Нет связи с видеокартой");
@@ -759,14 +759,14 @@ index 0567ca6..44e16dc 100644
 @@ -168,29 +172,31 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
          return (core, memory);
      }
- 
+
      public static string Capture(IGpuControls gpu)
      {
          GpuPowerStage.Current(gpu);
          var (core, memory) = Current(gpu);
          return JsonSerializer.Serialize(new Was(core.Mhz, memory.Mhz));
      }
- 
+
 -    public string Apply(Ignition x, string snapshot)
 +    public string Apply(Ignition x, string snapshot) => Apply(x, snapshot, () => { });
 +    public string Apply(Ignition x, string snapshot, Action begin)
@@ -799,7 +799,7 @@ index 0567ca6..44e16dc 100644
          var change = new Change(now, best);
          return Plan.With(JsonSerializer.Serialize(change), JsonSerializer.Serialize(change with { Pending = true }));
      }
- 
+
 -    public string Apply(Ignition x, string snapshot)
 +    public string Apply(Ignition x, string snapshot) => Apply(x, snapshot, () => { });
 +    public string Apply(Ignition x, string snapshot, Action begin)
@@ -812,7 +812,7 @@ index 0567ca6..44e16dc 100644
              throw new InvalidOperationException($"Экран не принял {best} Гц");
          return $"{before.Hz} → {best} Гц";
      }
- 
+
      public void Revert(string snapshot)
      {
          var change = int.TryParse(snapshot, out var hz) ? null : Journal.ReadSnapshot<Change>(snapshot);
@@ -831,7 +831,7 @@ index 89e421e..1f2a373 100644
      public AppSettings Settings { get { lock (_gate) return _settings = _settings.Check(_settingsPath); } }
      public ScanResult? Scan { get; private set; }
      public DevourReport? LastMeal { get; private set; }
- 
+
      /// standIn: программа, которую на проверке выдают за Genshin.
 -    public Agent(string? standIn = null)
 +    public Agent(string? standIn = null) : this(standIn, null, null) { }
@@ -860,12 +860,12 @@ index 89e421e..1f2a373 100644
              new ScreenRepair(),
          ], Home.At("repairs.json"));
      }
- 
+
      public void Start() => Quasar.Start();
- 
+
 @@ -117,28 +119,27 @@ public sealed class Agent : IDisposable
      }
- 
+
      public void Ignite() => Alone("включение квазара", stop =>
      {
          RequireSettings();
@@ -873,7 +873,7 @@ index 89e421e..1f2a373 100644
          Quasar.IgniteByHand();
          return true;
      });
- 
+
 -    public void Repair(string id, bool undo) => Alone("настройка железа", _ =>
 +    public void Repair(string id, bool undo) => Alone("настройка железа", stop =>
      {
@@ -889,14 +889,14 @@ index 89e421e..1f2a373 100644
 +        });
          return true;
      });
- 
+
      internal T DiskWork<T>(string what, Func<CancellationToken, T> work) => Alone(what, stop =>
      {
          if (Watcher.Now is not null) throw new InvalidOperationException("Перед поиском или очисткой закройте игру");
          stop.ThrowIfCancellationRequested();
          return work(stop);
      });
- 
+
 diff --git a/tests/Gargantua.Tests/Audit/AuditTests.cs b/tests/Gargantua.Tests/Audit/AuditTests.cs
 index 73f4aa6..43d9267 100644
 --- a/tests/Gargantua.Tests/Audit/AuditTests.cs
@@ -905,13 +905,13 @@ index 73f4aa6..43d9267 100644
          Assert.Equal(Grade.Good, Get(Healthy, "game-disk")!.Grade);
      }
  }
- 
+
  public class RepairsTests : IDisposable
  {
      readonly string _folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N")[..12]);
- 
+
      public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); GC.SuppressFinalize(this); }
- 
+
 +    static CancellationToken Stop => TestContext.Current.CancellationToken;
 +
      sealed class Knob(string value) : IRepair
@@ -925,14 +925,14 @@ index 73f4aa6..43d9267 100644
 +        public void Apply(string snapshot, CancellationToken stop = default) => Value = "починено";
 +        public void Undo(string was, CancellationToken stop = default) { if (!Stuck) Value = was; }
      }
- 
+
      [Fact]
      public void A_registry_string_cannot_be_saved_as_an_integer_to_restore()
      {
          var r = new RegistryRepair("read-only", @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", 0);
          Assert.Throws<InvalidOperationException>(() => r.Capture());
      }
- 
+
      [Fact]
      public void A_silent_failure_to_restore_preserves_the_original_for_a_retry()
      {
@@ -952,7 +952,7 @@ index 73f4aa6..43d9267 100644
          Assert.Equal("исходное", knob.Value);
          Assert.False(later.CanUndo("knob"));
      }
- 
+
      [Theory]
      [InlineData("gpu-idle", "{}")]
      [InlineData("gpu-idle", """{"Games":{"genshinimpact.exe":null}}""")]
@@ -965,7 +965,7 @@ index 73f4aa6..43d9267 100644
          Assert.Contains("repairs.json", r.Error!);
          Assert.Equal(json, File.ReadAllText(path));
      }
- 
+
      [Fact]
      public void Fix_remembers_what_was_there_and_gives_it_back_even_after_a_restart()
      {
@@ -973,16 +973,16 @@ index 73f4aa6..43d9267 100644
 -        new Repairs([knob], Path.Combine(_folder, "repairs.json")).Fix("knob");
 +        new Repairs([knob], Path.Combine(_folder, "repairs.json")).Fix("knob", Stop);
          Assert.Equal("починено", knob.Value);
- 
+
          var later = new Repairs([knob], Path.Combine(_folder, "repairs.json"));
          Assert.True(later.CanUndo("knob"));
 -        later.Undo("knob");
 +        later.Undo("knob", Stop);
- 
+
          Assert.Equal("как было", knob.Value);
          Assert.False(later.CanUndo("knob"));
      }
- 
+
      [Fact]
      public void Corrupt_repair_backup_is_preserved_and_prevents_writes()
      {
@@ -996,7 +996,7 @@ index 73f4aa6..43d9267 100644
          Assert.Equal("исходное", knob.Value);
          Assert.Equal("{ оборвано", File.ReadAllText(path));
      }
- 
+
      [Fact]
      public void An_interrupted_first_backup_is_not_replaced_by_a_new_fix()
      {
@@ -1011,7 +1011,7 @@ index 73f4aa6..43d9267 100644
          Assert.Equal("единственная копия", File.ReadAllText(path + ".new"));
          Assert.False(File.Exists(path));
      }
- 
+
      [Theory]
      [InlineData("""{"knob":"исходное","knob":"чужое"}""")]
      [InlineData("""{"knob":null}""")]
@@ -1032,7 +1032,7 @@ index 73f4aa6..43d9267 100644
          Assert.Equal("сейчас", knob.Value);
          Assert.Equal(text, File.ReadAllText(path));
      }
- 
+
      [Theory]
      [InlineData(true)]
      [InlineData(false)]
@@ -1049,7 +1049,7 @@ index 73f4aa6..43d9267 100644
          Assert.Equal("починено", knob.Value);
          Assert.Equal("""{"knob":"другая копия"}""", File.ReadAllText(path));
      }
- 
+
      [Fact]
      public void Repeated_writes_cannot_bypass_a_failed_backup()
      {
@@ -1064,7 +1064,7 @@ index 73f4aa6..43d9267 100644
          Assert.False(r.CanUndo("knob"));
          Assert.Equal("исходное", knob.Value);
      }
- 
+
      [Fact]
      public void Second_fix_does_not_forget_the_original_state()
      {
@@ -1076,7 +1076,7 @@ index 73f4aa6..43d9267 100644
 +        r.Fix("knob", Stop);
 +        r.Fix("knob", Stop);
 +        r.Undo("knob", Stop);
- 
+
          Assert.Equal("как было", knob.Value);
      }
  }
@@ -1088,7 +1088,7 @@ index 99d0b2d..376086d 100644
          _driver.Power[1] = 999;
          Assert.Null(MachineReader.GlobalPowerMode(_driver.Open));
      }
- 
+
      [Fact]
      public void Only_the_installed_game_gets_the_maximum_and_undo_uses_the_original_set()
      {
@@ -1109,7 +1109,7 @@ index 99d0b2d..376086d 100644
          Assert.Null(_driver.Power[2]);
          Assert.False(later.CanUndo("gpu-idle"));
      }
- 
+
      [Theory]
      [InlineData(true)]
      [InlineData(false)]
@@ -1123,7 +1123,7 @@ index 99d0b2d..376086d 100644
          Assert.Equal(1u, _driver.Power[1]);
          Assert.False(r.CanUndo("gpu-idle"));
      }
- 
+
      [Fact]
      public void Unconfirmed_driver_write_is_reported_and_undo_can_be_retried()
      {
@@ -1145,7 +1145,7 @@ index 99d0b2d..376086d 100644
          Assert.Equal(1u, _driver.Power[1]);
          Assert.Null(_driver.Power[2]);
      }
- 
+
      [Fact]
      public void Repeat_does_not_add_an_unrecorded_profile()
      {
@@ -1160,7 +1160,7 @@ index 99d0b2d..376086d 100644
 +        r.Undo("gpu-idle", Stop);
          Assert.Equal(0u, _driver.Power[3]);
      }
- 
+
      [Fact]
      public void Lost_driver_profile_preserves_the_backup_without_changing_other_values()
      {
@@ -1177,7 +1177,7 @@ index 99d0b2d..376086d 100644
 +        Manager().Undo("gpu-idle", Stop);
          Assert.Null(_driver.Power[2]);
      }
- 
+
      [Fact]
      public void An_older_backup_still_restores_a_separate_game_setting()
      {
@@ -1207,12 +1207,12 @@ index 6939072..5a69333 100644
  using Gargantua.Core.Quasar;
  using Gargantua.Core.Recorder;
  using Gargantua.Tests.Devour;
- 
+
  namespace Gargantua.Tests.Host;
- 
+
  [CollectionDefinition("Изолированный агент", DisableParallelization = true)]
  public sealed class AgentCollection;
- 
+
  [Collection("Изолированный агент")]
  public class SettingsBridgeTests : OnDisk
  {
@@ -1231,7 +1231,7 @@ index 6939072..5a69333 100644
          }
          finally { Home.Folder = saved; }
      }
- 
+
      static async Task<JsonElement> Ask(Agent agent, string command, bool preview = false, object? args = null)
      {
          var reply = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1247,7 +1247,7 @@ index 6939072..5a69333 100644
              Assert.Equal("не запись", File.ReadAllText(file));
          });
      }
- 
+
 +    [Fact]
 +    public async Task Game_during_capture_cancels_the_repair_before_the_first_write() => await Race(false);
 +
@@ -1335,7 +1335,7 @@ index eef801c..24509b5 100644
          }
          finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
      }
- 
+
 -    [Fact]
 -    public void Rollback_remembers_the_measured_limit_in_memory_if_the_journal_is_locked()
 +    [Theory]
@@ -1408,7 +1408,7 @@ index eef801c..24509b5 100644
          }
          finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
      }
- 
+
 +    [Theory]
 +    [InlineData("родитель")]
 +    [InlineData("снимок")]
@@ -1486,9 +1486,9 @@ index 0f21d8d..1394b17 100644
 @@ -12,28 +12,30 @@ public sealed class QuasarEngineTests : IDisposable
      readonly Dictionary<string, string> _world = new() { ["a"] = "было-a", ["b"] = "было-b", ["c"] = "было-c" };
      readonly List<string> _log = [];
- 
+
      public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); }
- 
+
      /// Ступень, меняющая одно значение в «мире». Journal должен быть на диске раньше, чем мир изменится.
      sealed class Knob(string id, QuasarEngineTests t, bool breaks = false, string? skip = null) : IStage
      {
@@ -1499,7 +1499,7 @@ index 0f21d8d..1394b17 100644
          public string Title => "Ступень " + id;
          public string About => "";
          public Plan Prepare(Ignition x) => skip is null ? Plan.With(t._world[id]) : Plan.Skip(skip);
- 
+
          public string Apply(Ignition x, string snapshot)
          {
              Assert.Contains(id, File.ReadAllText(Path.Combine(t._folder, "quasar.json")));
@@ -1508,7 +1508,7 @@ index 0f21d8d..1394b17 100644
              t._log.Add("+" + id);
              return breaks ? throw new InvalidOperationException("железо упёрлось") : "стало";
          }
- 
+
          public void Revert(string snapshot)
          {
              if (Stuck) throw new InvalidOperationException("не отдаёт");
@@ -1524,7 +1524,7 @@ index 0f21d8d..1394b17 100644
          Assert.Equal(text, File.ReadAllText(path));
          Assert.Equal(StageStatus.Failed, Assert.Single(q.Last).Status);
      }
- 
+
 +    [Fact]
 +    public void Refusal_by_the_driver_after_begin_is_cleanup_only_even_if_delete_fails()
 +    {
@@ -1586,7 +1586,7 @@ index 5c65378..5abf025 100644
      }
      $tasks.DeleteTask('Gargantua', 0)
  }
- 
+
  function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links, $tasks) {
      if (Test-InstallPath $state -Directory) {
          $records = Join-Path $state 'quarantine'

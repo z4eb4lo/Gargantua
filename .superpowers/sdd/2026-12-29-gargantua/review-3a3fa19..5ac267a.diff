@@ -13,27 +13,27 @@ index 7c9087d..2a107f6 100644
  using System.Text.Json.Serialization;
  using Gargantua.Core.Junk;
 +using Gargantua.Core.Volume;
- 
+
  namespace Gargantua.Core.Devour;
- 
+
  public sealed record Held(string From, string At, bool IsDir, long Bytes, int Files)
  {
      [JsonInclude] internal Dictionary<string, FileStamp>? Snapshot { get; init; }
      [JsonInclude] internal string? Twin { get; init; }
      [JsonInclude] internal string[]? Unpacked { get; init; }
  }
- 
+
 @@ -321,22 +322,40 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
      }
- 
+
      static bool SameObject(FileStamp was, FileStamp now) => was.Volume == now.Volume && was.Id == now.Id && was.Link == now.Link;
- 
+
      static bool MissingTarget(string path)
      {
          try { using var h = FileTree.Open(path); return false; }
          catch (IOException e) when (e.HResult == unchecked((int)0x80070002)) { return true; }
      }
- 
+
 -    static bool AlreadyPurged(Batch batch, Held item) =>
 -        batch.Partial && item.Snapshot is { } snapshot && FileTree.ConfirmGone(item.At, snapshot[""]);
 +    static bool AlreadyPurged(Batch batch, Held item, CancellationToken stop = default)
@@ -56,7 +56,7 @@ index 7c9087d..2a107f6 100644
 +        }
 +        stop.ThrowIfCancellationRequested();
 +    }
- 
+
      public Tally Purge(string id, Action<string, long>? onGone = null, CancellationToken stop = default, string? revision = null)
      {
          var total = new Tally();
@@ -102,7 +102,7 @@ index 7c9087d..2a107f6 100644
          }
          finally { Active.TryRemove(Records, out _); }
      }
- 
+
 -    static void CheckStored(Held item, Dictionary<string, FileStamp> current, bool partial)
 +    static void CheckStored(Held item, Dictionary<string, FileStamp> current, bool partial, CancellationToken stop)
      {
@@ -117,10 +117,10 @@ index 7c9087d..2a107f6 100644
          }
 +        if (partial && snapshot.Count != current.Count) CheckMissing(item.At, snapshot, current, stop);
      }
- 
+
      static Batch Remaining(Batch batch, IReadOnlyList<Held> items) => batch with
          { Items = items, Bytes = Math.Min(batch.Bytes, items.Sum(i => i.Bytes)), Files = items.Sum(i => i.Files) };
- 
+
      Batch Save(Batch batch)
      {
          var data = JsonSerializer.SerializeToUtf8Bytes(batch, Json);
@@ -140,7 +140,7 @@ index 9750549..e4580a2 100644
          Assert.Empty(Q.List());
          Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
      }
- 
+
 +    (Batch Batch, string Folder, string[] Left) InterruptTree()
 +    {
 +        Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
