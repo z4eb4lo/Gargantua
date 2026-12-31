@@ -18,7 +18,7 @@ public sealed class MirrorTrees : IDetector
 
     public IEnumerable<Finding> Detect(ScanContext x)
     {
-        foreach (var family in Copies(x).ToArray().GroupBy(f => f.Live))
+        foreach (var family in x.Watching(Copies(x)).GroupBy(f => f.Live))
         {
             var copies = family.Select(f => f.Finding).OrderByDescending(f => f.Bytes).ToArray();
             if (copies.Length < 3) { foreach (var f in copies) yield return f; continue; }
@@ -37,21 +37,26 @@ public sealed class MirrorTrees : IDetector
 
     static IEnumerable<(string Live, Finding Finding)> Copies(ScanContext x)
     {
-        var prints = x.Volumes.Values.ToDictionary(ix => ix, Fingerprints);
+        var prints = x.Volumes.Values.ToDictionary(ix => ix, ix => Fingerprints(ix, x.Stop));
         var weight = new Dictionary<Pair, long>();
 
         foreach (var twins in Twins(x, prints))
         {
             // Связываем все копии с самой свежей: число пар остаётся линейным.
-            var hub = twins.MaxBy(n => n.Parent.Modified);
-            foreach (var n in twins)
-                if (n != hub) weight[Climb(hub, n)] = weight.GetValueOrDefault(Climb(hub, n)) + n.Alloc;
+            var hub = x.Watching(twins).MaxBy(n => n.Parent.Modified);
+            foreach (var n in x.Watching(twins))
+            {
+                if (n == hub) continue;
+                var pair = Climb(hub, n);
+                weight[pair] = weight.GetValueOrDefault(pair) + n.Alloc;
+            }
         }
 
         var gone = new List<Node>();
         var kept = new List<Node>();
-        foreach (var ((a, b), _) in weight.Where(w => w.Value >= MinBytes / 2).OrderByDescending(w => w.Value))
+        foreach (var ((a, b), _) in x.Watching(weight).Where(w => w.Value >= MinBytes / 2).OrderByDescending(w => w.Value))
         {
+            x.Stop.ThrowIfCancellationRequested();
             var (stale, live) = IsStaler(a, b) ? (a, b) : (b, a);
             // Ни одна копия не может быть одновременно и лишней, и единственной оставшейся.
             if (gone.Any(g => Overlap(g, live) || Overlap(g, stale)) || kept.Any(k => Overlap(k, stale))) continue;
@@ -61,14 +66,14 @@ public sealed class MirrorTrees : IDetector
             if (home is not null && home == other) continue;
 
             var matched = new List<(Node Stale, Node Live)>();
-            Match(stale, live, prints, matched);
+            Match(x, stale, live, prints, matched);
             var nodes = matched.Select(m => m.Stale).ToArray();
             var bytes = ScanContext.Reclaim(nodes);
             if (bytes < MinBytes) continue;
             gone.Add(stale);
             kept.Add(live);
 
-            var (from, to) = Narrow(stale, live, matched);
+            var (from, to) = Narrow(x, stale, live, matched);
             var files = nodes.Sum(n => n.Files);
             var sameDisk = stale.Ix == live.Ix;
             var unique = from.Files - files;
@@ -98,15 +103,15 @@ public sealed class MirrorTrees : IDetector
         var groups = new Dictionary<ulong, List<Node>>();
         foreach (var (ix, print) in prints)
         {
-            foreach (var id in ix.Dirs())
+            foreach (var id in x.Watching(ix.Dirs()))
                 if (id != ix.Root && ix.Alloc(id) >= Evidence && print[id] != print[ix.Parent(id)]) Put(print[id], new(ix, id));
-            foreach (var id in ix.AllFiles())
+            foreach (var id in x.Watching(ix.AllFiles()))
                 if (ix.Alloc(id) >= Evidence) Put(~FilePrint(ix, id), new(ix, id));
         }
-        foreach (var g in groups.Values)
+        foreach (var g in x.Watching(groups.Values))
         {
             if (g.Count < 2) continue;
-            var fit = g.Where(n => Fits(x, n)).ToArray();
+            var fit = x.Watching(g).Where(n => Fits(x, n)).ToArray();
             if (fit.Length < 2) continue;
             // Если совпали и родители, улика учтётся на их уровне.
             if (fit.Select(n => prints[n.Ix][n.Parent.Id]).Distinct().Count() == 1 && fit.All(n => !n.Parent.IsRoot)) continue;
@@ -138,28 +143,28 @@ public sealed class MirrorTrees : IDetector
         return string.CompareOrdinal(a.Path, b.Path) <= 0 ? new(a, b) : new(b, a);
     }
 
-    static void Match(Node stale, Node live, Dictionary<VolumeIndex, ulong[]> prints, List<(Node, Node)> matched)
+    static void Match(ScanContext x, Node stale, Node live, Dictionary<VolumeIndex, ulong[]> prints, List<(Node, Node)> matched)
     {
         if (stale == live) return;
         if (prints[stale.Ix][stale.Id] == prints[live.Ix][live.Id] && stale.Files > 0) { matched.Add((stale, live)); return; }
         var twins = new Dictionary<string, Node>(StringComparer.OrdinalIgnoreCase);
-        foreach (var n in live.Children) twins.TryAdd(n.Name, n);
-        foreach (var n in stale.Children)
+        foreach (var n in x.Watching(live.Children)) twins.TryAdd(n.Name, n);
+        foreach (var n in x.Watching(stale.Children))
         {
             if (!twins.TryGetValue(n.Name, out var twin) || twin.IsDir != n.IsDir || n.Ix.IsLink(n.Id) || twin.Ix.IsLink(twin.Id)) continue;
-            if (n.IsDir) Match(n, twin, prints, matched);
+            if (n.IsDir) Match(x, n, twin, prints, matched);
             else if (n.Size > 0 && n.Size == twin.Size && n.Modified == twin.Modified && !SameRecord(n, twin)) matched.Add((n, twin));
         }
     }
 
     /// Самая глубокая пара папок, в которой лежит почти всё совпавшее: её имя говорит больше, чем корень.
-    static (Node, Node) Narrow(Node stale, Node live, List<(Node Stale, Node Live)> matched)
+    static (Node, Node) Narrow(ScanContext x, Node stale, Node live, List<(Node Stale, Node Live)> matched)
     {
         var total = matched.Sum(m => m.Stale.Alloc);
         while (true)
         {
-            var next = stale.Children.FirstOrDefault(c => c.IsDir &&
-                matched.Where(m => m.Stale.Ix.IsInside(m.Stale.Id, c.Id)).Sum(m => m.Stale.Alloc) >= total * 0.95);
+            var next = x.Watching(stale.Children).FirstOrDefault(c => c.IsDir &&
+                x.Watching(matched).Where(m => m.Stale.Ix.IsInside(m.Stale.Id, c.Id)).Sum(m => m.Stale.Alloc) >= total * 0.95);
             if (next.Ix is null || live.Child(next.Name) is not { IsDir: true } twin) return (stale, live);
             (stale, live) = (next, twin);
         }
@@ -182,19 +187,30 @@ public sealed class MirrorTrees : IDetector
 
     static bool Overlap(Node a, Node b) => a.Ix == b.Ix && (a.Ix.IsInside(a.Id, b.Id) || a.Ix.IsInside(b.Id, a.Id));
 
-    static ulong[] Fingerprints(VolumeIndex ix)
+    static ulong[] Fingerprints(VolumeIndex ix, CancellationToken stop)
     {
+        stop.ThrowIfCancellationRequested();
         var print = new ulong[ix.Limit];
         var order = new List<int> { ix.Root };
         for (var i = 0; i < order.Count; i++)
+        {
+            stop.ThrowIfCancellationRequested();
             foreach (var c in ix.Children(order[i]))
+            {
+                stop.ThrowIfCancellationRequested();
                 if (ix.IsDir(c)) order.Add(c);
+            }
+        }
         for (var i = order.Count - 1; i >= 0; i--)
         {
+            stop.ThrowIfCancellationRequested();
             // Сумма перемешанных отпечатков не зависит от порядка детей.
             var sum = 0x9E3779B97F4A7C15UL;
             foreach (var c in ix.Children(order[i]))
+            {
+                stop.ThrowIfCancellationRequested();
                 sum += Mix(ix.IsDir(c) ? print[c] ^ Mix(XxHash3.HashToUInt64(ix.NameUtf8(c))) : FilePrint(ix, c));
+            }
             print[order[i]] = Mix(sum);
         }
         return print;

@@ -47,8 +47,22 @@ public readonly record struct Node(VolumeIndex Ix, int Id)
 
 public sealed class ScanContext
 {
-    public ScanContext(IReadOnlyDictionary<char, VolumeIndex> volumes, SystemFacts facts)
+    public CancellationToken Stop { get; }
+
+    internal IEnumerable<T> Watching<T>(IEnumerable<T> source)
     {
+        Stop.ThrowIfCancellationRequested();
+        foreach (var item in source)
+        {
+            Stop.ThrowIfCancellationRequested();
+            yield return item;
+        }
+        Stop.ThrowIfCancellationRequested();
+    }
+
+    public ScanContext(IReadOnlyDictionary<char, VolumeIndex> volumes, SystemFacts facts, CancellationToken stop = default)
+    {
+        Stop = stop;
         Volumes = volumes;
         Facts = facts;
         _installed = new(Installed);
@@ -116,7 +130,7 @@ public sealed class ScanContext
     /// Эти места уже забирает другая находка: следующие детекторы считают, что их нет.
     public void Claim(IEnumerable<string> paths)
     {
-        foreach (var p in paths)
+        foreach (var p in Watching(paths))
             if (Find(p) is { } n) { _claimed.Add(n); _claimedPaths.Add(p, 0); }
     }
 
@@ -127,6 +141,7 @@ public sealed class ScanContext
         while (stack.Count > 0)
             foreach (var n in stack.Pop().Children)
             {
+                Stop.ThrowIfCancellationRequested();
                 if (_claimed.Contains(n)) continue;
                 if (!n.IsDir) yield return n;
                 else if (!n.Ix.IsLink(n.Id) && !n.Is("steamapps") && !_gameDirs.Value.Contains(n)) stack.Push(n);

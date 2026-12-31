@@ -64,16 +64,20 @@ public static unsafe partial class Squeezer
     }
 
     /// Доля от исходного размера после сжатия. Не формула: куски настоящих файлов сжимаются тем же алгоритмом в служебной папке.
-    public static double? Predict(IReadOnlyList<string> samples, string scratch)
+    public static double? Predict(IReadOnlyList<string> samples, string scratch) => Predict(samples, scratch, default);
+
+    internal static double? Predict(IReadOnlyList<string> samples, string scratch, CancellationToken stop)
     {
         const int piece = 1 << 20;
         // Каждый образец представляет равную долю объёма, даже если прочитан короткий кусок.
         var ratios = new double?[samples.Count];
-        Parallel.For(0, samples.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
+        Parallel.For(0, samples.Count, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = stop }, i =>
         {
             try
             {
+                stop.ThrowIfCancellationRequested();
                 var path = samples[i];
+                stop.ThrowIfCancellationRequested();
                 var buffer = GC.AllocateUninitializedArray<byte>(piece);
                 int read;
                 using (FileTree.PinParents(path))
@@ -85,18 +89,22 @@ public static unsafe partial class Squeezer
                     var length = stamp.Size;
                     // Место куска своё у каждого образца: из большого файла берутся разные участки.
                     var at = length <= piece ? 0 : (long)((length - piece) * ((i * 0.618034) % 1.0)) & ~4095L;
+                    stop.ThrowIfCancellationRequested();
                     read = RandomAccess.Read(source, buffer, at);
                 }
                 if (read < 32 << 10) return;
                 var probe = Path.Combine(scratch, $"probe-{Guid.NewGuid():N}.bin");
                 using var parents = FileTree.PinParents(probe, create: true);
+                stop.ThrowIfCancellationRequested();
                 using var file = File.OpenHandle(probe, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read, FileOptions.DeleteOnClose);
                 RandomAccess.Write(file, buffer.AsSpan(0, read), 0);
+                stop.ThrowIfCancellationRequested();
                 var size = Squeeze(file) == SqueezeOutcome.Squeezed ? SizeOnDisk(probe) : read;
                 ratios[i] = (double)Math.Min(size, read) / read;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception) { }
         });
+        stop.ThrowIfCancellationRequested();
         // Недоступная доля остаётся целиком. Без единого измерения прогноза нет.
         return ratios.Any(r => r.HasValue) ? ratios.Average(r => r ?? 1.0) : null;
     }

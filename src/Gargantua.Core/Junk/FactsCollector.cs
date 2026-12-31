@@ -20,7 +20,7 @@ public static unsafe partial class FactsCollector
 
     static FactsCollector() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
-    public static SystemFacts Collect(string scratch)
+    public static SystemFacts Collect(string scratch, CancellationToken stop = default)
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var running = ProcessList.Snapshot(paths: true);
@@ -56,8 +56,8 @@ public static unsafe partial class FactsCollector
             ReadText = ReadText,
             Identify = Identify,
             ListZip = ListZip,
-            Fingerprint = Fingerprint,
-            PredictRatio = samples => samples.Count == 0 ? null : Squeezer.Predict(samples, scratch),
+            Fingerprint = path => Fingerprint(path, stop),
+            PredictRatio = samples => samples.Count == 0 ? null : Squeezer.Predict(samples, scratch, stop),
         };
     }
 
@@ -246,7 +246,7 @@ public static unsafe partial class FactsCollector
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException) { return null; }
     }
 
-    static ulong? Fingerprint(string path)
+    static ulong? Fingerprint(string path, CancellationToken stop)
     {
         const int piece = 64 << 10;
         try
@@ -256,7 +256,10 @@ public static unsafe partial class FactsCollector
             var hash = new XxHash3();
             var buffer = new byte[piece];
             foreach (var at in new[] { 0, length / 2, length - piece })
+            {
+                stop.ThrowIfCancellationRequested();
                 hash.Append(buffer.AsSpan(0, RandomAccess.Read(file, buffer, Math.Max(0, at))));
+            }
             hash.Append(BitConverter.GetBytes(length));
             return hash.GetCurrentHashAsUInt64();
         }

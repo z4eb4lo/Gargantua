@@ -480,6 +480,33 @@ public class QuarantineTests : OnDisk
 
 public class SqueezerTests : OnDisk
 {
+    sealed class Samples(string file, CancellationTokenSource stop) : IReadOnlyList<string>
+    {
+        public int Reads;
+        public int Count => 12;
+        public string this[int i]
+        {
+            get
+            {
+                if (Interlocked.Increment(ref Reads) == 2) stop.Cancel();
+                return file;
+            }
+        }
+        public IEnumerator<string> GetEnumerator() => Enumerable.Range(0, Count).Select(i => this[i]).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public void Cancellation_during_sampling_stops_new_probes_and_closes_existing_ones()
+    {
+        using var stop = new CancellationTokenSource();
+        var samples = new Samples(Put("sample.raw", new string('x', 1 << 20)), stop);
+        var scratch = Directory.CreateDirectory(At("scratch"));
+        Assert.ThrowsAny<OperationCanceledException>(() => Squeezer.Predict(samples, scratch.FullName, stop.Token));
+        Assert.InRange(samples.Reads, 2, 5);
+        Assert.Empty(scratch.GetFiles());
+    }
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 1)]
@@ -490,9 +517,9 @@ public class SqueezerTests : OnDisk
         var other = locked ? Put("busy.bgra", new string('y', 1 << 20)) : At("missing.bgra");
         using var held = locked ? File.OpenHandle(other, FileMode.Open, FileAccess.Read, FileShare.None) : null;
         var scratch = At("scratch");
-        Assert.Null(Squeezer.Predict([], scratch));
-        Assert.Null(Squeezer.Predict([other], scratch));
-        var ratio = Squeezer.Predict([good, .. Enumerable.Repeat(other, unavailable)], scratch)!.Value;
+        Assert.Null(Squeezer.Predict([], scratch, Stop));
+        Assert.Null(Squeezer.Predict([other], scratch, Stop));
+        var ratio = Squeezer.Predict([good, .. Enumerable.Repeat(other, unavailable)], scratch, Stop)!.Value;
         Assert.InRange(ratio, unavailable / (unavailable + 1.0), (unavailable + 0.5) / (unavailable + 1));
     }
 
@@ -502,7 +529,7 @@ public class SqueezerTests : OnDisk
         var loose = Put("long.bgra", new string('x', 1 << 20));
         var dense = At("short.bgra");
         File.WriteAllBytes(dense, RandomNumberGenerator.GetBytes(64 << 10));
-        var ratio = Squeezer.Predict([loose, dense], At("scratch"))!.Value;
+        var ratio = Squeezer.Predict([loose, dense], At("scratch"), Stop)!.Value;
         Assert.InRange(ratio, 0.5, 0.55);
     }
 
@@ -538,7 +565,7 @@ public class SqueezerTests : OnDisk
         var text = string.Concat(Enumerable.Range(0, 200_000).Select(_ => (char)('a' + random.Next(4))));
         string[] files = [Put("a.txt", text), Put("b.txt", text), Put("c.txt", text)];
 
-        var forecast = Squeezer.Predict(files, At("scratch"))!.Value;
+        var forecast = Squeezer.Predict(files, At("scratch"), Stop)!.Value;
         Assert.Empty(Directory.GetFileSystemEntries(At("scratch")));
         Assert.All(files, f => Assert.Equal(text, File.ReadAllText(f)));
         Assert.True(forecast < 0.5);

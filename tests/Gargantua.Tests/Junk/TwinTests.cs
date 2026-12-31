@@ -6,6 +6,22 @@ namespace Gargantua.Tests.Junk;
 
 public class MirrorTreesTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Cancellation_is_observed_even_when_no_files_match(bool trees)
+    {
+        var scene = new Scene();
+        for (int i = 0; i < 2048; i++) scene.File($@"D:\files\{i}.txt", i + 1);
+        var x = scene.Build();
+        using var stop = new CancellationTokenSource();
+        var context = new ScanContext(x.Volumes, x.Facts, stop.Token);
+        IDetector detector = trees ? new MirrorTrees() : new DuplicateFiles();
+        using var it = detector.Detect(context).GetEnumerator();
+        stop.Cancel();
+        Assert.Throws<OperationCanceledException>(() => it.MoveNext());
+    }
+
     static Scene Pair() => new Scene()
         .File(@"D:\live\p1\a.bin", 300 * MB, days: 50).File(@"D:\live\p1\b.bin", 200 * MB, days: 51)
         .File(@"D:\live\p2\fresh.bin", 10 * MB, days: 1)
@@ -83,6 +99,20 @@ public class MirrorTreesTests
 
 public class DuplicateFilesTests
 {
+    [Fact]
+    public void Cancellation_during_fingerprinting_skips_the_remaining_files()
+    {
+        using var stop = new CancellationTokenSource();
+        int reads = 0;
+        var x = Same(@"D:\a\one.zip", @"D:\b\two.zip").File(@"D:\c\three.zip", 3 * GB).Build();
+        var context = new ScanContext(x.Volumes, x.Facts with
+        {
+            Fingerprint = _ => { reads++; stop.Cancel(); return null; }
+        }, stop.Token);
+        Assert.Throws<OperationCanceledException>(() => new DuplicateFiles().Detect(context).ToArray());
+        Assert.Equal(1, reads);
+    }
+
     static Scene Same(string a, string b) => new Scene()
         .With(x => x with { Fingerprint = p => p.Contains("other") ? 2UL : 1UL })
         .File(a, 3 * GB, days: 20).File(b, 3 * GB, days: 18);

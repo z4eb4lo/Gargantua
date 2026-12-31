@@ -53,7 +53,7 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
         var last = 0L;
         Parallel.Invoke(new ParallelOptions { CancellationToken = stop },
         [
-            () => facts = FactsCollector.Collect(scratch),
+            () => facts = FactsCollector.Collect(scratch, stop),
             .. letters.Select(letter => (Action)(() =>
             {
                 var ix = volumes[letter] = MftReader.Read(letter, (part, files) =>
@@ -68,7 +68,7 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
             })),
         ]);
 
-        var context = new ScanContext(volumes, facts!);
+        var context = new ScanContext(volumes, facts!, stop);
         var found = new ConcurrentBag<Finding>();
         var done = 0;
         var total = 1 + Detectors.Count + Afterthoughts.Count;
@@ -92,7 +92,7 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
         Hunt(Vanguard);
         context.Claim(found.Where(f => f.Selected || isIgnored?.Invoke(f) == true).SelectMany(f => f.Targets).Select(t => t.Path));
         Parallel.ForEach(Detectors, parallel, Hunt);
-        context.Claim(Untangle(found, isIgnored).Where(f => f.Selected).SelectMany(f => f.Targets).Select(t => t.Path));
+        context.Claim(Untangle(found, isIgnored, stop).Where(f => f.Selected).SelectMany(f => f.Targets).Select(t => t.Path));
         Parallel.ForEach(Afterthoughts, parallel, Hunt);
 
         Target Remember(Target t)
@@ -100,8 +100,9 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
             stop.ThrowIfCancellationRequested();
             return context.Find(t.Path) is { } n ? t with { Snapshot = FileTree.FromIndex(n, t.Compressible, stop) } : t;
         }
-        var clean = Untangle(found, isIgnored).Select(f => f.Method == Method.Advice ? f :
+        var clean = Untangle(found, isIgnored, stop).Select(f => f.Method == Method.Advice ? f :
             f with { Targets = [.. f.Targets.Select(Remember)] }).ToArray();
+        stop.ThrowIfCancellationRequested();
         Tick("Готово", 1);
         return new(started, clock.Elapsed.TotalSeconds, seen.Values.Sum(), volumes.Values.Sum(v => (long)v.DirCount),
             [.. volumes.Values.OrderBy(v => v.Drive).Select(v => new DriveState(v.Drive, v.TotalBytes, v.FreeBytes, v.Files(v.Root)))],
@@ -115,6 +116,7 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
         while (true)
         {
             Finding f;
+            context.Stop.ThrowIfCancellationRequested();
             try { if (!e.MoveNext()) yield break; f = e.Current; }
             catch (Exception x) when (x is not OperationCanceledException) { Log.Write($"Детектор {detector.GetType().Name}: {x}"); yield break; }
             yield return f;
@@ -122,7 +124,10 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
     }
 
     /// Убирает пересечения: ничто не считается дважды, и ни одна оставляемая копия не попадает под удаление в соседней находке.
-    public static IReadOnlyList<Finding> Untangle(IEnumerable<Finding> all, Func<Finding, bool>? isIgnored = null)
+    public static IReadOnlyList<Finding> Untangle(IEnumerable<Finding> all, Func<Finding, bool>? isIgnored = null) =>
+        Untangle(all, isIgnored, default);
+
+    static IReadOnlyList<Finding> Untangle(IEnumerable<Finding> all, Func<Finding, bool>? isIgnored, CancellationToken stop)
     {
         var taken = new PathSet();
         var guarded = new PathSet();
@@ -131,9 +136,14 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
         var ordered = all.OrderBy(Rank).ThenByDescending(f => f.Confidence).ThenByDescending(f => f.Bytes).ThenBy(f => f.Id, StringComparer.Ordinal).ToArray();
         // Исключение действует и внутри других находок, даже если у них выше приоритет.
         if (isIgnored is not null)
-            foreach (var t in ordered.Where(isIgnored).SelectMany(f => f.Targets)) guarded.Add(t.Path, 0);
+            foreach (var t in ordered.Where(isIgnored).SelectMany(f => f.Targets))
+            {
+                stop.ThrowIfCancellationRequested();
+                guarded.Add(t.Path, 0);
+            }
         foreach (var f in ordered)
         {
+            stop.ThrowIfCancellationRequested();
             if (isIgnored?.Invoke(f) == true) continue;
             var keep = new PathSet();
             foreach (var path in f.Targets.SelectMany(t => t.Keep)) keep.Add(path, 0);
@@ -149,6 +159,7 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
             if (f.Method == Method.Advice) continue;
             foreach (var t in left)
             {
+                stop.ThrowIfCancellationRequested();
                 taken.Add(t.Path, t.Bytes);
                 foreach (var twin in t.Keep) guarded.Add(twin, 0);
             }

@@ -47,17 +47,18 @@ public sealed class DuplicateFiles : IDetector
         foreach (var ix in x.Volumes.Values)
             foreach (var id in ix.AllFiles())
             {
+                x.Stop.ThrowIfCancellationRequested();
                 if (ix.Alloc(id) < MinBytes) continue;
                 if (!bySize.TryGetValue(ix.Size(id), out var list)) bySize[ix.Size(id)] = list = [];
                 list.Add(new(ix, id));
             }
 
         var budget = MaxFiles;
-        foreach (var (_, group) in bySize.Where(g => g.Value.Count > 1).OrderByDescending(g => g.Key))
+        foreach (var (_, group) in x.Watching(bySize).Where(g => g.Value.Count > 1).OrderByDescending(g => g.Key))
         {
-            var files = group.Where(n => Fits(x, n)).ToArray();
+            var files = x.Watching(group).Where(n => Fits(x, n)).ToArray();
             if (files.Length < 2 || (budget -= files.Length) < 0) continue;
-            foreach (var same in files.Select(n => (Node: n, Print: x.Facts.Fingerprint(n.Path)))
+            foreach (var same in x.Watching(files).Select(n => (Node: n, Print: x.Facts.Fingerprint(n.Path)))
                          .Where(p => p.Print is not null).GroupBy(p => p.Print).Where(g => g.Count() > 1))
             {
                 // Меньше баллов = место поприличнее, такую копию и оставляем.
@@ -111,6 +112,7 @@ public sealed class UnpackedArchives : IDetector
         foreach (var ix in x.Volumes.Values)
             foreach (var id in ix.AllFiles())
             {
+                x.Stop.ThrowIfCancellationRequested();
                 if (ix.Alloc(id) < MinBytes || ix.Links(id) > 1 || (ix.Flags(id) & (Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) != 0) continue;
                 var file = new Node(ix, id);
                 var ext = Extensions.FirstOrDefault(e => file.Name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
@@ -118,9 +120,10 @@ public sealed class UnpackedArchives : IDetector
                 var stem = file.Name[..^ext.Length].TrimEnd();
                 var folder = file.Parent.Child(stem) is { IsDir: true } d ? d : (Node?)null;
 
+                x.Stop.ThrowIfCancellationRequested();
                 if (ext == ".zip" && x.Facts.ListZip(file.Path) is { Count: > 0 } entries)
                 {
-                    if (entries.Count(e => !e.Name.EndsWith('/')) > Devour.TwinCheck.MaxUnpacked)
+                    if (x.Watching(entries).Count(e => !e.Name.EndsWith('/')) > Devour.TwinCheck.MaxUnpacked)
                     {
                         if (folder is { } many && many.Created >= file.Created.AddMinutes(-10))
                             yield return Report(x, file, many, "Слишком много файлов для одновременной проверки всех копий.", 0.5, false);

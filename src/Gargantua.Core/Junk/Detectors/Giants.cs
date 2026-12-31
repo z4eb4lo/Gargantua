@@ -16,6 +16,7 @@ public sealed class ColdGiants : IDetector
             while (stack.Count > 0)
                 foreach (var n in stack.Pop().Children)
                 {
+                    x.Stop.ThrowIfCancellationRequested();
                     if (n.Alloc < MinBytes || x.IsForeign(n.Path)) continue;
                     var idle = Math.Min(x.Days(n.Touched), x.Days(n.Accessed));
                     if (idle < QuietDays) { if (n.IsDir) stack.Push(n); continue; }
@@ -66,20 +67,21 @@ public sealed class Squeeze : IDetector
             while (stack.Count > 0)
             {
                 var (dir, depth) = stack.Pop();
-                if (!dir.IsRoot && !IsContainer(dir) && !HoldsTemp(x, dir) && Offer(x, dir) is { } f) { yield return f; continue; }
+                x.Stop.ThrowIfCancellationRequested();
+                if (!dir.IsRoot && !IsContainer(x, dir) && !HoldsTemp(x, dir) && Offer(x, dir) is { } f) { yield return f; continue; }
                 // Сюда попадаем из простой папки-полки или когда целиком сжимать невыгодно: ищем выгодное глубже.
                 if (depth < MaxDepth)
-                    foreach (var c in dir.Children)
+                    foreach (var c in x.Watching(dir.Children))
                         if (c.IsDir && loose.GetValueOrDefault(c.Id) >= MinData && !x.IsForeign(c.Path) && !IsTemp(x, c)) stack.Push((c, depth + 1));
             }
         }
     }
 
     /// Полка с папками, а не самостоятельная вещь: файлов прямо в ней почти нет.
-    static bool IsContainer(Node dir)
+    static bool IsContainer(ScanContext x, Node dir)
     {
         var (files, folders) = (0, 0);
-        foreach (var c in dir.Children) { if (c.IsDir) folders++; else files++; }
+        foreach (var c in x.Watching(dir.Children)) { if (c.IsDir) folders++; else files++; }
         return folders > 0 && files <= 3;
     }
 
@@ -92,7 +94,10 @@ public sealed class Squeeze : IDetector
         if (x.IsRunning(dir.Path)) return null;
         var files = x.FreeFiles(dir).Where(n => Fits(x, n.Ix, n.Id)).ToArray();
         var bytes = ScanContext.Reclaim(files);
-        if (bytes < MinData || x.Facts.PredictRatio(Sample(files)) is not { } ratio) return null;
+        if (bytes < MinData) return null;
+        var samples = Sample(files, x.Stop);
+        x.Stop.ThrowIfCancellationRequested();
+        if (x.Facts.PredictRatio(samples) is not { } ratio) return null;
         var after = (long)(bytes * ratio);
         if (bytes - after < MinGain || ratio > 0.85) return null;
         return x.Make("squeeze", Family.Squeeze, $"Сжать «{Say.Place(dir.Path)}» без удаления",
@@ -112,7 +117,7 @@ public sealed class Squeeze : IDetector
         x.Days(ix.Created(id)) >= QuietDays && Suits(ix.Name(id), ix.Size(id)) && !x.IsForeign(ix.PathOf(id));
 
     /// Образцы берём равномерно по объёму: большой файл попадёт в выборку чаще мелкого.
-    static string[] Sample(Node[] files)
+    static string[] Sample(Node[] files, CancellationToken stop)
     {
         const int count = 12;
         var sorted = files.OrderByDescending(f => f.Size).ToArray();
@@ -121,6 +126,7 @@ public sealed class Squeeze : IDetector
         long seen = 0;
         foreach (var f in sorted)
         {
+            stop.ThrowIfCancellationRequested();
             var before = seen * count / total;
             seen += f.Size;
             for (var i = before; i < seen * count / total; i++) picked.Add(f.Path);
