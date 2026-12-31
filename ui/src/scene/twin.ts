@@ -69,6 +69,8 @@ export class Twin implements Layer {
   readonly places: Place[] = []
   /** Насколько горячей показать кромку детали: 0 спокойно, 1 беда. */
   alarm: Partial<Record<PartId, number>> = {}
+  /** Детали, которые действительно нашлись на этом ПК; остальные в облаке не висят. */
+  present: ReadonlySet<string> | null = null
   hovered: PartId | null = null
   /** Обороты вентиляторов карты, 0..1. */
   fan = 0.3
@@ -286,7 +288,9 @@ export class Twin implements Layer {
 
     const mine = new Map<PartId, Place>()
     const { width, height } = this.stage.canvas.getBoundingClientRect(), v = new T.Vector3()
+    const shown = (p: Piece) => !this.present || this.present.has(p.part)
     for (const p of this.pieces) {
+      const on = shown(p)
       if (f.calm) {
         p.delay = 0
         for (const q of [p.arrive, ...p.springs, p.lit]) { q.x = q.goal; q.v = 0 }
@@ -301,7 +305,7 @@ export class Twin implements Layer {
       p.node.rotation.set(a + Math.sin(t * 0.29 + w) * 0.022 * bob + tumble, b + Math.sin(t * 0.23 + w * 1.3) * 0.045 * bob + tumble * 0.8, c + Math.sin(t * 0.19 + w) * 0.012 * bob, 'XYZ')
       p.node.scale.setScalar(size * zoom * (0.04 + 0.96 * k) * (1 + n * 0.03))
       const lit = p.lit.step(dt) * T.MathUtils.smoothstep(k, 0.05, 0.8)
-      p.node.visible = lit > 0.004
+      p.node.visible = on && lit > 0.004
       const own = this.looks.get(p.part)
       if (own) {
         own.lit.value = lit
@@ -314,6 +318,7 @@ export class Twin implements Layer {
     }
     this.group.updateMatrixWorld(true)
     for (const p of this.pieces) {
+      if (!shown(p)) continue
       const lit = this.looks.get(p.part)?.lit.value ?? p.lit.x
       let m = mine.get(p.part)
       if (!m) mine.set(p.part, m = { id: p.part, left: 1e9, top: 1e9, right: -1e9, bottom: -1e9, alpha: lit * T.MathUtils.smoothstep(p.arrive.x, 0.9, 0.995) })

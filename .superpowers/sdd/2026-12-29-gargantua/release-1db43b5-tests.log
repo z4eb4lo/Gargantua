@@ -1,0 +1,8 @@
+xUnit.net v3 In-Process Runner v4.0.4+bc682a7565 (64-bit .NET 10.0.16)
+  Discovering: Gargantua.Tests
+  Discovered:  Gargantua.Tests
+  Starting:    Gargantua.Tests
+  Finished:    Gargantua.Tests (ID = 'feee9a6e5b565625e18b978a01fceae11dc07db2ba02f179c2335a014e4a905a')
+=== TEST EXECUTION SUMMARY ===
+   Gargantua.Tests  Total: 976, Errors: 0, Failed: 0, Skipped: 0, Not Run: 0, Time: 54,572s
+Compared 4 originals by name, size and SHA-256; unchanged.

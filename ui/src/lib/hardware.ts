@@ -64,7 +64,7 @@ export function parts(): Part[] {
   if (c?.peak != null) specs.push({ name: 'Самый занятый поток', value: num(c.peak), unit: '%' })
   const brief = c && [c.mhz > 0 && `${num(c.mhz / 1000, 1)} ГГц`, c.load != null && `${num(c.load)} %`].filter(Boolean).join(', ')
   list.push({
-    id: 'cpu', tab: 'Процессор', label: cpu, brief: brief || `${m.cores} ядер`, full: `Core ${cpu}`, note: `${m.cores} ядер, ${m.threads} потоков, множитель заперт`, specs,
+    id: 'cpu', tab: 'Процессор', label: cpu, brief: brief || `${m.cores} ядер`, full: /ryzen/i.test(cpu) ? cpu : `Core ${cpu}`, note: `${m.cores} ядер, ${m.threads} потоков`, specs,
   })
   const modules = m.firmware.memory, test = app.bench[0]?.memory
   const total = modules.reduce((s, x) => s + x.bytes, 0) || p?.memory.total
@@ -73,7 +73,7 @@ export function parts(): Part[] {
   const capacity = total && total > 0 ? `${num(total / GIB)} ГБ` : 'Память'
   const amount = (name: string, bytes: number) => { const { n, unit } = split(bytes); return { name, value: n, unit } }
   list.push({
-    id: 'ram', tab: 'Память', label: capacity, brief: memory ? `занято ${size(memory.total - memory.available)}` : speed ? `${speed} МТ/с` : 'нет данных', full: `${capacity} DDR4`, note: modules.map(x => `${slot(x.slot)} ${x.maker}`).join(', '),
+    id: 'ram', tab: 'Память', label: capacity, brief: memory ? `занято ${size(memory.total - memory.available)}` : speed ? `${speed} МТ/с` : 'нет данных', full: capacity, note: modules.map(x => `${slot(x.slot)} ${x.maker}`).join(', '),
     specs: [
       ...(memory ? [amount('Занято', memory.total - memory.available)] : []),
       ...(memory && knownBytes(memory.total, memory.standby) ? [amount('Под кэшем', memory.standby)] : []),
@@ -82,7 +82,7 @@ export function parts(): Part[] {
   })
   const f = m.firmware, board = f.board.replace(/\s*\(.*\)/, '')
   list.push({
-    id: 'board', tab: 'Плата', label: board.replace(/^MAG |\s+WIFI$/g, '') || 'Плата', brief: f.biosVersion ? `BIOS ${f.biosVersion}` : 'нет данных BIOS', full: board ? `MSI ${board}` : 'Материнская плата', note: 'LGA1200, чипсет B560',
+    id: 'board', tab: 'Плата', label: board.replace(/^MAG |\s+WIFI$/g, '') || 'Плата', brief: f.biosVersion ? `BIOS ${f.biosVersion}` : 'нет данных BIOS', full: board || 'Материнская плата', note: '',
     specs: [
       ...(f.biosVersion ? [{ name: 'BIOS', value: f.biosVersion, unit: f.biosDate && f.biosDate !== '0001-01-01' ? `от ${day(f.biosDate)}` : '' }] : []),
       ...(g?.pcieWidth && g.pcieGen ? [{ name: 'Видеокарте отдано', value: `×${g.pcieWidth}`, unit: `PCIe ${g.pcieGen}.0` }] : []),

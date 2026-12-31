@@ -78,7 +78,7 @@
   $effect(() => director.clear(dock))
   $effect(() => director.aim(app.part))
   $effect(() => director.point(app.aimed))
-  $effect(() => { if (director.twin) { director.twin.alarm = Object.fromEntries(list.filter(p => p.grade === 'bad').map(p => [p.id, 1])); director.twin.fan = (app.pulse?.gpu?.fan ?? 30) / 100 } })
+  $effect(() => { if (director.twin) { director.twin.alarm = Object.fromEntries(list.filter(p => p.grade === 'bad').map(p => [p.id, 1])); director.twin.fan = (app.pulse?.gpu?.fan ?? 30) / 100; director.twin.present = new Set(list.map(p => p.id)) } })
 
   function choose(id: PartId | null) { app.part = app.part === id ? null : id; sound[app.part ? 'fly' : 'tick']() }
 </script>
