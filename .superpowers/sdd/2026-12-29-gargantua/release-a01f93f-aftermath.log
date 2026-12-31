@@ -111,4 +111,4 @@ memory-both resume pid=20016 first=130 -30 225 status=Failed writes=0 remaining=
 after simulated manual correction: reopened=True additionalWrites=0
 PASS memory-both cleaned
 Working files unchanged: 4; verified absence of 24 sample directories.
-Passed 24/24. Failed: 
+Passed 24/24. Failed:
