@@ -12,6 +12,25 @@ public class GameWatcherTests
 
     static Running? Find(params ProcessInfo[] all) => GameWatcher.Match(all, [Genshin, Dota], p => p.Path, 1);
 
+    [Theory]
+    [InlineData("HoYoPlay")]
+    [InlineData("проверка")]
+    public void Known_launch_path_excludes_backups_for_both_installs(string source)
+    {
+        var first = Genshin with { Source = source };
+        var second = first with { Folder = @"D:\Games" };
+        var copies = new[] { first, second };
+        foreach (var game in copies)
+        {
+            var backup = P(10, game.Folder + @"\backup\GenshinImpact.exe");
+            var actual = P(11, game.Folder + @"\GENSHINIMPACT.EXE");
+            Assert.Null(GameWatcher.Match([backup], copies, p => p.Path, 1));
+            Assert.Equal(game, GameWatcher.Match([backup, actual], copies, p => p.Path, 1)?.Game);
+        }
+        Assert.NotNull(GameWatcher.Match([P(5, @"D:\Riot\Game\lol.exe")],
+            [new("lol", "League", @"D:\Riot", ["lol.exe"], "Riot")], p => p.Path, 1));
+    }
+
     [Fact]
     public void Game_with_a_known_process_is_recognised_at_once_even_while_it_is_small() =>
         Assert.Equal(10, Find(P(5, @"C:\Windows\explorer.exe"), P(10, @"E:\Genshin Impact game\GenshinImpact.exe", 20))?.Pid);

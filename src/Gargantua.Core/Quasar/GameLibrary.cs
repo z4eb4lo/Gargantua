@@ -6,7 +6,10 @@ using Microsoft.Win32;
 namespace Gargantua.Core.Quasar;
 
 /// Id: устойчивое имя игры в настройках. Processes: имена процессов, по которым узнаём запуск.
-public sealed record Game(string Id, string Name, string Folder, string[] Processes, string Source);
+public sealed record Game(string Id, string Name, string Folder, string[] Processes, string Source)
+{
+    internal string? LaunchExecutable { get; init; }
+}
 
 /// Находит установленные игры по следам лаунчеров.
 public static partial class GameLibrary
@@ -154,7 +157,7 @@ public static partial class GameLibrary
             if (!Component(id) || string.IsNullOrWhiteSpace(name) || LocalFolder(Text("InstallLocation")) is not { } folder
                 || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !exe.Split('\\').All(Component)
                 || !File.Exists(Path.Combine(folder, exe))) return null;
-            return new($"epic-{id}", name, folder, [Path.GetFileName(exe)], "Epic");
+            return new($"epic-{id}", name, folder, [Path.GetFileName(exe)], "Epic") { LaunchExecutable = exe };
         }
         catch (JsonException) { return null; }
     }

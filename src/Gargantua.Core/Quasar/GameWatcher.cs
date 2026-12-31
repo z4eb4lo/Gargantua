@@ -43,7 +43,9 @@ public sealed unsafe partial class GameWatcher : IDisposable
         if (session <= 0) return null;
         foreach (var g in games.Where(g => g.Processes.Length > 0))
             foreach (var p in all.Where(p => p.Session == session && g.Processes.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))
-                if (pathOf(p) is { } path && ScanContext.IsUnder(path, g.Folder)) return new(g, p.Id, p.StartTicks);
+                if (pathOf(p) is { } path && (g.Source == "Riot" ? ScanContext.IsUnder(path, g.Folder) :
+                    path.Equals(Path.Combine(g.Folder, g.LaunchExecutable ?? p.Name), StringComparison.OrdinalIgnoreCase)))
+                    return new(g, p.Id, p.StartTicks);
 
         foreach (var p in all.Where(p => p.PrivateBytes >= Grown && p.Session == session).OrderByDescending(p => p.PrivateBytes))
             if (!Helpers.Any(h => p.Name.Contains(h, StringComparison.OrdinalIgnoreCase)) && pathOf(p) is { } path &&

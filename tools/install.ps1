@@ -35,11 +35,25 @@ function Stop-Gargantua {
     throw 'Гаргантюа ещё работает. Закройте её через значок у часов и повторите.'
 }
 
-if ($Remove) {
+function Enter-GargantuaMaintenance {
     Stop-Gargantua
-    $scheduler = New-Object -ComObject 'Schedule.Service'
-    $scheduler.Connect()
-    Remove-GargantuaFiles $state $target $links ($scheduler.GetFolder('\'))
+    $created = $false
+    $handle = [System.Threading.EventWaitHandle]::new($false, [System.Threading.EventResetMode]::ManualReset,
+        'Global\Gargantua-Owner', [ref]$created)
+    if (-not $created) {
+        $handle.Dispose()
+        throw 'Гаргантюа снова запущена или уже идёт установка.'
+    }
+    return $handle
+}
+
+if ($Remove) {
+    $owner = Enter-GargantuaMaintenance
+    try {
+        $scheduler = New-Object -ComObject 'Schedule.Service'
+        $scheduler.Connect()
+        Remove-GargantuaFiles $state $target $links ($scheduler.GetFolder('\'))
+    } finally { $owner.Dispose() }
     Write-Host "Удалено. Записи полётов и настройки остались в $state"
     return
 }
@@ -54,8 +68,9 @@ finally { Pop-Location }
 $out = Join-Path (Join-Path $root 'src\Gargantua\bin') "publish-$([guid]::NewGuid().ToString('N'))"
 try {
     Invoke-Step 'Собираю программу' { dotnet publish (Join-Path $root 'src\Gargantua') -c Release -o $out --nologo }
-    Stop-Gargantua
-    Install-GargantuaFiles $out $target $links
+    $owner = Enter-GargantuaMaintenance
+    try { Install-GargantuaFiles $out $target $links }
+    finally { $owner.Dispose() }
 } finally {
     if (Test-InstallPath $out -Directory) { Remove-Item -LiteralPath $out -Recurse }
 }

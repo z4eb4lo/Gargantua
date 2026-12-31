@@ -40,8 +40,8 @@ static partial class Program
         if (Knock(ShowSignal)) return; // уже работаем: просто показать окно
         if (!Environment.IsPrivilegedProcess) { Elevate(args); return; }
 
-        using var once = new Mutex(true, @"Local\Gargantua", out var first);
-        if (!first) return;
+        using var owner = MachineOwner.TryEnter();
+        if (owner is null) return;
         using EventWaitHandle show = Doorbell(ShowSignal), quit = Doorbell(QuitSignal);
 
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Необработанная ошибка: {e.ExceptionObject}");

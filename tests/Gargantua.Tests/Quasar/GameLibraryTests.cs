@@ -85,6 +85,18 @@ public class GameLibraryTests : OnDisk
         Assert.Equal("steam-570", Assert.Single(GameLibrary.SteamGames(At("one"))).Id);
     }
 
+    [Fact]
+    public void Epic_matches_only_the_manifest_executable()
+    {
+        Put(@"Epic\game.item", Epic("one"));
+        var game = Assert.Single(GameLibrary.EpicGames(At("Epic")));
+        Assert.Equal("Game.exe", Assert.Single(game.Processes));
+        Running? Match(string path) => GameWatcher.Match([new(1, 1, "Game.exe", 0, 0, 0, 1, 40, 1, At(path))], [game], p => p.Path, 1);
+        Assert.NotNull(Match(@"Epic\Игра\bin\Game.exe"));
+        Assert.Null(Match(@"Epic\Игра\Game.exe"));
+        Assert.Null(Match(@"Epic\Игра\other\Game.exe"));
+    }
+
     string Epic(string name, string exe = "bin/Game.exe")
     {
         Put(@"Epic\Игра\bin\Game.exe");

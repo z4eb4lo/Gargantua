@@ -55,6 +55,33 @@ public sealed class QuasarEngineTests : IDisposable
     QuasarEngine Engine(params IStage[] stages) => new(stages, new Journal(Path.Combine(_folder, "quasar.json")));
     static Ignition On(params string[] off) => new(Genshin, 1, new QuasarSettings { Off = [.. off] });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Only_the_machine_owner_can_open_a_journal_and_act(bool sameUser)
+    {
+        var name = "Gargantua-Test-" + Guid.NewGuid().ToString("N");
+        var stage = new Knob("a", this);
+        using (var first = MachineOwner.TryEnter(name))
+        {
+            Assert.NotNull(first);
+            Engine(stage).Ignite(On());
+            using var second = MachineOwner.TryEnter(name);
+            if (second != null)
+            {
+                if (sameUser) Engine(stage).Recover();
+                else new QuasarEngine([stage], new(Path.Combine(_folder, "other", "quasar.json"))).Ignite(On());
+            }
+            Assert.Equal(["+a"], _log);
+            Assert.False(Directory.Exists(Path.Combine(_folder, "other")));
+        }
+        using var next = MachineOwner.TryEnter(name);
+        Assert.NotNull(next);
+        Engine(stage).Recover();
+        Engine(stage).Recover();
+        Assert.Equal(["+a", "-a"], _log);
+    }
+
     [Fact]
     public void Automatic_ignition_resumes_once_after_an_old_journal_was_recovered()
     {
