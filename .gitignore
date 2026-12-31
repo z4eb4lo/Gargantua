@@ -4,5 +4,4 @@ node_modules/
 dist/
 .vs/
 *.user
-shots/
 __pycache__/

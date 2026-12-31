@@ -1,0 +1,5 @@
+﻿Games: 9, in session: none, pending hardware change: False, running Gargantua: 1.
+{"variant":"normal","samples":447,"stroke":"rgb(244, 239, 230)","focus":"rgb(255, 154, 60)","checks":61,"issues":[],"passed":true}
+{"variant":"arc","samples":445,"stroke":"rgba(205, 157, 12, 0)","focus":"rgb(255, 154, 60)","checks":61,"issues":[],"passed":false}
+{"variant":"focus","samples":445,"stroke":"rgb(244, 239, 230)","focus":"rgba(205, 157, 12, 0)","checks":61,"issues":[],"passed":false}
+Passed 1/3, with each invisible stroke expected to fail in all four holds.

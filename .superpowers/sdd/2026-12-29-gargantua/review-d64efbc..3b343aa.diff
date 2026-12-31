@@ -1,0 +1,62 @@
+﻿3b343aa Preserve the two-reader test failure when the helper exits unsuccessfully
+ tests/Gargantua.Tests/Devour/DevourTests.cs | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+diff --git a/tests/Gargantua.Tests/Devour/DevourTests.cs b/tests/Gargantua.Tests/Devour/DevourTests.cs
+index 1d03113..c204043 100644
+--- a/tests/Gargantua.Tests/Devour/DevourTests.cs
++++ b/tests/Gargantua.Tests/Devour/DevourTests.cs
+@@ -215,43 +215,49 @@ public class RemoverTests : OnDisk
+             } finally { $file.Dispose() }
+             """;
+         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
+         {
+             ArgumentList = { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script },
+             Environment = { ["GARGANTUA_BUSY_FILE"] = path },
+             UseShellExecute = false, CreateNoWindow = true,
+             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+         };
+         using var reader = Process.Start(start)!;
++        bool exitedNormally;
++        bool exited;
+         try
+         {
+             Assert.Equal("ready", await reader.StandardOutput.ReadLineAsync(Stop).AsTask().WaitAsync(TimeSpan.FromSeconds(15), Stop));
+             var r = Remover.Delete(Aim("busy.bin"));
+             var skip = Assert.Single(r.Skipped);
+             Assert.Equal(path, skip.Path);
+             Assert.Equal(0, r.Files);
+             Assert.Equal(0, r.Bytes);
+             Assert.Equal("цел", File.ReadAllText(path));
+             using var self = Process.GetCurrentProcess();
+             Assert.Contains(self.ProcessName, skip.Reason, StringComparison.OrdinalIgnoreCase);
+             Assert.Contains("powershell", skip.Reason, StringComparison.OrdinalIgnoreCase);
+         }
+         finally
+         {
+-            reader.StandardInput.Close();
+-            if (!reader.WaitForExit(5000))
++            try { reader.StandardInput.Close(); }
++            finally
+             {
+-                reader.Kill();
+-                Assert.True(reader.WaitForExit(5000));
++                exitedNormally = reader.WaitForExit(5000);
++                if (!exitedNormally)
++                    reader.Kill();
++                exited = exitedNormally || reader.WaitForExit(5000);
+             }
+-            Assert.Equal(0, reader.ExitCode);
+         }
++        Assert.True(exited, "Reader did not exit after Kill.");
++        Assert.True(exitedNormally, "Reader required forced termination.");
++        Assert.Equal(0, reader.ExitCode);
+     }
+ 
+     [Fact]
+     public void Reused_pid_does_not_identify_a_new_process_as_the_owner()
+     {
+         var names = FileOwners.Names([(42, 100)], [new(42, 0, "other.exe", 0, 0, 0, 101, 1, 0, null)]);
+         Assert.Empty(names);
+     }
+ 
+     [Fact]

@@ -1,0 +1,407 @@
+﻿c39afc4 ╨С╨╗╨╛╨║╨╕╤А╨╛╨▓╨░╤В╤М ╨╛╤З╨╕╤Б╤В╨║╤Г ╨╕ ╤Г╨┤╨░╨╗╨╡╨╜╨╕╨╡ ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Л ╨┐╤А╨╕ ╨┐╨╛╤В╨╡╤А╨╡ ╨╛╨┐╨╕╤Б╨╡╨╣ ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░
+
+ README.md                                     |  4 +-
+ docs/DESIGN.md                                |  6 +-
+ src/Gargantua.Core/Devour/Quarantine.cs       | 45 ++++++++++++--
+ tests/Gargantua.Tests/Devour/ManifestTests.cs | 88 +++++++++++++++++++++++++++
+ tools/Deployment.ps1                          | 13 ++++
+ tools/check-install.ps1                       | 36 +++++++++++
+ 6 files changed, 184 insertions(+), 8 deletions(-)
+
+diff --git a/README.md b/README.md
+index b6fe02a..ed426c1 100644
+--- a/README.md
++++ b/README.md
+@@ -169,21 +169,23 @@ Windows x64. ╨Ф╨╗╤П ╤Б╨▒╨╛╤А╨║╨╕ ╨╜╤Г╨╢╨╜╤Л .NET 10 SDK ╨╕ Node.js ╤Б npm, ╨┤╨╗
+ ## ╨г╨┤╨░╨╗╨╡╨╜╨╕╨╡
+ 
+ ╨б╨╜╨░╤З╨░╨╗╨░ ╨╖╨░╨║╤А╨╛╨╣╤В╨╡ ╨╕╨│╤А╤Г, ╨┐╨╛╨│╨░╤Б╨╕╤В╨╡ ╨║╨▓╨░╨╖╨░╤А, ╨┐╤А╨╕ ╨╜╨╡╨╛╨▒╤Е╨╛╨┤╨╕╨╝╨╛╤Б╤В╨╕ ╨╛╤В╨╝╨╡╨╜╨╕╤В╨╡ ╨┐╨╛╤Б╤В╨╛╤П╨╜╨╜╤Л╨╡ ╨╕╨╖╨╝╨╡╨╜╨╡╨╜╨╕╤П ╨▓ ┬л╨Ц╨╡╨╗╨╡╨╖╨╡┬╗
+ ╨╕ ╤А╨░╨╖╨▒╨╡╤А╨╕╤В╨╡ ╨║╨░╤А╨░╨╜╤В╨╕╨╜ ╤З╨╡╤А╨╡╨╖ ┬л╨Ш╨╖╨╗╤Г╤З╨╡╨╜╨╕╨╡┬╗. ╨Ч╨░╤В╨╡╨╝ ╨╕╨╖ ╨║╨╛╤А╨╜╤П ╨┐╤А╨╛╨╡╨║╤В╨░ ╨▓ 64-╤А╨░╨╖╤А╤П╨┤╨╜╨╛╨╝ PowerShell ╤Б ╨┐╤А╨░╨▓╨░╨╝╨╕ ╨░╨┤╨╝╨╕╨╜╨╕╤Б╤В╤А╨░╤В╨╛╤А╨░:
+ 
+ ```powershell
+ .\tools\install.ps1 -Remove
+ ```
+ 
+ ╨г╨┤╨░╨╗╤П╤О╤В╤Б╤П ╤Д╨░╨╣╨╗╤Л ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Л, ╨╡╤С ╤П╤А╨╗╤Л╨║╨╕ ╨╕ ╤Б╨╛╨▒╤Б╤В╨▓╨╡╨╜╨╜╨░╤П ╨╖╨░╨┤╨░╤З╨░ ╨▓╤Е╨╛╨┤╨░. ╨г╨┤╨░╨╗╨╡╨╜╨╕╨╡ ╨╛╤Б╤В╨░╨╜╨░╨▓╨╗╨╕╨▓╨░╨╡╤В╤Б╤П, ╨╡╤Б╨╗╨╕ ╨╛╤Б╤В╨░╨╗╨╕╤Б╤М ╨╛╨┐╨╕╤Б╨╕ ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░
+-╨╕╨╗╨╕ ╨╢╤Г╤А╨╜╨░╨╗ ╨║╨▓╨░╨╖╨░╤А╨░. ╨Э╨░╤Б╤В╤А╨╛╨╣╨║╨╕, ╨╕╤Б╤В╨╛╤А╨╕╤П ╨╖╨░╨╝╨╡╤А╨╛╨▓, ╨╖╨░╨┐╨╕╤Б╨╕ ╨╕ ╨╢╤Г╤А╨╜╨░╨╗╤Л ╨▓ `%LOCALAPPDATA%\Gargantua` ╤Б╨╛╤Е╤А╨░╨╜╤П╤О╤В╤Б╤П.
++╨╕╨╗╨╕ ╨╢╤Г╤А╨╜╨░╨╗ ╨║╨▓╨░╨╖╨░╤А╨░, ╨░ ╤В╨░╨║╨╢╨╡ ╨╡╤Б╨╗╨╕ ╨▓ `$Gargantua` ╨╛╤Б╤В╨░╨╗╨╕╤Б╤М ╨┤╨░╨╢╨╡ ╨┐╤Г╤Б╤В╤Л╨╡ ╨┐╨░╨┐╨║╨╕. ╨Я╨╡╤А╨╡╨┤ ╨┐╤А╨╛╨▓╨╡╤А╨║╨╛╨╣ ╨┐╨╛╨┤╨║╨╗╤О╤З╨╕╤В╨╡ ╨▓╤Б╨╡ ╨╕╤Б╤Е╨╛╨┤╨╜╤Л╨╡
++╨┤╨╕╤Б╨║╨╕: ╨╛╤Б╤В╨░╤В╨║╨╕ ╨╜╨░ ╨╛╤В╨║╨╗╤О╤З╤С╨╜╨╜╨╛╨╝ ╨┤╨╕╤Б╨║╨╡ ╨╜╨╡ ╨▓╨╕╨┤╨╜╤Л. ╨б╨╛╤Е╤А╨░╨╜╨╕╤В╨╡ ╨▓╤Б╨╡ ╤Г╤Ж╨╡╨╗╨╡╨▓╤И╨╕╨╡ ╨┤╨░╨╜╨╜╤Л╨╡ ╨╕ ╨║╨╛╨┐╨╕╨╕ ╨╛╨┐╨╕╤Б╨╡╨╣. ╨С╨╡╨╖ ╨░╨┤╤А╨╡╤Б╨╛╨▓ ╨╕╨╖ ╨╛╨┐╨╕╤Б╨╡╨╣
++╨░╨▓╤В╨╛╨╝╨░╤В╨╕╤З╨╡╤Б╨║╨╕╨╣ ╨▓╨╛╨╖╨▓╤А╨░╤В ╨╜╨╡╨▓╨╛╨╖╨╝╨╛╨╢╨╡╨╜. ╨Э╨░╤Б╤В╤А╨╛╨╣╨║╨╕, ╨╕╤Б╤В╨╛╤А╨╕╤П ╨╖╨░╨╝╨╡╤А╨╛╨▓, ╨╖╨░╨┐╨╕╤Б╨╕ ╨╕ ╨╢╤Г╤А╨╜╨░╨╗╤Л ╨▓ `%LOCALAPPDATA%\Gargantua` ╤Б╨╛╤Е╤А╨░╨╜╤П╤О╤В╤Б╤П.
+ 
+ ## ╨Х╤Б╨╗╨╕ ╨▓╨║╨╗╤О╤З╨╕╨╗╤Б╤П ╤А╨╡╨╢╨╕╨╝ ╨┐╤А╨╛╤Б╨╝╨╛╤В╤А╨░
+ 
+ ╨Х╤Б╨╗╨╕ `settings.json` ╨╖╨░╨▒╨╗╨╛╨║╨╕╤А╨╛╨▓╨░╨╜, ╨┐╨╛╨▓╤А╨╡╨╢╨┤╤С╨╜ ╨╕╨╗╨╕ ╨╕╨╖╨╝╨╡╨╜╨╕╨╗╤Б╤П ╨▓╨╜╨╡ ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Л, ╨░╨│╨╡╨╜╤В ╨╖╨░╨┐╤А╨╡╤Й╨░╨╡╤В ╨╜╨╛╨▓╤Л╨╡ ╨╕╨╖╨╝╨╡╨╜╨╡╨╜╨╕╤П,
+ ╨╛╤В╨║╨╗╤О╤З╨░╨╡╤В ╨░╨▓╤В╨╛╨╝╨░╤В╨╕╤З╨╡╤Б╨║╨╕╨╣ ╨╖╨░╨┐╤Г╤Б╨║ ╨┐╤А╨╛╤Д╨╕╨╗╤П ╨╕ ╨╜╨░╤З╨░╨╗╨╛ ╨╜╨╛╨▓╤Л╤Е ╨╖╨░╨┐╨╕╤Б╨╡╨╣. ╨Ф╨╡╨╣╤Б╤В╨▓╤Г╤О╤Й╨╕╨╣ ╨┐╤А╨╛╤Д╨╕╨╗╤М ╨╝╨╛╨╢╨╜╨╛ ╨┐╨╛╨│╨░╤Б╨╕╤В╤М ╨▓ ╨╝╨╡╨╜╤О ╨╖╨╜╨░╤З╨║╨░
+ ╤Г ╤З╨░╤Б╨╛╨▓ ╨╕╨╗╨╕ ╨▓ ╨╛╨▒╤Л╤З╨╜╨╛╨╝ ╨╛╨║╨╜╨╡. ╨б╨║╨╛╨┐╨╕╤А╤Г╨╣╤В╨╡ `settings.json` ╨╕ ╨╛╤Б╤В╨░╨▓╤И╨╕╨╣╤Б╤П ╨┐╨╛╤Б╨╗╨╡ ╤Б╨▒╨╛╤П `settings.json.new` ╨▓ ╨╛╤В╨┤╨╡╨╗╤М╨╜╤Г╤О ╨┐╨░╨┐╨║╤Г.
+ ╨Я╤А╨╛╨▓╨╡╤А╤М╤В╨╡ ╨┤╨╛╤Б╤В╤Г╨┐╨╜╨╛╤Б╤В╤М ╨╕ ╤Б╨╛╨┤╨╡╤А╨╢╨╕╨╝╨╛╨╡ ╤Д╨░╨╣╨╗╨╛╨▓, ╨┐╤А╨╕ ╨╜╨╡╨╛╨▒╤Е╨╛╨┤╨╕╨╝╨╛╤Б╤В╨╕ ╨▓╨╛╤Б╤Б╤В╨░╨╜╨╛╨▓╨╕╤В╨╡ ╤Б╨▓╨╛╤О ╨╕╤Б╨┐╤А╨░╨▓╨╜╤Г╤О ╨║╨╛╨┐╨╕╤О ╨╕ ╨┐╨╡╤А╨╡╨╖╨░╨┐╤Г╤Б╤В╨╕╤В╨╡ ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Г.
+ 
+ ## ╨г╤Б╤В╤А╨╛╨╣╤Б╤В╨▓╨╛
+ 
+diff --git a/docs/DESIGN.md b/docs/DESIGN.md
+index 74e81a4..eb1b53c 100644
+--- a/docs/DESIGN.md
++++ b/docs/DESIGN.md
+@@ -191,21 +191,25 @@ Genshin Impact. ╨Ю╤Б╤В╨░╨╗╤М╨╜╤Л╨╡ ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Л ╨▒╨╡╨╖ ╤Б╨╛╨▒╤Б╤В╨▓╨╡╨╜╨╜
+ ╤Б╨╛╨▒╤Л╤В╨╕╨╡. ╨Ф╨╗╤П ╨┐╨╡╤А╨╡╨╖╨░╨┐╤Г╤Б╨║╨░ ╨┐╨╛╤Б╨╗╨╡ ╤Б╨▒╨╛╤П ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╨░ ╤Б╨▓╨╡╤А╤П╨╡╤В ╨╕╨╝╤П ╨╕ GUID, ╨╖╨░╤В╨╡╨╝ ╨╛╤Б╤В╨░╨╜╨░╨▓╨╗╨╕╨▓╨░╨╡╤В ╨┐╤А╨╡╨╢╨╜╤О╤О ╤В╤А╨░╤Б╤Б╤Г
+ ╨┐╨╛ ╨┐╨╛╨╗╤Г╤З╨╡╨╜╨╜╨╛╨╝╤Г ╨╛╤В Windows ╨╜╨╛╨╝╨╡╤А╤Г. ╨Х╤Б╨╗╨╕ ╨┐╨╛╨┤╤В╨▓╨╡╤А╨┤╨╕╤В╤М ╨┐╤А╨╕╨╜╨░╨┤╨╗╨╡╨╢╨╜╨╛╤Б╤В╤М ╨╜╨╡ ╤Г╨┤╨░╨╗╨╛╤Б╤М, ╤В╤А╨░╤Б╤Б╨░ ╨╛╤Б╤В╨░╤С╤В╤Б╤П ╤А╨░╨▒╨╛╤В╨░╤В╤М.
+ 
+ ### ╨Ш╨╖╨╗╤Г╤З╨╡╨╜╨╕╨╡ (╨║╨░╤А╨░╨╜╤В╨╕╨╜)
+ ╨Я╨╡╤А╨╡╨┤ ╨┐╨╡╤А╨╡╨╝╨╡╤Й╨╡╨╜╨╕╨╡╨╝ ╨╖╨░╨┐╨╕╤Б╤Л╨▓╨░╤О╤В╤Б╤П ╨┤╨▓╨╡ ╨╛╨┐╨╕╤Б╨╕. ╨д╨░╨╣╨╗╤Л ╨╛╤Б╤В╨░╤О╤В╤Б╤П ╨╜╨░ ╤Б╨▓╨╛╤С╨╝ ╤В╨╛╨╝╨╡ ╨▓ `$Gargantua` ╨┤╨╛ ╤А╤Г╤З╨╜╨╛╨│╨╛ ╤А╨╡╤И╨╡╨╜╨╕╤П.
+ ╨Я╤А╨╕ ╨▓╨╛╨╖╨▓╤А╨░╤В╨╡ ╨╖╨░╨╜╤П╤В╨╛╨╡ ╨╕╨╝╤П ╤Б╨╛╤Е╤А╨░╨╜╤П╨╡╤В╤Б╤П ╨╖╨░ ╤Б╤Г╤Й╨╡╤Б╤В╨▓╤Г╤О╤Й╨╕╨╝ ╤Д╨░╨╣╨╗╨╛╨╝. ╨Х╤Б╨╗╨╕ ╨┐╨╡╤А╨╡╨╜╨╛╤Б ╨┐╤А╨╡╤А╨▓╨░╨╜, ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╨░ ╨┐╤А╨╡╨┤╨╗╨░╨│╨░╨╡╤В
+ ╨▓╨╡╤А╨╜╤Г╤В╤М ╤Г╤Ж╨╡╨╗╨╡╨▓╤И╨╡╨╡. ╨Я╤А╨╕ ╨╜╨╡╨┤╨╛╤Б╤В╤Г╨┐╨╜╨╛╨╣, ╨┐╨╛╨▓╤А╨╡╨╢╨┤╤С╨╜╨╜╨╛╨╣ ╨╕╨╗╨╕ ╨┐╤А╨╛╤В╨╕╨▓╨╛╤А╨╡╤З╨╕╨▓╨╛╨╣ ╨╛╨┐╨╕╤Б╨╕ ╨╛╤З╨╕╤Б╤В╨║╨░ ╨╕ ╨▒╨╡╨╖╨▓╨╛╨╖╨▓╤А╨░╤В╨╜╨╛╨╡ ╤Г╨┤╨░╨╗╨╡╨╜╨╕╨╡
+ ╨┐╤А╨╕╨╛╤Б╤В╨░╨╜╨░╨▓╨╗╨╕╨▓╨░╤О╤В╤Б╤П ╨┤╨╗╤П ╨▓╤Б╨╡╨│╨╛ ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░. ╨Ф╨╗╤П ╨▓╨╛╨╖╨▓╤А╨░╤В╨░ ╤Г╤З╨╕╤В╤Л╨▓╨░╤О╤В╤Б╤П ╨╕ ╨▓╤А╨╡╨╝╨╡╨╜╨╜╤Л╨╡ ╨║╨╛╨┐╨╕╨╕ ╤Б ╨╛╨┤╨╜╨╛╨╖╨╜╨░╤З╨╜╤Л╨╝ ╨░╨┤╤А╨╡╤Б╨╛╨╝.
+ ╨Ъ╨╛╨╝╨░╨╜╨┤╨░ ╨╕╨╖ ╨╛╨║╨╜╨░ ╤Б╨╛╨┤╨╡╤А╨╢╨╕╤В ╨╜╨╛╨╝╨╡╤А ╨┐╨╛╤А╤Ж╨╕╨╕ ╨╕ ╨▓╨╡╤А╤Б╨╕╤О ╨┐╨╛╨║╨░╨╖╨░╨╜╨╜╤Л╤Е ╨╛╨┐╨╕╤Б╨╡╨╣. ╨Я╤А╨╕ ╨╕╨╖╨╝╨╡╨╜╨╡╨╜╨╕╨╕ ╤Б╨┐╨╕╤Б╨║╨░ ╤Г╨┤╨╡╤А╨╢╨░╨╜╨╕╨╡ ╨╛╤В╨╝╨╡╨╜╤П╨╡╤В╤Б╤П;
+ ╨┐╨╡╤А╨╡╨┤ ╨┐╤А╨╛╨┤╨╛╨╗╨╢╨╡╨╜╨╕╨╡╨╝ ╨╝╨░╤Б╤Б╨╛╨▓╨╛╨│╨╛ ╤Г╨┤╨░╨╗╨╡╨╜╨╕╤П ╤Б╨▓╨╡╤А╤П╤О╤В╤Б╤П ╨╜╨╛╨╝╨╡╤А╨░ ╨╕ ╨▓╨╡╤А╤Б╨╕╨╕ ╨╛╤Б╤В╨░╨▓╤И╨╕╤Е╤Б╤П ╨┐╨╛╤А╤Ж╨╕╨╣. ╨г╨╢╨╡ ╤Г╨┤╨░╨╗╤С╨╜╨╜╤Л╨╡ ╤Д╨░╨╣╨╗╤Л ╨▓╨╡╤А╨╜╤Г╤В╤М
+-╨╜╨╡╨╗╤М╨╖╤П. ╨г╤Б╤В╨░╨╜╨╛╨▓╤Й╨╕╨║ ╨╛╤В╨║╨░╨╖╤Л╨▓╨░╨╡╤В╤Б╤П ╤Г╨┤╨░╨╗╨╕╤В╤М ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Г ╨┐╤А╨╕ ╨╜╨░╨╗╨╕╤З╨╕╨╕ ╨╛╨┐╨╕╤Б╨╡╨╣ ╨╕╨╗╨╕ ╨╢╤Г╤А╨╜╨░╨╗╨░ ╨║╨▓╨░╨╖╨░╤А╨░.
++╨╜╨╡╨╗╤М╨╖╤П. ╨Э╨░ ╨┤╨╛╤Б╤В╤Г╨┐╨╜╤Л╤Е ╨╗╨╛╨║╨░╨╗╤М╨╜╤Л╤Е ╤Д╨╕╨║╤Б╨╕╤А╨╛╨▓╨░╨╜╨╜╤Л╤Е ╤В╨╛╨╝╨░╤Е NTFS ╨┤╨▓╨╕╨╢╨╛╨║ ╤Б╨▓╨╡╤А╤П╨╡╤В ╨░╨┤╤А╨╡╤Б╨░ ╤Ж╨╡╨╗╨╡╨╣ ╨▓ `$Gargantua` ╤Б ╨╛╨┐╨╕╤Б╤П╨╝╨╕,
++╨┤╨░╨╢╨╡ ╨╡╤Б╨╗╨╕ ╨║╨░╤В╨░╨╗╨╛╨│ ╨╛╨┐╨╕╤Б╨╡╨╣ ╨╕╤Б╤З╨╡╨╖. ╨Э╨╡╤Г╤З╤В╤С╨╜╨╜╨░╤П ╤Ж╨╡╨╗╤М (╨▓╨║╨╗╤О╤З╨░╤П ╨┐╤Г╤Б╤В╤Г╤О ╨┐╨░╨┐╨║╤Г) ╨╕╨╗╨╕ ╨╜╨╡╨▓╨╛╨╖╨╝╨╛╨╢╨╜╨╛╤Б╤В╤М ╨┐╤А╨╛╨▓╨╡╤А╨║╨╕ ╨╛╨╖╨╜╨░╤З╨░╨╡╤В
++╨╜╨╡╨┐╨╛╨╗╨╜╨╛╤В╤Г. ╨г╤Б╤В╨░╨╜╨╛╨▓╤Й╨╕╨║ ╨╛╤В╨║╨░╨╖╤Л╨▓╨░╨╡╤В╤Б╤П ╤Г╨┤╨░╨╗╨╕╤В╤М ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Г ╨┐╤А╨╕ ╨╜╨░╨╗╨╕╤З╨╕╨╕ ╨╛╨┐╨╕╤Б╨╡╨╣, ╨╢╤Г╤А╨╜╨░╨╗╨░ ╨║╨▓╨░╨╖╨░╤А╨░ ╨╕╨╗╨╕ ╨╗╤О╨▒╨╛╨│╨╛ ╤Н╨╗╨╡╨╝╨╡╨╜╤В╨░
++╨▓ ╨║╨╛╤А╨╜╨╡ ╤Е╤А╨░╨╜╨╕╨╗╨╕╤Й╨░, ╨▓╨║╨╗╤О╤З╨░╤П ╨┐╤Г╤Б╤В╤Г╤О ╤Б╨╗╤Г╨╢╨╡╨▒╨╜╤Г╤О ╨┐╨░╨┐╨║╤Г. ╨Ф╨╗╤П ╨┐╤А╨╛╨▓╨╡╤А╨║╨╕ ╨┐╨╛╨┤╨║╨╗╤О╤З╨╕╤В╨╡ ╨▓╤Б╨╡ ╨╕╤Б╤Е╨╛╨┤╨╜╤Л╨╡ ╨┤╨╕╤Б╨║╨╕: ╨╛╤В╨║╨╗╤О╤З╤С╨╜╨╜╤Л╨╡ ╤В╨╛╨╝╨░
++╨╜╨╡ ╨┐╤А╨╛╨▓╨╡╤А╤П╤О╤В╤Б╤П. ╨б╨╛╤Е╤А╨░╨╜╨╕╤В╨╡ ╤Г╤Ж╨╡╨╗╨╡╨▓╤И╨╕╨╡ ╨┤╨░╨╜╨╜╤Л╨╡ ╨╕ ╨▓╤Б╨╡ ╨║╨╛╨┐╨╕╨╕ ╨╛╨┐╨╕╤Б╨╡╨╣. ╨С╨╡╨╖ ╨░╨┤╤А╨╡╤Б╨╛╨▓ ╨░╨▓╤В╨╛╨╝╨░╤В╨╕╤З╨╡╤Б╨║╨╕╨╣ ╨▓╨╛╨╖╨▓╤А╨░╤В ╨╜╨╡╨▓╨╛╨╖╨╝╨╛╨╢╨╡╨╜.
+ ╨Я╨╡╤А╨╡╨┤ ╤Г╨┤╨░╨╗╨╡╨╜╨╕╨╡╨╝ ╨┐╨╛ ╨╛╨┐╨╕╤Б╨╕ `PathGuard` ╨┐╤А╨╛╨▓╨╡╤А╤П╨╡╤В ╨┐╤А╨╕╨╜╨░╨┤╨╗╨╡╨╢╨╜╨╛╤Б╤В╤М ╨░╨┤╤А╨╡╤Б╨░ ╨╜╤Г╨╢╨╜╨╛╨╣ ╨┐╨╛╤А╤Ж╨╕╨╕ ╨▓ ╤Е╤А╨░╨╜╨╕╨╗╨╕╤Й╨╡
+ ╨╕╤Б╤Е╨╛╨┤╨╜╨╛╨│╨╛ ╤В╨╛╨╝╨░. ╨б╤В╨░╤А╤Л╨╡ ╨┐╨╛╤А╤Ж╨╕╨╕ ╨▒╨╡╨╖ ╨╜╨╛╨╝╨╡╤А╨╛╨▓ ╤Д╨░╨╣╨╗╨╛╨▓ ╨┤╨╛╨┐╤Г╤Б╨║╨░╤О╤В ╤В╨╛╨╗╤М╨║╨╛ ╨▓╨╛╨╖╨▓╤А╨░╤В. ╨Ф╨╗╤П ╨╜╨░╤З╨░╨╗╨░ ╨┐╨╡╤А╨╡╨╜╨╛╤Б╨░, ╨▓╨╛╨╖╨▓╤А╨░╤В╨░
+ ╨╕ ╤Г╨┤╨░╨╗╨╡╨╜╨╕╤П ╨╢╤Г╤А╨╜╨░╨╗ ╤Е╤А╨░╨╜╨╕╤В ╨▓╨╕╨┤ ╨┤╨╡╨╣╤Б╤В╨▓╨╕╤П, ╨┐╤А╨╛╨▓╨╡╤А╨╡╨╜╨╜╤Л╨╣ ╨╜╨╛╨╝╨╡╤А ╨┐╨╛╤А╤Ж╨╕╨╕ ╨╕ PID ╨▒╨╡╨╖ ╨╗╨╕╤З╨╜╤Л╤Е ╨┐╤Г╤В╨╡╨╣. PID ╨╛╤В╨╜╨╛╤Б╨╕╤В╤Б╤П ╨║
+ ╨╖╨░╨┐╤Г╤Й╨╡╨╜╨╜╨╛╨╝╤Г ╨┐╤А╨╛╤Ж╨╡╤Б╤Б╤Г ╨╕ ╨╜╨╡ ╨╕╨┤╨╡╨╜╤В╨╕╤Д╨╕╤Ж╨╕╤А╤Г╨╡╤В ╤З╨╡╨╗╨╛╨▓╨╡╨║╨░.
+ 
+ ## ╨Т╨╕╨╖╤Г╨░╨╗╤М╨╜╤Л╨╣ ╤П╨╖╤Л╨║
+ 
+ - ╨Ю╨┤╨╜╨░ ╨╜╨╡╨┐╤А╨╡╤А╤Л╨▓╨╜╨░╤П 3D-╤Б╤Ж╨╡╨╜╨░: ╤В╤А╨░╤Б╤Б╨╕╤А╨╛╨▓╨║╨░ ╤Б╨▓╨╡╤В╨░ ╨▓╨╛╨║╤А╤Г╨│ ╤З╤С╤А╨╜╨╛╨╣ ╨┤╤Л╤А╤Л ╨▓ ╤А╨╡╨░╨╗╤М╨╜╨╛╨╝ ╨▓╤А╨╡╨╝╨╡╨╜╨╕, ╨╗╨╕╨╜╨╖╨╕╤А╨╛╨▓╨░╨╜╨╕╨╡, ╨┤╨╛╨┐╨╗╨╡╤А╨╛╨▓╤Б╨║╨╛╨╡ ╤Г╤Б╨╕╨╗╨╡╨╜╨╕╨╡.
+   ╨Я╨╡╤А╨╡╤Е╨╛╨┤ ╨╝╨╡╨╢╨┤╤Г ╤А╨░╨╖╨┤╨╡╨╗╨░╨╝╨╕ = ╨┐╨╛╨╗╤С╤В ╨║╨░╨╝╨╡╤А╤Л.
+ - ╨Ф╨░╨╜╨╜╤Л╨╡ = ╤Д╨╕╨╖╨╕╨║╨░: ╨╝╤Г╤Б╨╛╤А ╨╗╨╡╤В╨░╨╡╤В ╨╛╨▒╨╗╨╛╨╝╨║╨░╨╝╨╕ ╨╜╨░ ╨╛╤А╨▒╨╕╤В╨░╤Е ╨╕ ╨┐╨░╨┤╨░╨╡╤В ╨╖╨░ ╨│╨╛╤А╨╕╨╖╨╛╨╜╤В ╨┐╨╛ ╨╝╨╡╤А╨╡ ╤А╨╡╨░╨╗╤М╨╜╨╛╨│╨╛ ╤Г╨┤╨░╨╗╨╡╨╜╨╕╤П.
+diff --git a/src/Gargantua.Core/Devour/Quarantine.cs b/src/Gargantua.Core/Devour/Quarantine.cs
+index 5411ee3..b660778 100644
+--- a/src/Gargantua.Core/Devour/Quarantine.cs
++++ b/src/Gargantua.Core/Devour/Quarantine.cs
+@@ -107,21 +107,21 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+     IReadOnlyList<Batch> ReadAll(bool strict, Action? incomplete = null)
+     {
+         string[] names;
+         try
+         {
+             if ((File.GetAttributes(Records) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                 throw new IOException("╨║╨░╤В╨░╨╗╨╛╨│ ╨╛╨┐╨╕╤Б╨╡╨╣ ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░ ╨╜╨╡╨┤╨╛╤Б╤В╤Г╨┐╨╡╨╜");
+             using var parents = FileTree.PinParents(Record("list"));
+             names = Directory.GetFileSystemEntries(Records, "*", FileTree.Everything);
+         }
+-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return []; }
++        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { names = []; }
+         catch (Exception e) when (!strict && e is IOException or UnauthorizedAccessException) { Log.Write(e.Message); incomplete?.Invoke(); return []; }
+         var result = new List<Batch>();
+         var records = names.Select(p => (Path: p, Suffix: Suffixes.FirstOrDefault(s => p.EndsWith(s, StringComparison.OrdinalIgnoreCase))))
+             .Where(x => x.Suffix is not null).GroupBy(x => Path.GetFileName(x.Path)[..^x.Suffix!.Length], StringComparer.OrdinalIgnoreCase);
+         foreach (var group in records)
+         {
+             // ╨б╨▒╨╛╨╣ ╨╝╨╡╨╢╨┤╤Г ╨┤╨▓╤Г╨╝╤П ╨╖╨░╨┐╨╕╤Б╤П╨╝╨╕: ╨┐╤А╨╕ ╤А╨░╤Б╤Е╨╛╨╢╨┤╨╡╨╜╨╕╨╕ ╤А╨░╨╖╤А╨╡╤И╤С╨╜ ╤В╨╛╨╗╤М╨║╨╛ ╨▓╨╛╨╖╨▓╤А╨░╤В ╨┐╨╛ ╨╛╨┤╨╜╨╛╨╖╨╜╨░╤З╨╜╤Л╨╝ ╨░╨┤╤А╨╡╤Б╨░╨╝.
+             Batch? batch = null;
+             var hashes = new string?[Suffixes.Length];
+             var readable = true;
+@@ -140,28 +140,61 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+                     batch = ForReturn(batch, other);
+                     if (batch is null) break;
+                 }
+                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+                 {
+                     complete = false;
+                     if (hashes[index] is null) readable = false;
+                     Log.Write($"╨Ю╨┐╨╕╤Б╤М ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░ {copy.Path} ╨╜╨╡ ╤З╨╕╤В╨░╨╡╤В╤Б╤П: {e.Message}");
+                 }
+             }
+-            if (!complete || batch is null || batch.Items[0].Snapshot is null)
+-            {
+-                if (strict) throw new InvalidOperationException("╨Ю╨┐╨╕╤Б╨╕ ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░ ╨╜╨╡╨┐╨╛╨╗╨╜╤Л ╨╕╨╗╨╕ ╤А╨░╤Б╤Е╨╛╨┤╤П╤В╤Б╤П. ╨б╨╛╤Е╤А╨░╨╜╨╕╤В╨╡ ╨╕╤Е ╨╕ ╨▓╨╡╤А╨╜╨╕╤В╨╡ ╨┤╨╛╤Б╤В╤Г╨┐╨╜╤Л╨╡ ╤Д╨░╨╣╨╗╤Л.");
+-                incomplete?.Invoke();
+-            }
++            if (!complete || batch is null || batch.Items[0].Snapshot is null) MarkIncomplete();
+             if (batch is not null) result.Add(batch with { Revision = readable ? string.Join(':', hashes) : "" });
+         }
++        if (!AllTargetsRecorded(result)) MarkIncomplete();
+         return [.. result.OrderByDescending(b => b.At)];
++
++        void MarkIncomplete()
++        {
++            if (strict) throw new InvalidOperationException("╨Ю╨┐╨╕╤Б╨╕ ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░ ╨╜╨╡╨┐╨╛╨╗╨╜╤Л ╨╕╨╗╨╕ ╤А╨░╤Б╤Е╨╛╨┤╤П╤В╤Б╤П. ╨б╨╛╤Е╤А╨░╨╜╨╕╤В╨╡ ╨╕╤Е ╨╕ ╨▓╨╡╤А╨╜╨╕╤В╨╡ ╨┤╨╛╤Б╤В╤Г╨┐╨╜╤Л╨╡ ╤Д╨░╨╣╨╗╤Л.");
++            incomplete?.Invoke();
++            incomplete = null;
++        }
++    }
++
++    bool AllTargetsRecorded(List<Batch> batches)
++    {
++        var known = batches.SelectMany(b => b.Items).Select(i => i.At).ToHashSet(StringComparer.OrdinalIgnoreCase);
++        try
++        {
++            IEnumerable<string> roots = vault is not null ? [vault.TrimEnd('\\')] :
++                DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true, DriveFormat: "NTFS" })
++                    .Select(d => Path.Combine(d.Name, VaultName));
++            foreach (var root in roots)
++            {
++                using var parents = FileTree.PinParents(root);
++                try { _ = File.GetAttributes(root); }
++                catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { continue; }
++                if (!Check(root, 2)) return false;
++            }
++            return true;
++        }
++        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
++
++        // ╨Ч╨░╨║╤А╨╡╨┐╨╗╤П╨╡╨╝ ╤В╨╛╨╗╤М╨║╨╛ ╤Б╨╗╤Г╨╢╨╡╨▒╨╜╤Л╨╡ ╨┐╨░╨┐╨║╨╕: ╨║╨╛╤А╨╡╨╜╤М, ╨┐╨╛╤А╤Ж╨╕╤О ╨╕ ╨│╤А╤Г╨┐╨┐╤Г. ╨г ╤Ж╨╡╨╗╨╡╨╣ ╤Б╨▓╨╡╤А╤П╨╡╨╝ ╨╗╨╕╤И╤М ╨░╨┤╤А╨╡╤Б.
++        bool Check(string folder, int levels)
++        {
++            using var pin = FileTree.PinParents(Path.Combine(folder, "list"));
++            foreach (var entry in Directory.EnumerateFileSystemEntries(folder, "*", FileTree.Everything))
++                if (levels == 0 ? !known.Contains(entry) : !Check(entry, levels - 1)) return false;
++            return true;
++        }
+     }
+ 
+     static Batch? ForReturn(Batch a, Batch b)
+     {
+         if (b.Items.Count > a.Items.Count) (a, b) = (b, a);
+         var all = a.Items.ToDictionary(i => i.At, StringComparer.OrdinalIgnoreCase);
+         foreach (var item in b.Items)
+         {
+             if (!all.TryGetValue(item.At, out var match) || match.From != item.From || match.IsDir != item.IsDir ||
+                 item.Snapshot is { } s && match.Snapshot is { } t && !SameObject(s[""], t[""])) return null;
+diff --git a/tests/Gargantua.Tests/Devour/ManifestTests.cs b/tests/Gargantua.Tests/Devour/ManifestTests.cs
+index 84ccae6..2eebfa1 100644
+--- a/tests/Gargantua.Tests/Devour/ManifestTests.cs
++++ b/tests/Gargantua.Tests/Devour/ManifestTests.cs
+@@ -8,20 +8,108 @@ public class ManifestTests : OnDisk
+ {
+     Quarantine Q => new(At("state"), Scanned, At("vault"));
+     string Record(Batch b) => At($@"state\quarantine\{b.Id}.json");
+ 
+     Batch Store(string name = "draft.bin")
+     {
+         Put(name, "draft");
+         return Q.Swallow(Of(Method.Quarantine, Aim(name)), out _, stop: Stop);
+     }
+ 
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public void Losing_all_copies_blocks_cleanup_until_the_records_return(bool wholeFolder)
++    {
++        var lost = Store("lost");
++        var known = wholeFolder ? null : Store("known");
++        var records = At(@"state\quarantine");
++        if (wholeFolder) Directory.Move(records, At("copies"));
++        else
++        {
++            File.Move(Record(lost), At("copy"));
++            File.Move(Record(lost) + ".bak", At("backup"));
++        }
++
++        var incomplete = false;
++        var shown = Q.List(() => incomplete = true);
++        Assert.True(incomplete);
++        Assert.Throws<InvalidOperationException>(() => Q.Reserved());
++        Assert.Throws<InvalidOperationException>(() => Store("next"));
++        Assert.Equal("draft", File.ReadAllText(At("next")));
++        if (known is null)
++        {
++            Assert.Empty(shown);
++            Assert.False(Directory.Exists(records));
++            Directory.Move(At("copies"), records);
++        }
++        else
++        {
++            Assert.Equal(known.Id, Assert.Single(shown).Id);
++            Assert.NotEmpty(Q.Purge(known.Id, stop: Stop).Skipped);
++            Assert.Equal(1, Q.Restore(known.Id).Returned);
++            Assert.Equal("draft", File.ReadAllText(At("known")));
++            File.Move(At("copy"), Record(lost));
++            File.Move(At("backup"), Record(lost) + ".bak");
++        }
++        Assert.Equal("draft", File.ReadAllText(Assert.Single(lost.Items).At));
++        Assert.Equal(lost.Revision, Assert.Single(Q.List(() => Assert.Fail())).Revision);
++        Q.Reserved();
++        Assert.Equal(1, Q.Restore(lost.Id).Returned);
++    }
++
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public void Matching_copies_do_not_cover_an_extra_hidden_target(bool folder)
++    {
++        var b = Store();
++        var extra = At($@"vault\{b.Id}\000\001");
++        if (folder) Directory.CreateDirectory(extra);
++        else File.WriteAllText(extra, "hidden");
++        File.SetAttributes(extra, File.GetAttributes(extra) | FileAttributes.Hidden);
++        var incomplete = false;
++        var q = new Quarantine(At("state"), Scanned, vault: At(@"vault\"));
++        Assert.Equal(b.Revision, Assert.Single(q.List(() => incomplete = true)).Revision);
++        Assert.True(incomplete);
++        Assert.NotEmpty(q.Purge(b.Id, stop: Stop).Skipped);
++        Assert.Equal("draft", File.ReadAllText(Assert.Single(b.Items).At));
++        if (folder) Assert.Empty(Directory.GetFileSystemEntries(extra));
++        else Assert.Equal("hidden", File.ReadAllText(extra));
++    }
++
++    [Fact]
++    public void Empty_service_folders_are_harmless_but_an_unrecorded_legacy_file_is_not()
++    {
++        Assert.Empty(Q.List(() => Assert.Fail()));
++        Assert.False(Directory.Exists(At("vault")));
++        const string group = @"vault\20251102-120000-abcdef-1234\000";
++        Directory.CreateDirectory(At(group));
++        Q.Reserved();
++        var saved = Put(group + @"\000-project.txt", "project");
++        Assert.Throws<InvalidOperationException>(() => Q.Reserved());
++        Assert.Equal("project", File.ReadAllText(saved));
++    }
++
++    [Fact]
++    public void A_junction_to_an_empty_group_cannot_prove_completeness()
++    {
++        var parent = Directory.CreateDirectory(At(@"vault\batch"));
++        var target = Directory.CreateDirectory(At("elsewhere"));
++        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe",
++            $"/d /c mklink /J \"{parent.FullName}\\000\" \"{target.FullName}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
++        p.WaitForExit();
++        Assert.Equal(0, p.ExitCode);
++        Assert.Throws<InvalidOperationException>(() => Q.Reserved());
++        Assert.Empty(target.GetFileSystemInfos());
++    }
++
+     [Theory]
+     [InlineData(true)]
+     [InlineData(false)]
+     public void An_interrupted_purge_can_finish_after_the_first_item_is_already_gone(bool restore)
+     {
+         Assert.SkipUnless(Environment.IsPrivilegedProcess, "╨╜╤Г╨╢╨╜╤Л ╨┐╤А╨░╨▓╨░ ╨░╨┤╨╝╨╕╨╜╨╕╤Б╤В╤А╨░╤В╨╛╤А╨░ ╨┤╨╗╤П ╨┐╤А╨╛╨▓╨╡╤А╨║╨╕ ╨╖╨░╨┐╨╕╤Б╨╕ NTFS");
+         Put("one", "first");
+         Put("two", "second");
+         var b = Q.Swallow(Of(Method.Quarantine, Aim("one"), Aim("two")), out _, stop: Stop);
+         Assert.Throws<OperationCanceledException>(() =>
+diff --git a/tools/Deployment.ps1 b/tools/Deployment.ps1
+index 5abf025..bf4f747 100644
+--- a/tools/Deployment.ps1
++++ b/tools/Deployment.ps1
+@@ -119,30 +119,43 @@ function Remove-GargantuaTask($tasks, [string]$exe) {
+     $user = [Security.Principal.WindowsIdentity]::GetCurrent()
+     $ids = $user.User.Value, $user.Name
+     if ($xml.Actions.ChildNodes.Count -ne 1 -or $xml.Actions.Exec.Command -ne $exe -or $xml.Actions.Exec.Arguments -ne '--tray' -or
+         $xml.Triggers.ChildNodes.Count -ne 1 -or $xml.Triggers.LogonTrigger.UserId -notin $ids -or $xml.Principals.Principal.UserId -notin $ids) {
+         Write-Warning '╨Ю╨┤╨╜╨╛╨╕╨╝╤С╨╜╨╜╨░╤П ╨╖╨░╨┤╨░╤З╨░ ╨┐╨╗╨░╨╜╨╕╤А╨╛╨▓╤Й╨╕╨║╨░ ╨┐╤А╨╕╨╜╨░╨┤╨╗╨╡╨╢╨╕╤В ╨┤╤А╤Г╨│╨╛╨╣ ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╨╡ ╨╕╨╗╨╕ ╨┐╨╛╨╗╤М╨╖╨╛╨▓╨░╤В╨╡╨╗╤О. ╨Ю╤Б╤В╨░╨▓╨╗╤П╤О ╨╡╤С ╨╜╨░ ╨╝╨╡╤Б╤В╨╡.'
+         return
+     }
+     $tasks.DeleteTask('Gargantua', 0)
+ }
+ 
++function Get-GargantuaVaults {
++    foreach ($drive in [IO.DriveInfo]::GetDrives()) {
++        if ($drive.DriveType -eq 'Fixed' -and $drive.IsReady -and $drive.DriveFormat -eq 'NTFS') {
++            [IO.Path]::Combine($drive.Name, '$Gargantua')
++        }
++    }
++}
++
+ function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links, $tasks) {
+     if (Test-InstallPath $state -Directory) {
+         $records = Join-Path $state 'quarantine'
+         if ((Test-InstallPath $records -Directory) -and [IO.Directory]::GetFileSystemEntries($records).Length) {
+             throw '╨Т ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨╡ ╨╛╤Б╤В╨░╨╗╨╕╤Б╤М ╨╛╨┐╨╕╤Б╨╕. ╨Я╤А╨╛╨▓╨╡╤А╤М╤В╨╡ ╤А╨░╨╖╨┤╨╡╨╗ ┬л╨Ш╨╖╨╗╤Г╤З╨╡╨╜╨╕╨╡┬╗ ╨╕ ╨▓╨╡╤А╨╜╨╕╤В╨╡ ╨╜╤Г╨╢╨╜╤Л╨╡ ╤Д╨░╨╣╨╗╤Л ╨┐╨╡╤А╨╡╨┤ ╤Г╨┤╨░╨╗╨╡╨╜╨╕╨╡╨╝ ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Л.'
+         }
+         foreach ($journal in 'quasar.json', 'quasar.json.new', 'quasar.json.new.new') {
+             if (Test-InstallPath (Join-Path $state $journal)) { throw '╨Ю╤Б╤В╨░╨╗╤Б╤П ╨╢╤Г╤А╨╜╨░╨╗ ╨║╨▓╨░╨╖╨░╤А╨░. ╨Ч╨░╨┐╤Г╤Б╤В╨╕╤В╨╡ ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Г ╨╕ ╨┤╨╛╨╢╨┤╨╕╤В╨╡╤Б╤М ╨▓╨╛╨╖╨▓╤А╨░╤В╨░ ╨╜╨░╤Б╤В╤А╨╛╨╡╨║.' }
+         }
+     }
++    foreach ($vault in Get-GargantuaVaults) {
++        if ((Test-InstallPath $vault -Directory) -and [IO.Directory]::GetFileSystemEntries($vault).Length) {
++            throw '╨е╤А╨░╨╜╨╕╨╗╨╕╤Й╨╡ ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░ ╨╜╨╡ ╨┐╤Г╤Б╤В╨╛. ╨б╨╛╤Е╤А╨░╨╜╨╕╤В╨╡ ╤Г╤Ж╨╡╨╗╨╡╨▓╤И╨╕╨╡ ╨┤╨░╨╜╨╜╤Л╨╡ ╨╕ ╨║╨╛╨┐╨╕╨╕ ╨╛╨┐╨╕╤Б╨╡╨╣ ╨┐╨╡╤А╨╡╨┤ ╤Г╨┤╨░╨╗╨╡╨╜╨╕╨╡╨╝ ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╤Л.'
++        }
++    }
+     $exe = Join-Path $target 'Gargantua.exe'
+     $items = @()
+     $exists = Test-InstallPath $target -Directory
+     if ($exists) {
+         foreach ($name in 'Gargantua.exe', 'WebView2Loader.dll') {
+             $path = Join-Path $target $name
+             if (Test-GargantuaFile $path) { $items += @{ Path = $path; Exists = $true } }
+         }
+     }
+     $shell = New-Object -ComObject WScript.Shell
+diff --git a/tools/check-install.ps1 b/tools/check-install.ps1
+index cfc560c..a522260 100644
+--- a/tools/check-install.ps1
++++ b/tools/check-install.ps1
+@@ -12,20 +12,21 @@ $shell = New-Object -ComObject WScript.Shell
+ $root = Join-Path ([IO.Path]::GetTempPath()) "opencode\gargantua-check-$([guid]::NewGuid().ToString('N'))"
+ $passed = 0
+ $problems = @()
+ 
+ function Assert([bool]$ok, [string]$why) { if (-not $ok) { throw $why } }
+ function Refuses([scriptblock]$action) {
+     try { & $action } catch { return }
+     throw '╨Т╨╝╨╡╤Б╤В╨╛ ╨╛╤В╨║╨░╨╖╨░ ╨╛╨┐╨╡╤А╨░╤Ж╨╕╤П ╨╖╨░╨▓╨╡╤А╤И╨╕╨╗╨░╤Б╤М ╤Г╤Б╨┐╨╡╤И╨╜╨╛'
+ }
+ function Setup { Install-GargantuaFiles $source $target $links }
++function Get-GargantuaVaults { "$base\`$Gargantua" }
+ function Uninstall { Remove-GargantuaFiles $state $target $links $tasks }
+ function Fingerprint {
+     foreach ($path in @($exe, $loader) + $links) { (Get-FileHash -LiteralPath $path -ErrorAction Stop).Hash }
+ }
+ function Unchanged { Assert (((Fingerprint) -join ',') -eq $before) '╨Ш╨╖╨╝╨╡╨╜╨╕╨╗╨░╤Б╤М ╤Г╤Б╤В╨░╨╜╨╛╨▓╨╗╨╡╨╜╨╜╨░╤П ╨▓╨╡╤А╤Б╨╕╤П' }
+ function AnotherBuild {
+     foreach ($name in $names) { [IO.File]::AppendAllText("$source\$name", 'second build') }
+ }
+ 
+ function Check([string]$title, [scriptblock]$action) {
+@@ -128,20 +129,55 @@ try {
+         try {
+             Refuses { Uninstall }
+             Unchanged
+         } finally { [IO.Directory]::Delete($jump) }
+     }
+     Check '╨С╨╡╨╖ ╨┐╨░╨┐╨║╨╕ ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░' {
+         [IO.Directory]::Delete("$state\quarantine")
+         Uninstall
+         Assert (-not (Test-Path -LiteralPath $target)) '╨Э╨╡╨╗╤М╨╖╤П ╤Г╨┤╨░╨╗╨╕╤В╤М ╨▒╨╡╨╖ ╨║╨░╤А╨░╨╜╤В╨╕╨╜╨░'
+     }
++    Check '╨С╨╡╨╖ ╨┐╨░╨┐╨║╨╕ ╤Б╨╛╤Б╤В╨╛╤П╨╜╨╕╤П ╨╕ ╤Б ╨┐╤Г╤Б╤В╤Л╨╝ ╤Е╤А╨░╨╜╨╕╨╗╨╕╤Й╨╡╨╝' {
++        [void][IO.Directory]::CreateDirectory((Get-GargantuaVaults))
++        [IO.Directory]::Move($state, "$base\saved")
++        try {
++            Uninstall
++            Assert (-not (Test-Path -LiteralPath $target)) '╨Э╨╡╨╗╤М╨╖╤П ╤Г╨┤╨░╨╗╨╕╤В╤М ╨▒╨╡╨╖ ╤Б╨╛╤Б╤В╨╛╤П╨╜╨╕╤П'
++        } finally { [IO.Directory]::Move("$base\saved", $state) }
++    }
++    foreach ($missing in 'state', 'quarantine') {
++        Check "╨б╨║╤А╤Л╤В╤Л╨╡ ╨╛╤Б╤В╨░╤В╨║╨╕ ╨▒╨╡╨╖ $missing" {
++            $vault = Get-GargantuaVaults
++            [void][IO.Directory]::CreateDirectory("$vault\batch\000")
++            [IO.File]::SetAttributes("$vault\batch", 'Hidden')
++            [IO.File]::WriteAllText("$vault\batch\000\000", 'saved')
++            $tasks.Current = $ours
++            $folder = if ($missing -eq 'state') { $state } else { "$state\quarantine" }
++            [IO.Directory]::Move($folder, "$base\saved")
++            try {
++                Refuses { Uninstall }
++                Unchanged
++                Assert ($tasks.Current -eq $ours) '╨Ш╨╖╨╝╨╡╨╜╨╕╨╗╨░╤Б╤М ╨╖╨░╨┤╨░╤З╨░'
++                Assert ([IO.File]::ReadAllText("$vault\batch\000\000") -eq 'saved') '╨Я╨╛╤В╨╡╤А╤П╨╜╤Л ╨┤╨░╨╜╨╜╤Л╨╡'
++            } finally { [IO.Directory]::Move("$base\saved", $folder) }
++        }
++    }
++    Check '╨Я╨╡╤А╨╡╤Е╨╛╨┤ ╨▓╨╝╨╡╤Б╤В╨╛ ╤Е╤А╨░╨╜╨╕╨╗╨╕╤Й╨░' {
++        $vault = Get-GargantuaVaults
++        [void][IO.Directory]::CreateDirectory("$base\empty")
++        [void](New-Item -ItemType Junction -Path $vault -Target "$base\empty")
++        try {
++            Refuses { Uninstall }
++            Unchanged
++            Assert ([IO.Directory]::Exists("$base\empty")) '╨Я╨╛╤В╨╡╤А╤П╨╜╨░ ╤Ж╨╡╨╗╤М ╨┐╨╡╤А╨╡╤Е╨╛╨┤╨░'
++        } finally { [IO.Directory]::Delete($vault) }
++    }
+     Check '╨Я╨╗╨░╨╜╨╕╤А╨╛╨▓╤Й╨╕╨║ ╨╜╨╡ ╨╛╤В╨▓╨╡╤З╨░╨╡╤В' {
+         $tasks.ErrorOnRead = $true
+         Refuses { Uninstall }
+         Unchanged
+     }
+     Check '╨Я╨╗╨░╨╜╨╕╤А╨╛╨▓╤Й╨╕╨║ ╨╛╤В╨║╨░╨╖╨░╨╗ ╨▓ ╤Г╨┤╨░╨╗╨╡╨╜╨╕╨╕' {
+         $tasks.Current = $ours
+         $tasks.Refuse = $true
+         Refuses { Uninstall }
+         Unchanged

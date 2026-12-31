@@ -1,0 +1,275 @@
+﻿5ac267a Сохранять описи до подтверждения удаления всех пропавших потомков
+ src/Gargantua.Core/Devour/Quarantine.cs       |  30 +++++--
+ tests/Gargantua.Tests/Devour/ManifestTests.cs | 122 ++++++++++++++++++++++++++
+ 2 files changed, 147 insertions(+), 5 deletions(-)
+diff --git a/src/Gargantua.Core/Devour/Quarantine.cs b/src/Gargantua.Core/Devour/Quarantine.cs
+index 7c9087d..2a107f6 100644
+--- a/src/Gargantua.Core/Devour/Quarantine.cs
++++ b/src/Gargantua.Core/Devour/Quarantine.cs
+@@ -1,15 +1,16 @@
+ using System.Collections.Concurrent;
+ using System.Security.Cryptography;
+ using System.Text.Json;
+ using System.Text.Json.Serialization;
+ using Gargantua.Core.Junk;
++using Gargantua.Core.Volume;
+ 
+ namespace Gargantua.Core.Devour;
+ 
+ public sealed record Held(string From, string At, bool IsDir, long Bytes, int Files)
+ {
+     [JsonInclude] internal Dictionary<string, FileStamp>? Snapshot { get; init; }
+     [JsonInclude] internal string? Twin { get; init; }
+     [JsonInclude] internal string[]? Unpacked { get; init; }
+ }
+ 
+@@ -321,22 +322,40 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+     }
+ 
+     static bool SameObject(FileStamp was, FileStamp now) => was.Volume == now.Volume && was.Id == now.Id && was.Link == now.Link;
+ 
+     static bool MissingTarget(string path)
+     {
+         try { using var h = FileTree.Open(path); return false; }
+         catch (IOException e) when (e.HResult == unchecked((int)0x80070002)) { return true; }
+     }
+ 
+-    static bool AlreadyPurged(Batch batch, Held item) =>
+-        batch.Partial && item.Snapshot is { } snapshot && FileTree.ConfirmGone(item.At, snapshot[""]);
++    static bool AlreadyPurged(Batch batch, Held item, CancellationToken stop = default)
++    {
++        if (!batch.Partial || item.Snapshot is not { } snapshot || !FileTree.ConfirmGone(item.At, snapshot[""])) return false;
++        CheckMissing(item.At, snapshot, null, stop);
++        return true;
++    }
++
++    static void CheckMissing(string root, Dictionary<string, FileStamp> snapshot,
++        Dictionary<string, FileStamp>? current, CancellationToken stop)
++    {
++        // Корень проверен отдельно. Ключи описи служат только для сравнения, не для открытия путей.
++        foreach (var (key, was) in snapshot)
++        {
++            stop.ThrowIfCancellationRequested();
++            if (key.Length == 0 || current?.ContainsKey(key) == true) continue;
++            if (!MftReader.ConfirmedAbsent(root[0], was.Volume, was.Id))
++                throw new IOException("не удалось подтвердить удаление вложенного объекта, опись сохранена");
++        }
++        stop.ThrowIfCancellationRequested();
++    }
+ 
+     public Tally Purge(string id, Action<string, long>? onGone = null, CancellationToken stop = default, string? revision = null)
+     {
+         var total = new Tally();
+         if (!Active.TryAdd(Records, 0)) { total.Skip(id, Busy); return total; }
+         try
+         {
+             var incomplete = false;
+             var batch = List(() => incomplete = true).FirstOrDefault(b => b.Id == id);
+             if (batch is null || incomplete) { total.Skip(id, "описи недоступны или расходятся, удаление приостановлено"); return total; }
+@@ -350,23 +369,23 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+             var marked = Save(batch with { Partial = true });
+             try
+             {
+                 foreach (var item in batch.Items)
+                 {
+                     stop.ThrowIfCancellationRequested();
+                     IDisposable? saved = null;
+                     try
+                     {
+                         saved = FileTree.PinParents(item.At);
+-                        if (AlreadyPurged(batch, item)) { gone.Add(item.At); continue; }
++                        if (AlreadyPurged(batch, item, stop)) { gone.Add(item.At); continue; }
+                         var current = FileTree.Inspect(item.At, stop, verifyStreams: true);
+-                        CheckStored(item, current, batch.Partial);
++                        CheckStored(item, current, batch.Partial, stop);
+                         var t = new Target(item.At, item.IsDir, item.Bytes, item.Files, 0, 0)
+                             { Twin = item.Twin, Unpacked = item.Unpacked, Snapshot = current };
+                         var skipped = total.SkippedCount;
+                         remover.EraseRecorded(t, total, new PathGuard.Portion(VaultFor(item.From), id));
+                         if (total.SkippedCount == skipped) gone.Add(item.At);
+                     }
+                     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                     {
+                         total.Skip(item.From, saved is null ? e.Message : Remover.Reason(e, item.At));
+                     }
+@@ -376,31 +395,32 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+             finally
+             {
+                 var left = batch.Items.Where(i => !gone.Contains(i.At)).ToArray();
+                 if (Finish(marked, Remaining(batch, left) with { Partial = batch.Partial || total.Files > 0 }) is null) total.Skip(id, Changed);
+             }
+             return total;
+         }
+         finally { Active.TryRemove(Records, out _); }
+     }
+ 
+-    static void CheckStored(Held item, Dictionary<string, FileStamp> current, bool partial)
++    static void CheckStored(Held item, Dictionary<string, FileStamp> current, bool partial, CancellationToken stop)
+     {
+         if (item.Snapshot is not { } snapshot) throw new IOException("старая опись без номеров файлов: сначала восстановите порцию");
+         if (!partial && snapshot.Count != current.Count) throw FileTree.Changed();
+         foreach (var (path, now) in current)
+         {
+             if (!snapshot.TryGetValue(path, out var was)) throw FileTree.Changed();
+             // При частичном удалении метаданные каталогов меняются вместе с их содержимым.
+             if (partial && now.Size < 0) was = was with { Changed = now.Changed };
+             if (was != now) throw FileTree.Changed();
+         }
++        if (partial && snapshot.Count != current.Count) CheckMissing(item.At, snapshot, current, stop);
+     }
+ 
+     static Batch Remaining(Batch batch, IReadOnlyList<Held> items) => batch with
+         { Items = items, Bytes = Math.Min(batch.Bytes, items.Sum(i => i.Bytes)), Files = items.Sum(i => i.Files) };
+ 
+     Batch Save(Batch batch)
+     {
+         var data = JsonSerializer.SerializeToUtf8Bytes(batch, Json);
+         var path = Record(batch.Id);
+         using var parents = FileTree.PinParents(path, create: true);
+diff --git a/tests/Gargantua.Tests/Devour/ManifestTests.cs b/tests/Gargantua.Tests/Devour/ManifestTests.cs
+index 9750549..e4580a2 100644
+--- a/tests/Gargantua.Tests/Devour/ManifestTests.cs
++++ b/tests/Gargantua.Tests/Devour/ManifestTests.cs
+@@ -220,20 +220,142 @@ public class ManifestTests : OnDisk
+             var done = Q.Purge(b.Id, stop: Stop);
+             Assert.Equal(1, done.Files);
+             Assert.Equal(6, done.Bytes);
+             Assert.Empty(done.Skipped);
+         }
+         Assert.False(File.Exists(At("one")));
+         Assert.Empty(Q.List());
+         Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
+     }
+ 
++    (Batch Batch, string Folder, string[] Left) InterruptTree()
++    {
++        Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
++        foreach (var name in new[] { "one", "two", "three" }) Put(@"tree\sub\" + name, name);
++        var b = Q.Swallow(Of(Method.Quarantine, Aim("tree")), out _, stop: Stop);
++        Assert.Throws<OperationCanceledException>(() =>
++            Q.Purge(b.Id, (_, _) => throw new OperationCanceledException(Stop), Stop));
++        var saved = Assert.Single(Q.List());
++        Assert.True(saved.Partial);
++        var folder = Path.Combine(Assert.Single(saved.Items).At, "sub");
++        var left = Directory.GetFiles(folder);
++        Assert.Equal(2, left.Length);
++        return (saved, folder, left);
++    }
++
++    void AssertRetained(Batch b)
++    {
++        Assert.True(File.Exists(Record(b)));
++        Assert.True(File.Exists(Record(b) + ".bak"));
++        var saved = Assert.Single(Q.List());
++        Assert.Equal(b.Id, saved.Id);
++        Assert.True(saved.Partial);
++        Assert.Single(saved.Items);
++    }
++
++    [Theory]
++    [InlineData(false, false)]
++    [InlineData(true, false)]
++    [InlineData(true, true)]
++    public void A_moved_descendant_prevents_writing_off_an_interrupted_tree(bool removeRoot, bool restore)
++    {
++        var (b, folder, left) = InterruptTree();
++        var item = b.Items[0];
++        var name = Path.GetFileName(left[0]);
++        var original = item.Snapshot![@"sub\" + name];
++        File.Move(left[0], At("kept"));
++        if (removeRoot)
++        {
++            File.Delete(left[1]);
++            Directory.Delete(folder);
++            Directory.Delete(item.At);
++        }
++
++        if (restore)
++        {
++            var back = Q.Restore(b.Id);
++            Assert.Equal(0, back.Returned);
++            Assert.Contains(back.Failed, s => s.Path == item.From);
++        }
++        else
++        {
++            var done = Q.Purge(b.Id, stop: Stop);
++            Assert.Equal(0, done.Files);
++            Assert.Single(done.Skipped);
++        }
++        AssertRetained(b);
++        Assert.Equal(name, File.ReadAllText(At("kept")));
++        var kept = FileTree.Inspect(At("kept"), Stop)[""];
++        Assert.Equal((original.Volume, original.Id), (kept.Volume, kept.Id));
++        if (removeRoot)
++        {
++            File.Delete(At("kept"));
++            Assert.Empty(Q.Purge(b.Id, stop: Stop).Skipped);
++        }
++        else
++        {
++            Assert.Equal(Path.GetFileName(left[1]), File.ReadAllText(left[1]));
++            var back = Q.Restore(b.Id);
++            Assert.Equal(1, back.Returned);
++            Assert.Contains("прервано", Assert.Single(back.Failed).Reason);
++            Assert.Equal(Path.GetFileName(left[1]), File.ReadAllText(At(@"tree\sub\" + Path.GetFileName(left[1]))));
++            Assert.Equal(name, File.ReadAllText(At("kept")));
++        }
++        Assert.Empty(Q.List());
++        Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
++    }
++
++    [Theory]
++    [InlineData(false, false)]
++    [InlineData(true, false)]
++    [InlineData(true, true)]
++    public void Confirmed_losses_allow_finishing_an_interrupted_tree(bool removeRoot, bool restore)
++    {
++        var (b, folder, left) = InterruptTree();
++        if (removeRoot)
++        {
++            foreach (var file in left) File.Delete(file);
++            Directory.Delete(folder);
++            Directory.Delete(b.Items[0].At);
++        }
++        if (restore)
++        {
++            var back = Q.Restore(b.Id);
++            Assert.Equal(0, back.Returned);
++            Assert.Contains("прервано", Assert.Single(back.Failed).Reason);
++        }
++        else
++        {
++            var done = Q.Purge(b.Id, stop: Stop);
++            Assert.Equal(removeRoot ? 0 : 2, done.Files);
++            Assert.Empty(done.Skipped);
++        }
++        Assert.False(Directory.Exists(b.Items[0].At));
++        Assert.Empty(Q.List());
++        Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
++    }
++
++    [Fact]
++    public void A_missing_nested_folder_must_itself_be_gone_before_retry()
++    {
++        var (b, folder, left) = InterruptTree();
++        foreach (var file in left) File.Delete(file);
++        Directory.Move(folder, At("kept"));
++        Assert.Single(Q.Purge(b.Id, stop: Stop).Skipped);
++        AssertRetained(b);
++        Assert.True(Directory.Exists(b.Items[0].At));
++        Directory.Delete(At("kept"));
++        Assert.Empty(Q.Purge(b.Id, stop: Stop).Skipped);
++        Assert.False(Directory.Exists(b.Items[0].At));
++        Assert.Empty(Q.List());
++    }
++
+     [Theory]
+     [InlineData("moved", true)]
+     [InlineData("moved", false)]
+     [InlineData("offline", true)]
+     [InlineData("offline", false)]
+     [InlineData("volume", true)]
+     [InlineData("volume", false)]
+     public void A_missing_path_is_not_proof_of_completed_purge(string reason, bool restore)
+     {
+         var b = Store();

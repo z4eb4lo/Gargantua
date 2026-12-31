@@ -1,0 +1,174 @@
+﻿0987d81 Сохранять признак частичного удаления после удаления только каталогов
+ src/Gargantua.Core/Devour/Quarantine.cs       |  4 ++-
+ src/Gargantua.Core/Devour/Remover.cs          |  5 ++-
+ tests/Gargantua.Tests/Devour/ManifestTests.cs | 52 +++++++++++++++++++++++++++
+ 3 files changed, 59 insertions(+), 2 deletions(-)
+diff --git a/src/Gargantua.Core/Devour/Quarantine.cs b/src/Gargantua.Core/Devour/Quarantine.cs
+index 2a107f6..925e990 100644
+--- a/src/Gargantua.Core/Devour/Quarantine.cs
++++ b/src/Gargantua.Core/Devour/Quarantine.cs
+@@ -388,33 +388,35 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+                     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                     {
+                         total.Skip(item.From, saved is null ? e.Message : Remover.Reason(e, item.At));
+                     }
+                     finally { saved?.Dispose(); }
+                 }
+             }
+             finally
+             {
+                 var left = batch.Items.Where(i => !gone.Contains(i.At)).ToArray();
+-                if (Finish(marked, Remaining(batch, left) with { Partial = batch.Partial || total.Files > 0 }) is null) total.Skip(id, Changed);
++                var partial = batch.Partial || total.Files > 0 || remover.RemovedDirectory;
++                if (Finish(marked, Remaining(batch, left) with { Partial = partial }) is null) total.Skip(id, Changed);
+             }
+             return total;
+         }
+         finally { Active.TryRemove(Records, out _); }
+     }
+ 
+     static void CheckStored(Held item, Dictionary<string, FileStamp> current, bool partial, CancellationToken stop)
+     {
+         if (item.Snapshot is not { } snapshot) throw new IOException("старая опись без номеров файлов: сначала восстановите порцию");
+         if (!partial && snapshot.Count != current.Count) throw FileTree.Changed();
+         foreach (var (path, now) in current)
+         {
++            stop.ThrowIfCancellationRequested();
+             if (!snapshot.TryGetValue(path, out var was)) throw FileTree.Changed();
+             // При частичном удалении метаданные каталогов меняются вместе с их содержимым.
+             if (partial && now.Size < 0) was = was with { Changed = now.Changed };
+             if (was != now) throw FileTree.Changed();
+         }
+         if (partial && snapshot.Count != current.Count) CheckMissing(item.At, snapshot, current, stop);
+     }
+ 
+     static Batch Remaining(Batch batch, IReadOnlyList<Held> items) => batch with
+         { Items = items, Bytes = Math.Min(batch.Bytes, items.Sum(i => i.Bytes)), Files = items.Sum(i => i.Files) };
+diff --git a/src/Gargantua.Core/Devour/Remover.cs b/src/Gargantua.Core/Devour/Remover.cs
+index e72acd2..83529ac 100644
+--- a/src/Gargantua.Core/Devour/Remover.cs
++++ b/src/Gargantua.Core/Devour/Remover.cs
+@@ -23,20 +23,22 @@ public sealed class Tally
+     public void Skip(string path, string reason)
+     {
+         Interlocked.Increment(ref _skipped);
+         lock (_gate) if (Skipped.Count < KeepReasons) Skipped.Add(new(path, reason));
+     }
+ }
+ 
+ /// Удаляет насовсем. Живое не трогает: занятое, изменившееся после скана и всё, что лежит за ссылками.
+ public sealed class Remover(DateTime scannedAt, Action<string, long>? onGone = null, CancellationToken stop = default)
+ {
++    internal bool RemovedDirectory { get; private set; }
++
+     public Tally Delete(Target target, Tally? tally = null)
+     {
+         tally ??= new();
+         if (!PathGuard.Allows(target.Path)) { tally.Skip(target.Path, "защищённое место"); return tally; }
+         try
+         {
+             using var parents = FileTree.PinParents(target.Path);
+             FileTree.Verify(target, scannedAt, stop);
+             EraseRecorded(target, tally, null);
+         }
+@@ -68,21 +70,22 @@ public sealed class Remover(DateTime scannedAt, Action<string, long>? onGone = n
+                     if (FileTree.Read(h, out var links, scannedAt) != expected) throw FileTree.Changed();
+                     if (!dir && links > 1) throw new IOException("у файла есть другие жёсткие ссылки");
+                     if (dir && !expected.Link)
+                     {
+                         var empty = true;
+                         foreach (var child in children[relative]) empty &= Remove(child);
+                         if (!empty) return false;
+                     }
+                     FileTree.Unlink(h);
+                 }
+-                if (!dir)
++                if (dir) RemovedDirectory = true;
++                else
+                 {
+                     tally.Gone(expected.Size);
+                     onGone?.Invoke(path, expected.Size);
+                 }
+                 return true;
+             }
+             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+             {
+                 tally.Skip(path, Reason(e, path));
+                 return false;
+diff --git a/tests/Gargantua.Tests/Devour/ManifestTests.cs b/tests/Gargantua.Tests/Devour/ManifestTests.cs
+index e4580a2..375a1fd 100644
+--- a/tests/Gargantua.Tests/Devour/ManifestTests.cs
++++ b/tests/Gargantua.Tests/Devour/ManifestTests.cs
+@@ -220,20 +220,72 @@ public class ManifestTests : OnDisk
+             var done = Q.Purge(b.Id, stop: Stop);
+             Assert.Equal(1, done.Files);
+             Assert.Equal(6, done.Bytes);
+             Assert.Empty(done.Skipped);
+         }
+         Assert.False(File.Exists(At("one")));
+         Assert.Empty(Q.List());
+         Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
+     }
+ 
++    [Theory]
++    [InlineData("folders", false)]
++    [InlineData("folders", true)]
++    [InlineData("none", false)]
++    [InlineData("none", true)]
++    [InlineData("zero", false)]
++    [InlineData("zero", true)]
++    public void Purge_records_actual_losses_even_when_no_bytes_were_removed(string extra, bool restore)
++    {
++        if (!restore && extra != "none")
++            Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
++        Put(@"tree\held", "x");
++        if (extra == "folders") Directory.CreateDirectory(At(@"tree\empty\nested"));
++        if (extra == "zero") Put(@"tree\zero", "");
++        var b = Q.Swallow(Of(Method.Quarantine, Aim("tree")), out _, stop: Stop);
++        var root = Assert.Single(b.Items).At;
++        var held = Path.Combine(root, "held");
++        var callbacks = new List<(string, long)>();
++        using (File.Open(held, FileMode.Open, FileAccess.Read, FileShare.Read))
++        {
++            var first = Q.Purge(b.Id, (path, bytes) => callbacks.Add((path, bytes)), Stop);
++            Assert.Equal((extra == "zero" ? 1 : 0, 0L, 1), (first.Files, first.Bytes, first.SkippedCount));
++            Assert.Equal(held, Assert.Single(first.Skipped).Path);
++            if (extra == "zero") Assert.Equal((Path.Combine(root, "zero"), 0L), Assert.Single(callbacks));
++            else Assert.Empty(callbacks);
++        }
++        Assert.Equal(held, Assert.Single(Directory.GetFileSystemEntries(root)));
++        Assert.Equal("x", File.ReadAllText(held));
++        Assert.Equal(File.ReadAllBytes(Record(b)), File.ReadAllBytes(Record(b) + ".bak"));
++        var saved = Assert.Single(Q.List());
++        Assert.Equal(root, Assert.Single(saved.Items).At);
++        var partial = extra != "none";
++        if (restore)
++        {
++            var back = Q.Restore(b.Id, saved.Revision);
++            Assert.Equal(1, back.Returned);
++            Assert.Equal("x", File.ReadAllText(At(@"tree\held")));
++            Assert.Equal((partial, partial ? 1 : 0), (saved.Partial, back.Failed.Count));
++            if (partial) Assert.Contains("прервано", Assert.Single(back.Failed).Reason);
++        }
++        else
++        {
++            callbacks.Clear();
++            var done = Q.Purge(b.Id, (path, bytes) => callbacks.Add((path, bytes)), Stop, saved.Revision);
++            Assert.Equal((partial, 1, 1L, 0), (saved.Partial, done.Files, done.Bytes, done.SkippedCount));
++            Assert.Equal((held, 1L), Assert.Single(callbacks));
++        }
++        Assert.False(Directory.Exists(root));
++        Assert.Empty(Q.List());
++        Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
++    }
++
+     (Batch Batch, string Folder, string[] Left) InterruptTree()
+     {
+         Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
+         foreach (var name in new[] { "one", "two", "three" }) Put(@"tree\sub\" + name, name);
+         var b = Q.Swallow(Of(Method.Quarantine, Aim("tree")), out _, stop: Stop);
+         Assert.Throws<OperationCanceledException>(() =>
+             Q.Purge(b.Id, (_, _) => throw new OperationCanceledException(Stop), Stop));
+         var saved = Assert.Single(Q.List());
+         Assert.True(saved.Partial);
+         var folder = Path.Combine(Assert.Single(saved.Items).At, "sub");

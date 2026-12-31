@@ -1,0 +1,165 @@
+﻿c58cb95 Исправить чтение нескольких владельцев файла и сверять время запуска по снимку
+
+ src/Gargantua.Core/Devour/Remover.cs        | 23 +++++++----
+ tests/Gargantua.Tests/Devour/DevourTests.cs | 63 +++++++++++++++++++++++++++++
+ 2 files changed, 78 insertions(+), 8 deletions(-)
+
+diff --git a/src/Gargantua.Core/Devour/Remover.cs b/src/Gargantua.Core/Devour/Remover.cs
+index fde5f86..e72acd2 100644
+--- a/src/Gargantua.Core/Devour/Remover.cs
++++ b/src/Gargantua.Core/Devour/Remover.cs
+@@ -99,51 +99,58 @@ public sealed class Remover(DateTime scannedAt, Action<string, long>? onGone = n
+     }
+ }
+ 
+ /// Кто держит файл открытым, по данным диспетчера перезапуска Windows.
+ public static unsafe partial class FileOwners
+ {
+     [StructLayout(LayoutKind.Sequential)]
+     struct RmProcess
+     {
+         public int Id;
+-        public long Started;
++        public uint StartedLow, StartedHigh; // FILETIME выровнен по 4 байтам, шаг RM_PROCESS_INFO — 668.
+         public fixed char Name[256];
+         public fixed char Service[64];
+         public int Type, Status, Session, Restartable;
+     }
+ 
+     [LibraryImport("rstrtmgr", StringMarshalling = StringMarshalling.Utf16)]
+     private static partial int RmStartSession(out uint session, int flags, char* key);
+ 
+     [LibraryImport("rstrtmgr")]
+     private static partial int RmEndSession(uint session);
+ 
+     [LibraryImport("rstrtmgr", StringMarshalling = StringMarshalling.Utf16)]
+     private static partial int RmRegisterResources(uint session, uint files, string[]? names, uint apps, nint ids, uint services, string[]? serviceNames);
+ 
+     [LibraryImport("rstrtmgr")]
+     private static partial int RmGetList(uint session, out uint needed, ref uint count, RmProcess* list, out uint reason);
+ 
+     public static IReadOnlyList<string> Of(string path)
++    {
++        try { return Query(path); }
++        catch (Exception) { return []; } // Сбой диагностики не должен прерывать очистку.
++    }
++
++    static IReadOnlyList<string> Query(string path)
+     {
+         if (!File.Exists(path)) return [];
+         var key = stackalloc char[33];
+         if (RmStartSession(out var session, 0, key) != 0) return [];
+         try
+         {
+             if (RmRegisterResources(session, 1, [path], 0, 0, 0, null) != 0) return [];
+             const int max = 8;
+             var list = stackalloc RmProcess[max];
+             uint count = max;
+-            if (RmGetList(session, out _, ref count, list, out _) != 0) return [];
+-            var names = new List<string>();
++            if (RmGetList(session, out _, ref count, list, out _) != 0 || count == 0) return [];
++            var owners = new (int Id, long StartTicks)[count];
+             for (var i = 0; i < count; i++)
+-            {
+-                try { using var p = System.Diagnostics.Process.GetProcessById(list[i].Id); names.Add(p.ProcessName); }
+-                catch (ArgumentException) { }
+-            }
+-            return [.. names.Distinct()];
++                owners[i] = (list[i].Id, ((long)list[i].StartedHigh << 32) | list[i].StartedLow);
++            return Names(owners, Platform.ProcessList.Snapshot());
+         }
+         finally { RmEndSession(session); }
+     }
++
++    internal static IReadOnlyList<string> Names(IEnumerable<(int Id, long StartTicks)> owners, IEnumerable<Platform.ProcessInfo> snapshot)
++        => [.. owners.Join(snapshot, o => o, p => (p.Id, p.StartTicks), (_, p) => p.ShortName)
++            .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase)];
+ }
+diff --git a/tests/Gargantua.Tests/Devour/DevourTests.cs b/tests/Gargantua.Tests/Devour/DevourTests.cs
+index 544664b..1d03113 100644
+--- a/tests/Gargantua.Tests/Devour/DevourTests.cs
++++ b/tests/Gargantua.Tests/Devour/DevourTests.cs
+@@ -194,20 +194,83 @@ public class RemoverTests : OnDisk
+         var r = Remover.Delete(Aim("junk"));
+ 
+         Assert.False(File.Exists(At(@"junk\free.bin")));
+         Assert.True(File.Exists(At(@"junk\busy.bin")));
+         var skip = Assert.Single(r.Skipped);
+         Assert.Equal(At(@"junk\busy.bin"), skip.Path);
+         Assert.Contains(Process.GetCurrentProcess().ProcessName, skip.Reason, StringComparison.OrdinalIgnoreCase);
+         Assert.Equal(1, r.Files);
+     }
+ 
++    [Fact]
++    public async Task Busy_file_reports_both_readers_without_counting_a_deletion()
++    {
++        var path = Put("busy.bin", "цел");
++        using var busy = File.OpenRead(path);
++        const string script = """
++            $ErrorActionPreference = 'Stop'
++            $file = [IO.File]::OpenRead($env:GARGANTUA_BUSY_FILE)
++            try {
++                [Console]::WriteLine('ready')
++                $null = [Console]::ReadLine()
++            } finally { $file.Dispose() }
++            """;
++        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
++        {
++            ArgumentList = { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script },
++            Environment = { ["GARGANTUA_BUSY_FILE"] = path },
++            UseShellExecute = false, CreateNoWindow = true,
++            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
++        };
++        using var reader = Process.Start(start)!;
++        try
++        {
++            Assert.Equal("ready", await reader.StandardOutput.ReadLineAsync(Stop).AsTask().WaitAsync(TimeSpan.FromSeconds(15), Stop));
++            var r = Remover.Delete(Aim("busy.bin"));
++            var skip = Assert.Single(r.Skipped);
++            Assert.Equal(path, skip.Path);
++            Assert.Equal(0, r.Files);
++            Assert.Equal(0, r.Bytes);
++            Assert.Equal("цел", File.ReadAllText(path));
++            using var self = Process.GetCurrentProcess();
++            Assert.Contains(self.ProcessName, skip.Reason, StringComparison.OrdinalIgnoreCase);
++            Assert.Contains("powershell", skip.Reason, StringComparison.OrdinalIgnoreCase);
++        }
++        finally
++        {
++            reader.StandardInput.Close();
++            if (!reader.WaitForExit(5000))
++            {
++                reader.Kill();
++                Assert.True(reader.WaitForExit(5000));
++            }
++            Assert.Equal(0, reader.ExitCode);
++        }
++    }
++
++    [Fact]
++    public void Reused_pid_does_not_identify_a_new_process_as_the_owner()
++    {
++        var names = FileOwners.Names([(42, 100)], [new(42, 0, "other.exe", 0, 0, 0, 101, 1, 0, null)]);
++        Assert.Empty(names);
++    }
++
++    [Fact]
++    public void Owners_with_the_same_short_name_ignore_case()
++    {
++        var names = FileOwners.Names([(42, 100), (43, 101)], [
++            new(42, 0, "Reader.exe", 0, 0, 0, 100, 1, 0, null),
++            new(43, 0, "READER.EXE", 0, 0, 0, 101, 1, 0, null)
++        ]);
++        Assert.Equal("Reader", Assert.Single(names));
++    }
++
+     [Fact]
+     public void One_recent_file_protects_the_whole_directory()
+     {
+         Put(@"junk\old.bin");
+         Put(@"junk\new.bin", written: DateTime.UtcNow);
+ 
+         Remover.Delete(Aim("junk"));
+ 
+         Assert.True(File.Exists(At(@"junk\new.bin")));
+         Assert.True(File.Exists(At(@"junk\old.bin")));

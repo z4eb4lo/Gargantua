@@ -1,0 +1,106 @@
+﻿param(
+    [Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{40}$')][string]$Revision,
+    [Parameter(Mandatory=$true)][ValidatePattern('^[a-z0-9-]+$')][string]$Run,
+    [Parameter(Mandatory=$true)][ValidateSet('Length','Mouse','Keyboard','Layout','Dial','Time','Panels','Input','Report')][string[]]$Mode,
+    [ValidateSet('1084','1704','2560')][string[]]$Widths=@('1084','1704','2560'),
+    [ValidateSet('regular','far','flat')][string[]]$Views=@('regular','far','flat'),
+    [ValidateSet('initial','focus','hover')][string[]]$Interactions=@('initial','focus','hover'),
+    [switch]$Plan
+)
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+if ((Get-Location).Path -cne 'C:\Users\user\Gargantua' -or $PSScriptRoot -cne 'D:\AppCaches-user\Temp\opencode\live7f246') {throw 'Expected test lab and project root'}
+$dir='.superpowers\sdd\2026-12-29-gargantua'
+$pics=Join-Path $PSScriptRoot 'contrast-study'
+$sizes=@{'1084'=692;'1704'=1032;'2560'=1440}
+$scripts=@{
+    'arc-length'='03AE6D13DE38A5162607AF0211C26E7B8D1AF0A44DC1F87122C70613611C6254'
+    'arc-study'='807D48AC654C95127157C44379051F6533261823E8D2379C150D079924E97E13'
+    'center-study'='AA1C384F0A6E467B58E2513021844B3223A0F45811E26FBCBC1C6B846BB2835C'
+    'legibility'='F18E1D395E55819CE9B0EB83C77E0E2B24FB24254AD5DBE3F54DA86A19EE543A'
+    'report-geometry'='A72D64EDE69FD53F8858D9C2C46F7FD35781EC62211A44398EF0A65AAB5A46F8'
+    'focus-review'='8A8EE6FFDBA4268F726A13635FB3C6803DBF9B8894231DD3B4AE558507824035'
+    'focus-input'='E573B2F544AC7EE9DEDAE2FCFF2A486806C862D6B4474B81FC2FA11A8FD2EAA2'
+}
+function Check-Scene {
+    & "$PSScriptRoot\ReadState\bin\Release\net10.0-windows\ReadState.exe" idle
+    if ($LASTEXITCODE) {throw 'Game or pending change'}
+    if ((git branch --show-current) -cne 'gargantua-release') {throw 'Wrong branch'}
+    git --no-pager diff --quiet "$Revision" -- ui tools/shot.mjs
+    if ($LASTEXITCODE) {throw 'Scene code changed'}
+    $chrome=Get-CimInstance Win32_Process -Filter 'ProcessId=420'
+    if ($chrome.Name -ne 'chrome.exe' -or $chrome.ParentProcessId -ne 13664 -or $chrome.CommandLine -notmatch '--remote-debugging-port=9333\b' -or
+        $chrome.CommandLine -notmatch '--headless' -or $chrome.CommandLine -notmatch 'chrome-lab' -or $chrome.CommandLine -match '--type=') {throw 'Wrong browser'}
+    $server=Get-CimInstance Win32_Process -Filter 'ProcessId=12428'
+    if ($server.Name -ne 'node.exe' -or $server.ParentProcessId -ne 30788 -or $server.CommandLine -notmatch 'node_modules[\\/]vite[\\/]bin[\\/]vite\.js --logLevel warn') {throw 'Wrong UI server'}
+    $ports=@(Get-NetTCPConnection -LocalPort 9333,5199 -State Listen)
+    if ($ports.Count -ne 2 -or !($ports | Where-Object {$_.LocalPort -eq 9333 -and $_.OwningProcess -eq 420 -and $_.LocalAddress -eq '127.0.0.1'}) -or
+        !($ports | Where-Object {$_.LocalPort -eq 5199 -and $_.OwningProcess -eq 12428 -and $_.LocalAddress -eq '::1'})) {throw 'Unexpected listener'}
+    $tabs=@((Invoke-RestMethod -Uri 'http://127.0.0.1:9333/json' -TimeoutSec 5) | Where-Object {$_.type -eq 'page'})
+    if ($tabs.Count -ne 1 -or $tabs[0].url -cne 'about:blank') {throw 'Unexpected page'}
+}
+$cases=New-Object 'System.Collections.Generic.List[object]'
+function Scenario([string]$file,[string]$name,[string[]]$options=@()) {
+    $name="$Run-$name"
+    if ($cases.Name -contains $name -or (Test-Path -LiteralPath "$dir\$name.log") -or (Test-Path -LiteralPath "$pics\$name")) {throw "Reused label: $name"}
+    $s=Join-Path $PSScriptRoot "$file.mjs"
+    if (!$scripts[$file] -or (Get-FileHash -LiteralPath $s).Hash -cne $scripts[$file]) {throw "Unexpected measurement script: $file"}
+    $a=switch ($file) {
+        'legibility' { $options; if ($options -contains '--center') {"--proof=$name"} }
+        'focus-review' { '--sizes'; $options }
+        {$_ -in 'focus-input','report-geometry'} { "$pics\$name"; $options }
+        default { $name; $options }
+    }
+    $cases.Add([pscustomobject]@{Name=$name; Program=$s; Tool=$file; Arguments=@($a)})
+}
+if ($Mode -contains 'Length') {Scenario 'arc-length' 'length'}
+if ($Mode -contains 'Mouse') {Scenario 'arc-study' 'mouse'}
+if ($Mode -contains 'Keyboard') {Scenario 'arc-study' 'keyboard' @('--keys')}
+foreach ($v in $Views) {
+    $flags=@()
+    if ($v -ne 'regular') {$flags+=@("--$v")}
+    if ($v -ne 'far') {
+        if ($Mode -contains 'Layout') {Scenario 'center-study' "layout-$v" $flags}
+        if ($Mode -contains 'Input') {
+            Scenario 'focus-review' "focus-$v" $flags
+            Scenario 'focus-input' "input-$v" $flags
+        }
+        if ($Mode -contains 'Report') {Scenario 'report-geometry' "report-$v" $flags}
+    }
+    foreach ($w in $Widths) {
+        $spec=@($w,$sizes[$w],'--lock')+$flags
+        if ($Mode -contains 'Panels' -and $v -ne 'far') {Scenario 'legibility' "panels-$w-$v" $spec}
+        $spec+='--center'
+        if ($Mode -contains 'Dial') {Scenario 'legibility' "dial-$w-$v" $spec}
+        if ($Mode -contains 'Time' -and $v -ne 'flat') {
+            foreach ($interaction in $Interactions) {
+                $a=$spec+@('--timer')
+                if ($interaction -ne 'initial') {$a+="--$interaction"}
+                Scenario 'legibility' "time-$w-$v-$interaction" $a
+            }
+        }
+    }
+}
+if (!$cases.Count) {throw 'Empty selection'}
+if ($Plan) {
+    foreach ($c in $cases) {"$($c.Name) $($c.Tool) $($c.Arguments -join ' ')"}
+    "Planned: $($cases.Count)"
+    return
+}
+$failed=0
+foreach ($c in $cases) {
+    Check-Scene
+    $file=Join-Path $dir "$($c.Name).log"
+    if (Test-Path -LiteralPath $file) {throw "Already exists: $file"}
+    $params=$c.Arguments
+    $lines=@(node $c.Program @params | Tee-Object -FilePath $file)
+    $code=$LASTEXITCODE
+    if ($code -or !$lines.Count) {$failed++}
+    if ($c.Tool -eq 'legibility' -or $c.Tool -like '*-study' -or $c.Tool -eq 'arc-length') {
+        "$($c.Name) exit=$code $($lines[-1])"
+    } else {"$($c.Name) exit=$code rows=$($lines.Count)"}
+    if ($code -and !$lines.Count) {throw "No measurement: $($c.Name)"}
+}
+Check-Scene
+"Scene $Revision, measurements $($cases.Count), logs requiring attention $failed."
+if ($failed) {exit 1}

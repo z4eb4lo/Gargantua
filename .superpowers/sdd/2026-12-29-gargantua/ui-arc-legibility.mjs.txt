@@ -1,0 +1,250 @@
+import {execFileSync} from 'node:child_process'
+import {mkdirSync,writeFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+
+// Only the isolated, synthetic, reduced-motion page. Never connect to the host or a user's browser.
+const width=Number(process.argv[2]||1084), height=Number(process.argv[3]||692)
+const flat=process.argv.includes('--flat')
+const center=process.argv.includes('--center')
+const far=process.argv.includes('--far')
+assert.ok(!far||center&&!flat)
+const label=process.argv.find(s=>s.startsWith('--proof='))?.slice(8)
+if(label)assert.match(label,/^[a-z0-9-]+$/)
+const folder=label&&`D:/AppCaches-user/Temp/opencode/live7f246/contrast-study/${label}`
+if(![[1084,692],[1704,1032],[2560,1440]].some(([w,h])=>width===w&&height===h))throw Error('Unknown size')
+const idle=()=>execFileSync('D:\\AppCaches-user\\Temp\\opencode\\live7f246\\ReadState\\bin\\Release\\net10.0-windows\\ReadState.exe',['idle'],{timeout:10000})
+idle()
+const origin='http://localhost:5199'
+const pages=(await (await fetch('http://127.0.0.1:9333/json')).json()).filter(p=>p.type==='page')
+assert.equal(pages.length,1)
+assert.ok(['about:blank',origin].includes(pages[0].url)||pages[0].url.startsWith(origin+'/'))
+const socket=new URL(pages[0].webSocketDebuggerUrl)
+assert.equal(socket.host,'127.0.0.1:9333')
+const ws=new WebSocket(socket)
+await new Promise((ok,fail)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',fail,{once:true})})
+let id=0
+const pending=new Map()
+ws.addEventListener('message',e=>{
+  const m=JSON.parse(e.data)
+  if(pending.has(m.id)) {pending.get(m.id)(m);pending.delete(m.id)}
+})
+const call=(method,params={})=>new Promise((resolve,reject)=>{
+  const token=++id
+  const timer=setTimeout(()=>reject(Error('Timed out: '+method)),18000)
+  pending.set(token,m=>{clearTimeout(timer); if(m.error)reject(Error(JSON.stringify(m.error)));else resolve(m.result)})
+  ws.send(JSON.stringify({id:token,method,params}))
+})
+const wait=n=>new Promise(ok=>setTimeout(ok,n))
+const run=async (f,...args)=>{
+  const expression=`(async()=>{if(location.origin!=='${origin}'||window.chrome?.webview)throw Error('mock only');return (${f})(...${JSON.stringify(args)})})()`
+  const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})
+  if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description??r.exceptionDetails.text)
+  return r.result.value
+}
+async function contrast(before,after,central=false) {
+  const read=async s=>{
+    const image=new Image()
+    image.src='data:image/png;base64,'+s
+    await image.decode()
+    const c=document.createElement('canvas')
+    if(image.width!==innerWidth||image.height!==innerHeight)throw Error('Different pixel scale')
+    c.width=image.width;c.height=image.height
+    const ctx=c.getContext('2d')
+    ctx.drawImage(image,0,0)
+    return ctx.getImageData(0,0,c.width,c.height).data
+  }
+  const fg=await read(before),bg=await read(after)
+  const lum=v=>v.reduce((n,x,i)=>{
+    const c=x/255
+    return n+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+  },0)
+  const samples=[]
+  const face=central?document.querySelector('.hole .face:not([inert])'):null
+  const walker=document.createTreeWalker(face??document.body,NodeFilter.SHOW_TEXT)
+  const range=document.createRange()
+  for(let t=walker.nextNode();t;t=walker.nextNode()){
+    const e=t.parentElement,text=t.data.trim()
+    if(!text||!e||e.closest('script,style,[inert],[hidden],button:disabled,svg,canvas'))continue
+    if(e.closest('[aria-hidden="true"]')&&!(central&&e.closest('.digits')))continue
+    const style=getComputedStyle(e)
+    if(style.visibility!=='visible'||!style.color.startsWith('rgb'))continue
+    let [r,g,b,a=1]=style.color.match(/[\d.]+/g).map(Number)
+    let top=0,bottom=innerHeight,left=0,right=innerWidth
+    for(let n=e;n;n=n.parentElement){
+      const s=getComputedStyle(n)
+      a*=Number(s.opacity)
+      if(s.overflowY!=='visible'||s.overflowX!=='visible'){
+        const bounds=n.getBoundingClientRect()
+        const fade=n.matches('.fade:not(:focus-within)')
+        top=Math.max(top,bounds.top+(fade?18:0));bottom=Math.min(bottom,bounds.bottom-(fade?42:0))
+        left=Math.max(left,bounds.left);right=Math.min(right,bounds.right)
+      }
+    }
+    if(a<.05||bottom<=top||right<=left)continue
+    const font=parseFloat(style.fontSize)
+    const target=font>=24||(font>=18.67&&+style.fontWeight>=700)?3:4.5
+    range.selectNodeContents(t)
+    const values=[]
+    for(const rect of range.getClientRects()){
+      for(let y=Math.ceil(Math.max(top,rect.top));y<Math.min(bottom,rect.bottom);y++){
+        for(let x=Math.ceil(Math.max(left,rect.left));x<Math.min(right,rect.right);x++){
+          const i=4*(y*innerWidth+x)
+          if(Math.max(Math.abs(fg[i]-bg[i]),Math.abs(fg[i+1]-bg[i+1]),Math.abs(fg[i+2]-bg[i+2]))<18)continue
+          const base=[bg[i],bg[i+1],bg[i+2]]
+          const l=lum(base),p=lum([r,g,b].map((c,k)=>a*c+(1-a)*base[k]))
+          values.push((Math.max(l,p)+.05)/(Math.min(l,p)+.05))
+        }
+      }
+    }
+    if(values.length<8)continue
+    values.sort((a,b)=>a-b)
+    const p05=values[Math.floor(values.length*.05)]
+    samples.push({label:text.includes('\\')?'[path]':text.slice(0,35),element:[e.localName,e.getAttribute('class')?.split(' ')[0]].filter(Boolean).join('.'),font,alpha:+a.toFixed(2),target,pixels:values.length,p05:+p05.toFixed(3),median:+values[Math.floor(values.length*.5)].toFixed(3)})
+  }
+  samples.sort((a,b)=>(a.p05/a.target)-(b.p05/b.target))
+  const weak=samples.filter(s=>s.p05<s.target)
+  if(central){
+    if(!face)throw Error('Missing central dial')
+    const box=face.getBoundingClientRect()
+    const rect=document.createRange()
+    rect.selectNodeContents(face)
+    const starts=new Set()
+    let excess=0
+    for(const node of [...face.querySelectorAll('b,small')]){
+      const walk=document.createTreeWalker(node,NodeFilter.SHOW_TEXT)
+      for(let n=walk.nextNode();n;n=walk.nextNode()){
+        if(!n.data.trim())continue
+        rect.selectNodeContents(n)
+        for(const r of rect.getClientRects()){
+          if(r.width<=0||r.height<=0)continue
+          starts.add(Math.round(r.top))
+          excess=Math.max(excess,r.right-box.right,box.left-r.left)
+        }
+      }
+    }
+    return {runs:samples.length,weak:weak.length,text:face.innerText.split('\n').join(' / '),lines:starts.size,overflow:+excess.toFixed(1),worst:samples[0]?.p05,item:samples[0]?.label,r:+(box.width/2).toFixed(1),fails:weak.map(s=>[s.label,s.p05,s.target])}
+  }
+  return {runs:samples.length,weak:weak.length,examples:weak.slice(0,14),lowest:samples[0],watch:samples.filter(s=>/NVMe|отметьте|съесть|выберите|выбор|отметить/i.test(s.label)).map(s=>[s.label,s.p05,s.median])}
+}
+async function selectState(name){
+  const {app}=await import(performance.getEntriesByType('resource').find(e=>e.name.includes('/src/lib/state.svelte.ts')).name)
+  if(!app.ready||!(app.scan||window.__initial?.scan)||!app.calm)throw Error('Incomplete mock')
+  window.__pinPulse=true
+  const k=window.__initial??={scan:app.scan,q:app.quasar,p:app.pulse,now:Date.now()}
+  const find=method=>k.scan.findings.find(f=>f.method===method)
+  app.job=null
+  app.quasar=k.q
+  app.pulse=k.p
+  app.meal=null
+  app.scan=k.scan
+  app.preview=false
+  app.quarantineIncomplete=false
+  app.cancelReview()
+  app.picked.clear()
+  const [section,what]=name.split(':')
+  app.go(section)
+  if(what==='transfer'||what==='preview')app.toggle(find('quarantine'),true)
+  if(what==='preview')app.preview=true
+  if(what==='review'||what==='confirm')app.toggle(find('delete'),true)
+  if(what==='confirm')app.review()
+  if(what==='missing')app.quarantineIncomplete=true
+  if(what==='ask')app.scan=null
+  if(what==='eating'){app.job='devour';app.eaten=16.5*2**30}
+  if(what==='scan'){
+    app.job='scan'
+    app.scanStep={fraction:.56,stage:'Проверяю',drives:{C:1,D:.56,E:0},files:1200000}
+  }
+  if(what==='result')app.meal={at:new Date().toISOString(),seconds:4,eaten:200*2**20,held:200*2**20,freed:0,drives:[],outcomes:[{title:'Проба',method:'quarantine',files:1,bytes:200*2**20,skippedCount:0,skipped:[]}]}
+  if(['timer','short','fps'].includes(what)){
+    app.quasar={...k.q,mood:'on',byHand:true,since:new Date(k.now-(what==='short'?1423000:43883000)).toISOString()}
+    if(what==='fps')app.pulse={...app.pulse,live:{fps:125,worst:27,seconds:351}}
+  }
+}
+const overrides=[]
+const states=['horizon:ask','horizon:summary','horizon:scan','accretion:ask','accretion:empty','accretion:missing','accretion:transfer','accretion:preview','accretion:review','accretion:confirm','accretion:eating','accretion:result','accretion:scan','hawking:stored','hawking:missing','quasar:idle','quasar:short','quasar:timer','quasar:fps','horizon:timer','horizon:fps']
+const stats=[]
+try {
+  await call('Page.enable')
+  await call('Emulation.setDeviceMetricsOverride',{width,height,mobile:false,deviceScaleFactor:1})
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]})
+  if(center&&folder)mkdirSync(folder)
+  // Hold the mock's 1 s sensor and clock updates during pairs of captures; preserve the first complete sensor reading.
+  if(center)overrides.push((await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin==='${origin}'&&!window.chrome?.webview){const original=window.setInterval;window.setInterval=function(fn,n,...args){return original(n===1000&&typeof fn==='function'?function(...p){if(!window.__pinPulse)return fn.apply(this,p)}:fn,n,...args)}}`})).identifier)
+  if(flat) overrides.push((await call('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.origin==='${origin}'){const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,...a){return t.startsWith('webgl')?null:get.call(this,t,...a)}}`})).identifier)
+  await call('Page.navigate',{url:`${origin}/?with=scan${center?',quarantine':''}&speed=40&k=${Date.now()}`})
+  await wait(1900)
+  const title=await run(async ()=>{
+    await document.fonts.ready
+    if(document.documentElement.dataset.calm!=='true')throw Error('Moving scene')
+    return [...document.querySelectorAll('nav button')].map(e=>e.innerText)
+  })
+  assert.equal(title.length,6)
+  const snap=async()=>(await call('Page.captureScreenshot',{format:'png'})).data
+  const assess=async (name,label)=>{
+    assert.equal(await run(()=>!!document.querySelector('canvas.flat')),flat)
+    const dial=()=>document.querySelector('.hole .face:not([inert])').innerText.split('\n').join(' / ')
+    const initial=center?await run(dial):null
+    if(name.endsWith(':fps'))assert.match(initial,/^125\b/)
+    if(name.endsWith(':timer'))assert.match(initial,/^12:\d\d:\d\d/)
+    const before=await snap()
+    // Keep the text shadow in both captures: it darkens some backgrounds behind the strokes.
+    await run(()=>{const s=document.createElement('style');s.id='legibility';s.textContent='*{-webkit-text-fill-color:transparent!important}';document.head.append(s)})
+    const after=await snap()
+    await run(()=>document.getElementById('legibility').remove())
+    const report=await run(contrast,before,after,center)
+    if(center)assert.equal(report.text,initial)
+    if(center&&folder){
+      const clip=await run(()=>{
+        const r=document.querySelector('.hole .face:not([inert])').getBoundingClientRect()
+        const side=Math.round(Math.max(320,r.width+120))
+        return {x:Math.round(r.left+(r.width-side)/2),y:Math.round(r.top+(r.height-side)/2),width:side,height:side,scale:1}
+      })
+      const crop=await call('Page.captureScreenshot',{format:'png',clip})
+      writeFileSync(`${folder}/${width}x${height}-${name.replace(':','-')}.png`,Buffer.from(crop.data,'base64'),{flag:'wx'})
+    }
+    assert.ok(report.runs>=(center?1:5),`Missing text at ${name}: ${JSON.stringify(report)}`)
+    console.log(JSON.stringify({name,label,...report}))
+    stats.push(report)
+  }
+  if(center){
+    for(const state of states){
+      idle()
+      await run(selectState,state)
+      if(!flat)await run(async (far,active)=>{
+        const {director}=await import(performance.getEntriesByType('resource').find(e=>e.name.includes('/src/lib/director.ts')).name)
+        const st=director.stage
+        if(!st?.calm)throw Error('Missing still scene')
+        if(far)st.rig.zoom(1.6)
+        const until=performance.now()+14000
+        while([st.heat,st.jets].some(s=>s.goal!==+active||Math.abs(s.x-s.goal)>.005)){
+          if(performance.now()>until)throw Error('Scene did not settle')
+          await new Promise(ok=>setTimeout(ok,100))
+        }
+      },far,/:(short|timer|fps)$/.test(state))
+      await wait(720)
+      await assess(state,'')
+    }
+  }else for(const [i,name] of title.entries()){
+    idle()
+    await run(i=>document.querySelectorAll('nav button')[i].click(),i)
+    await wait(i===3?2200:900)
+    const tabs=await run(()=>[...document.querySelectorAll('[role=tab]:not([inert] *)')].map(e=>e.innerText))
+    for(const [j,label] of (tabs.length?tabs:['']).entries()){
+      if(tabs.length){
+        await run(j=>document.querySelectorAll('[role=tab]:not([inert] *)')[j].click(),j)
+        await wait(480)
+      }
+      await assess(name,label)
+    }
+  }
+} finally {
+  for(const identifier of overrides)await call('Page.removeScriptToEvaluateOnNewDocument',{identifier})
+  await call('Emulation.setEmulatedMedia',{features:[]})
+  await call('Page.navigate',{url:'about:blank'})
+  ws.close()
+}
+const totals={width,height,flat,far,panels:stats.length,runs:stats.reduce((n,s)=>n+s.runs,0),weak:stats.reduce((n,s)=>n+s.weak,0),overflow:stats.filter(s=>s.overflow>1).length}
+console.log(JSON.stringify(totals))
+if(center)assert.equal(totals.panels,states.length)
+else assert.ok(totals.panels>=10&&totals.runs>=100)
+if(totals.weak||totals.overflow)process.exitCode=1

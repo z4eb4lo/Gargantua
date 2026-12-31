@@ -1,0 +1,47 @@
+﻿xUnit.net v3 In-Process Runner v4.0.4+bc682a7565 (64-bit .NET 10.0.16)
+  Discovering: Gargantua.Tests
+  Discovered:  Gargantua.Tests
+  Starting:    Gargantua.Tests
+    Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(delta: -110592, comparable: True, expected: "−108 КБ") [FAIL]
+      Assert.Equal() Failure: Strings differ
+                              ↓ (pos 13)
+      Expected: "Поглощение: обработано находок 1, пропущено файлов"···
+      Actual:   "Поглощение: освобождено -110592 Б, в карантине 190"···
+                              ↑ (pos 13)
+      Stack Trace:
+        tests\Gargantua.Tests\Devour\DevourTests.cs(470,0): at Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Int64 delta, Boolean comparable, String expected)
+           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+           at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+    Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(delta: 110592, comparable: True, expected: "+108 КБ") [FAIL]
+      Assert.Equal() Failure: Strings differ
+                              ↓ (pos 13)
+      Expected: "Поглощение: обработано находок 1, пропущено файлов"···
+      Actual:   "Поглощение: освобождено 108 КБ, в карантине 190 МБ"···
+                              ↑ (pos 13)
+      Stack Trace:
+        tests\Gargantua.Tests\Devour\DevourTests.cs(470,0): at Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Int64 delta, Boolean comparable, String expected)
+           at InvokeStub_DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Object, Span`1)
+           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+    Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(delta: 0, comparable: True, expected: "0 Б") [FAIL]
+      Assert.Equal() Failure: Strings differ
+                              ↓ (pos 13)
+      Expected: "Поглощение: обработано находок 1, пропущено файлов"···
+      Actual:   "Поглощение: освобождено 0 Б, в карантине 190 МБ, н"···
+                              ↑ (pos 13)
+      Stack Trace:
+        tests\Gargantua.Tests\Devour\DevourTests.cs(470,0): at Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Int64 delta, Boolean comparable, String expected)
+           at InvokeStub_DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Object, Span`1)
+           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+    Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(delta: 0, comparable: False, expected: "нет данных") [FAIL]
+      Assert.Equal() Failure: Strings differ
+                              ↓ (pos 13)
+      Expected: "Поглощение: обработано находок 1, пропущено файлов"···
+      Actual:   "Поглощение: освобождено 0 Б, в карантине 190 МБ, н"···
+                              ↑ (pos 13)
+      Stack Trace:
+        tests\Gargantua.Tests\Devour\DevourTests.cs(470,0): at Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Int64 delta, Boolean comparable, String expected)
+           at InvokeStub_DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Object, Span`1)
+           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Finished:    Gargantua.Tests (ID = 'feee9a6e5b565625e18b978a01fceae11dc07db2ba02f179c2335a014e4a905a')
+=== TEST EXECUTION SUMMARY ===
+   Gargantua.Tests  Total: 9, Errors: 0, Failed: 4, Skipped: 0, Not Run: 0, Time: 0,582s

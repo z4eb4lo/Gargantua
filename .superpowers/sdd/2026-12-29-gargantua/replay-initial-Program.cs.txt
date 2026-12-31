@@ -1,0 +1,151 @@
+using Gargantua.Core;
+using Gargantua.Core.Platform;
+using Gargantua.Core.Quasar;
+using Gargantua.Core.Quasar.Stages;
+
+const string home = @"D:\AppCaches-user\Temp\opencode\live7f246\ReplayProof";
+string[] cases = ["prepared", "mid-core", "on", "on-manual", "locked", "locked-manual",
+    "offset-fault", "offset-before", "offset-after", "offset-locked", "power-fault", "power-after"];
+if (args.Length != 3 || !Guid.TryParseExact(args[0], "N", out _) || !cases.Contains(args[1]) || args[2] is not ("start" or "recover")) return 5;
+var scenario = args[1];
+var fresh = args[2] == "start";
+var root = Path.Combine(home, args[0]);
+for (var dir = new DirectoryInfo(home); dir != null; dir = dir.Parent)
+    if (!dir.Exists || dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return 6;
+if (File.Exists(root) || Directory.Exists(root) == fresh) return 7;
+if (fresh) FolderRights.Seal(root);
+if (File.GetAttributes(root).HasFlag(FileAttributes.ReparsePoint) ||
+    Directory.EnumerateFileSystemEntries(root).Any(f => (File.GetAttributes(f) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)) return 8;
+Home.Folder = root;
+var marker = Home.At("case.txt");
+var world = Home.At("card.txt");
+var path = Home.At("quasar.json");
+Console.Write($"pid={Environment.ProcessId} {args[2]} ");
+if (fresh)
+{
+    File.WriteAllText(marker, $"{args[0]} {scenario} {Environment.ProcessId}");
+    var card = new FileCard(world, scenario);
+    card.Save();
+    var engine = new QuasarEngine([new GpuPowerStage(card), new GpuClocksStage(card)], new(path));
+    var applied = engine.Ignite(new(null, 0, new() { Off = [], CoreOffset = 105, MemoryOffset = 600 }));
+    if (applied.Count != 2 || applied.Any(r => r.Status != StageStatus.Applied) || card.Values != "140 105 600") return 10;
+    if (scenario is "on" or "on-manual")
+    {
+        Console.WriteLine($"interrupted while active {card.Values}");
+        return 41;
+    }
+    if (scenario == "offset-before") { card.Core = 45; card.Save(); }
+    var locked = scenario is "locked" or "locked-manual" or "offset-locked";
+    using (locked ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+    {
+        var report = engine.Extinguish();
+        if (report.All(r => r.Status != StageStatus.Failed) || !engine.HasLeftovers) return 11;
+    }
+    var pending = new Journal(path);
+    Console.WriteLine($"after simulated failure {card.Values}, kept={pending.Entries.Count}, sidecar={File.Exists(path + ".new")}, snapshots={string.Join("|", pending.Entries.Select(e => e.Snapshot))}");
+    return 41;
+}
+
+var record = File.ReadAllText(marker).Split(' ');
+if (record.Length != 3 || record[0] != args[0] || record[1] != scenario || int.Parse(record[2]) == Environment.ProcessId) return 9;
+var prev = File.ReadAllText(world);
+var expectedBefore = scenario switch
+{
+    "prepared" => "125 -30 75",
+    "mid-core" => "140 105 75",
+    "on" or "on-manual" => "140 105 600",
+    "locked" or "locked-manual" => "128 -30 0",
+    "power-fault" or "power-after" => "128 -30 75",
+    _ => "130 0 75"
+};
+if (prev != expectedBefore) { Console.WriteLine($"Unexpected intermediate {prev}, expected {expectedBefore}"); return 12; }
+var changed = scenario switch
+{
+    "on-manual" => "125 45 600",
+    "locked-manual" => "125 -30 150",
+    "offset-after" => "130 15 75",
+    "power-after" => "125 -30 75",
+    _ => prev
+};
+if (prev != changed) File.WriteAllText(world, changed);
+var next = new FileCard(world, "normal");
+next.Load();
+var journal = new Journal(path);
+var restarted = new QuasarEngine([new GpuPowerStage(next), new GpuClocksStage(next)], journal);
+var prepared = journal.Entries.Count == 1 && journal.Entries[0].Prepared;
+if (!restarted.HasLeftovers || prepared != (scenario == "prepared")) return 13;
+var recovered = restarted.Recover();
+var expected = scenario switch
+{
+    "prepared" or "power-after" => "125 -30 75",
+    "on-manual" => "125 45 75",
+    "locked-manual" => "125 -30 150",
+    "offset-before" => "130 45 75",
+    "offset-after" => "130 15 75",
+    _ => "130 -30 75"
+};
+var reports = string.Join(",", recovered.Select(r => r.Id));
+var ok = next.Values == expected && File.ReadAllText(world) == expected &&
+    recovered.Count > 0 && recovered.All(r => r.Status == StageStatus.Reverted) &&
+    (recovered.Count != 2 || reports == "gpu-clocks,gpu-power") &&
+    (!prepared || next.Writes == 0) && !restarted.HasLeftovers && restarted.CanIgnite &&
+    !Directory.EnumerateFiles(root, "quasar.json*").Any() && restarted.Recover().Count == 0;
+Console.WriteLine($"{scenario}: {(ok ? "PASS" : "FAIL")} from={changed}, actual={next.Values}, expected={expected}, writes={next.Writes}, order={reports}, journalLeft={File.Exists(path)}");
+if (!ok) return 14;
+foreach (var file in new[] { marker, world, Home.At("log.txt") }) File.Delete(file);
+Directory.Delete(root);
+return 0;
+
+sealed class FileCard(string world, string scenario) : IGpuControls
+{
+    public int Watts = 130, Core = -30, Memory = 75, Writes;
+    int reads;
+    public string Values => $"{Watts} {Core} {Memory}";
+    public void Save() => File.WriteAllText(world, Values);
+    public void Load()
+    {
+        var a = File.ReadAllText(world).Split(' ').Select(int.Parse).ToArray();
+        (Watts, Core, Memory) = (a[0], a[1], a[2]);
+    }
+    public GpuPowerRange Power()
+    {
+        if (++reads == 2 && scenario == "prepared")
+        {
+            Watts = 125;
+            Save();
+            Console.WriteLine("interrupted during recheck before applying power; simulated manual change to 125");
+            Environment.Exit(41);
+        }
+        return new(110, 140, 130, Watts);
+    }
+    public GpuOffset Offset(bool memory) => new(memory ? Memory : Core, -500, 3000);
+    public void SetPower(int watts)
+    {
+        Writes++;
+        Watts = watts == 130 && scenario is "locked" or "locked-manual" or "power-fault" or "power-after" ? 128 : watts;
+        Save();
+        if (watts == 130 && scenario is "power-fault" or "power-after") throw new NvmlException("SetPower", 3, "test: reported failure");
+    }
+    public void SetOffset(bool memory, int mhz)
+    {
+        Writes++;
+        if (memory)
+        {
+            Memory = mhz;
+            if (mhz == 75 && scenario.StartsWith("offset-", StringComparison.Ordinal)) Core = 0;
+        }
+        else
+        {
+            if (mhz != 105 && scenario.StartsWith("offset-", StringComparison.Ordinal))
+                throw new NvmlException("SetOffset", 3, "test: refused restoring core");
+            Core = mhz;
+            if (mhz == -30 && scenario is "locked" or "locked-manual") Memory = 0;
+        }
+        Save();
+        if (!memory && mhz == 105 && scenario == "mid-core")
+        {
+            Console.WriteLine($"interrupted after core write before memory write {Values}");
+            Environment.Exit(41);
+        }
+    }
+}

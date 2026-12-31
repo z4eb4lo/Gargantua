@@ -1,0 +1,103 @@
+import {execFileSync} from 'node:child_process'
+import assert from 'node:assert/strict'
+import {mkdirSync,readFileSync} from 'node:fs'
+
+const name=process.argv[2]
+assert.match(name,/^[a-z0-9-]+$/)
+const lab='D:/AppCaches-user/Temp/opencode/live7f246/'
+const out=lab+'contrast-study/'+name
+const idle=()=>execFileSync(lab+'ReadState/bin/Release/net10.0-windows/ReadState.exe',['idle'],{timeout:10000})
+const run=steps=>execFileSync(process.execPath,['tools/shot.mjs','9333','-',out],{input:JSON.stringify(steps),encoding:'utf8',timeout:45000}).trim()
+idle()
+const tabs=(await (await fetch('http://127.0.0.1:9333/json')).json()).filter(p=>p.type==='page')
+assert.equal(tabs.length,1)
+assert.equal(tabs[0].url,'about:blank')
+assert.equal(new URL(tabs[0].webSocketDebuggerUrl).host,'127.0.0.1:9333')
+mkdirSync(out)
+
+async function setup(){
+  if(location.origin!=='http://localhost:5199'||window.chrome?.webview)throw Error('Mock only')
+  const {app}=await import(performance.getEntriesByType('resource').find(e=>e.name.includes('/src/lib/state.svelte.ts')).name)
+  if(!app.ready||app.job||!app.calm||!app.scan||app.meal||app.quasar.mood!=='off')throw Error('Wrong fixture')
+  app.go('accretion')
+  app.job='scan'
+  app.scanStep={fraction:.25,stage:'Проверяю',drives:{C:1,D:.25,E:0},files:1200000}
+  await new Promise(r=>setTimeout(r,1100))
+  const style=document.createElement('style')
+  // Keep the actual scene geometry and stroke. Suppress everything except the progress stroke.
+  style.textContent='body{background:black!important}body *{visibility:hidden!important}.hole .arc,.hole .arc *{visibility:visible!important}.hole .arc circle{stroke:white!important;filter:none!important;stroke-linecap:butt!important}'
+  document.head.append(style)
+  const arc=document.querySelector('.hole .arc'),c=arc.querySelector('circle')
+  window.__testArc={app,arc,c,view:arc.getAttribute('viewBox').split(/\s+/).map(Number),radius:+c.getAttribute('r'),stroke:parseFloat(getComputedStyle(c).strokeWidth)}
+  const {view,radius,stroke}=window.__testArc
+  return {view,radius,stroke}
+}
+
+async function set(share,scale){
+  if(location.origin!=='http://localhost:5199'||window.chrome?.webview)throw Error('Mock only')
+  const {app,arc,c,view,radius,stroke}=window.__testArc
+  app.scanStep={...app.scanStep,fraction:share}
+  arc.setAttribute('viewBox',view.map(n=>n*scale).join(' '))
+  c.setAttribute('r',String(radius*scale))
+  c.style.strokeWidth=String(stroke*scale)+'px'
+  await new Promise(r=>setTimeout(r,100))
+  const box=c.getBoundingClientRect()
+  return {share,scale,text:document.querySelector('.hole .face:not([inert])').textContent,r:box.width/2,x:box.left+box.width/2,y:box.top+box.height/2,dash:c.style.strokeDasharray}
+}
+
+async function measure(encoded,item,clip){
+  if(location.origin!=='http://localhost:5199'||window.chrome?.webview)throw Error('Mock only')
+  const im=new Image()
+  im.src='data:image/png;base64,'+encoded
+  await im.decode()
+  const canvas=document.createElement('canvas')
+  canvas.width=im.width;canvas.height=im.height
+  const ctx=canvas.getContext('2d')
+  ctx.drawImage(im,0,0)
+  const data=ctx.getImageData(0,0,im.width,im.height).data
+  const {r,x,y}=item
+  let lit=0, stop=0
+  for(let i=0;i<720;i++){
+    const theta=Math.PI*(i+.5)/360
+    let brightest=0
+    for(let d=-3;d<=3;d+=.1){
+      const ox=Math.floor(x-clip[0]+(r+d)*Math.sin(theta)),oy=Math.floor(y-clip[1]-(r+d)*Math.cos(theta))
+      if(ox<0||ox>=im.width||oy<0||oy>=im.height)throw Error('Wrong crop')
+      brightest=Math.max(brightest,data[(oy*im.width+ox)*4])
+    }
+    if(brightest>=80){lit++; if(stop===i)stop=i+1}
+  }
+  const actual=lit/720
+  return {percent:+(100*actual).toFixed(2),firstGap:+(100*stop/720).toFixed(2),error:+(100*(actual-item.share)).toFixed(2)}
+}
+const clip=[392,196,300,300,1]
+const media=[{name:'prefers-reduced-motion',value:'reduce'}]
+const go=`http://localhost:5199/?with=scan&speed=40&k=${Date.now()}#accretion`
+const results=[]
+try{
+  const steps=[{size:[1084,692],media,go,wait:1900},{eval:`(${setup})()`}]
+  const frames=[]
+  for(const scale of process.argv.includes('--control')?[1,100,1000]:[1]){
+    for(const share of [.25,.5,.75,.99,1]){
+      const shot=`scale-${scale}-progress-${share*100}.png`
+      steps.push({eval:`(${set})(${share},${scale})`,shot,clip})
+      frames.push({scale,share,shot})
+    }
+  }
+  const [initial,...records]=run(steps).split('\n').map(line=>JSON.parse(line))
+  console.log('Original geometry: '+JSON.stringify(initial))
+  assert.equal(records.length,frames.length)
+  for(const [index,{scale,share,shot}] of frames.entries()){
+    idle()
+    const data=records[index]
+    assert.ok(data.text.startsWith(String(share*100))&&data.scale===scale,JSON.stringify(data))
+    assert.ok(data.r>40&&data.r<140&&Math.abs(data.x-542)<1&&Math.abs(data.y-346)<1,JSON.stringify(data))
+    const image=readFileSync(out+'/'+shot).toString('base64')
+    const report={...data,...JSON.parse(run([{eval:`(${measure})(...${JSON.stringify([image,data,clip])})`}]))}
+    console.log(JSON.stringify(report))
+    results.push(report)
+  }
+}finally{run([{media:[],go:'about:blank'}])}
+const bad=results.filter(s=>s.scale===1&&Math.abs(s.error)>1)
+console.log(`Checked ${results.length} strokes, ${bad.length} of 5 native strokes over 1 percentage point out of tolerance.`)
+if(bad.length)process.exitCode=1

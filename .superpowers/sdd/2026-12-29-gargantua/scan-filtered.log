@@ -1,0 +1,410 @@
+3 919 784 файлов за 32,6 с; отмечено 4,46 ГБ, всего 77,25 ГБ, находок 65
+[x] Falling Delete        4,21 ГБ      479 ф. 0,98 driver-wrappers: Обёртки установленного драйвера
+      NVIDIA App скачала пакет драйвера, распаковала, установила и оставила обе копии лежать.
+      · Установлена версия 621.40, пакеты не новее её
+      · Архивов и распакованных копий: 2
+      цели: C:\ProgramData\NVIDIA Corporation\NVIDIA App\UpdateFramework\ota-artifacts\grd\57cd4f7015890a8a27d1d3d7056ad6eb | C:\ProgramData\NVIDIA Corporation\NVIDIA App\UpdateFramework\ota-artifacts\grd\post-processing\57cd4f7015890a8a27d1d3d7056ad6eb
+[x] Falling Delete        0,16 ГБ    2 168 ф. 0,90 app-cache: Кэш Steam
+      Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
+      · Кэшей внутри: 1, 2 168 файлов
+      · Занятые или изменившиеся файлы пропущу.
+      цели: C:\Users\user\AppData\Local\Steam\htmlcache\Default\Code Cache
+[x] Falling Delete        0,09 ГБ      115 ф. 0,90 app-cache: Кэш Cognosphere
+      Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
+      · Кэшей внутри: 2, 115 файлов
+      · Занятые или изменившиеся файлы пропущу.
+      цели: C:\Users\user\AppData\Roaming\Cognosphere\HYP\1_1\fedata\Cache\Cache_Data | C:\Users\user\AppData\Roaming\Cognosphere\HYP\1_1\fedata\Code Cache
+[ ] Falling Delete        0,07 ГБ      267 ф. 0,90 app-cache: Кэш CBS
+      Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
+      · Кэшей внутри: 2, 267 файлов
+      · Программа может быть открыта. Сначала закройте её.
+      цели: C:\Users\user\AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalState\EBWebView\Default\Cache\Cache_Data | C:\Users\user\AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalState\EBWebView\Default\Code Cache
+[ ] Orbit   Quarantine   18,56 ГБ        1 ф. 0,60 duplicate: Двойник «Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated.i1-Q4_K_M.gguf»
+      Один и тот же файл лежит в двух местах. Какое из них правильное, знаете только вы.
+      · Лишний: E:\models\HuihuiAI\Qwen3-Coder-30B-A3B-Instruct-abliterated\Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated.i1-Q4_K_M.gguf
+      · Остаётся: D:\Archive\Models\blobs\sha256-8c9b100424025b9ba344489b44287eef0b4df6fba4674d36e9509b253d41e3f2
+      · Размер 17,3 ГБ, начало, середина и конец совпадают
+      цели: E:\models\HuihuiAI\Qwen3-Coder-30B-A3B-Instruct-abliterated\Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated.i1-Q4_K_M.gguf
+[ ] Orbit   Quarantine    9,22 ГБ       83 ф. 0,60 duplicates: Повторы в «FretLab\runs»
+      Одни и те же файлы лежат здесь по нескольку раз. Может, так задумано, поэтому решать вам.
+      · D:\FretLab\runs
+      · Повторов: 83
+      · source.wav, 205 МБ, остаётся в D:\FretLab\runs\genre\RWC_G051
+      · source.wav, 173 МБ, остаётся в D:\FretLab\runs\genre\RWC_G050
+      · source.wav, 170 МБ, остаётся в D:\FretLab\runs\genre\RWC_G057
+      цели: D:\FretLab\runs\verified-inputs\genre\RWC_G051\source.wav | D:\FretLab\runs\verified-inputs\genre\RWC_G050\source.wav | D:\FretLab\runs\verified-inputs\genre\RWC_G057\source.wav … ещё 80
+[ ] Orbit   Squeeze      15,69 ГБ → 7,55 ГБ   11 747 ф. 0,90 squeeze: Сжать «matlab» без удаления
+      Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.
+      · D:\matlab
+      · Прогноз снят сжатием живых образцов: 14,6 ГБ → 7,0 ГБ
+      · 11 747 файлов
+      · Последняя запись 13 октября 2026
+      цели: D:\matlab
+[ ] Orbit   Squeeze       6,47 ГБ → 1,36 ГБ      260 ф. 0,90 squeeze: Сжать «tg-desktop-rs» без удаления
+      Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.
+      · C:\Users\user\source\tg-desktop-rs
+      · Прогноз снят сжатием живых образцов: 6,0 ГБ → 1,3 ГБ
+      · 260 файлов
+      · Последняя запись 19 декабря 2026
+      цели: C:\Users\user\source\tg-desktop-rs
+[ ] Orbit   Quarantine    5,02 ГБ        1 ф. 0,60 torn-download: Незавершённая загрузка
+      По расширению это похоже на часть загрузки. Она может быть на паузе или ожидать следующую часть.
+      · E:\models\huihui-qwen35-9b\.cache\huggin…45060dd0545ac0f28d7c4416e4b3.e89769b5.incomplete
+      · Последняя запись 13 сентября 2026, 108 дней назад
+      · Рядом лежит Huihui-Qwen3.5-9B-abliterated.Q4_K_M.gguf, 5,2 ГБ. Совпадение не подтверждено.
+      цели: E:\models\huihui-qwen35-9b\.cache\huggingface\download\-c3kTBbpqM-JypQ-CP6FTRpO7QM=.ea1858ef4dc4b648b8dbb44612962a0333e945060dd0545ac0f28d7c4416e4b3.e89769b5.incomplete
+[ ] Orbit   Squeeze       6,13 ГБ → 2,38 ГБ    2 232 ф. 0,90 squeeze: Сжать «feko\bin» без удаления
+      Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.
+      · D:\feko\feko\bin
+      · Прогноз снят сжатием живых образцов: 5,7 ГБ → 2,2 ГБ
+      · 2 232 файла
+      · Последняя запись 2 декабря 2026
+      цели: D:\feko\feko\bin
+[ ] Orbit   Quarantine    3,40 ГБ        1 ф. 0,50 alien-installer: Установщик не для Windows
+      Microsoft Office LTSC for Mac 2024 v16.109.1 (14.0+).dmg на этом ПК не запустить: формат .dmg понимает другая система.
+      · 3,2 ГБ
+      · Скачан 30 ноября 2026
+      · Не открывался 30 дней
+      цели: C:\Users\user\Downloads\Microsoft Office LTSC for Mac 2024 v16.109.1 (14.0+).dmg
+[ ] Orbit   Squeeze       5,08 ГБ → 2,47 ГБ    2 148 ф. 0,90 squeeze: Сжать «RVC-GUI-pkg» без удаления
+      Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.
+      · D:\RVC-GUI-pkg
+      · Прогноз снят сжатием живых образцов: 4,7 ГБ → 2,3 ГБ
+      · 2 148 файлов
+      · Последняя запись 12 ноября 2025
+      цели: D:\RVC-GUI-pkg
+[ ] Orbit   Squeeze       2,94 ГБ → 1,10 ГБ      215 ф. 0,90 squeeze: Сжать «APMFEM» без удаления
+      Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.
+      · D:\kompas\Libs\APMFEM
+      · Прогноз снят сжатием живых образцов: 2,7 ГБ → 1,0 ГБ
+      · 215 файлов
+      · Последняя запись 11 февраля 2026
+      цели: D:\kompas\Libs\APMFEM
+[ ] Orbit   Quarantine    1,78 ГБ    6 059 ф. 0,80 mirror: 3 копии «nuget-packages»
+      Одна и та же папка размножилась: так остаются прошлые сборки, публикации и пробы. Общие файлы хранятся в каждой копии заново.
+      · Живая: D:\MegaUninstaller-Portable-Programs-20261122-R53\_build\nuget-packages
+      · D:\MegaUninstallerBuild\nuget: 1,4 ГБ
+      · D:\MegaUninstallerWork\nuget-r48: 177 МБ
+      · D:\MegaUninstallerWork\dotnet-home\.nuget\packages: 102 МБ
+      цели: D:\MegaUninstallerBuild\nuget\microsoft.windows.sdk.net.ref\10.0.18362.57\microsoft.windows.sdk.net.ref.nuspec | D:\MegaUninstallerBuild\nuget\microsoft.windows.sdk.net.ref\10.0.18362.57\lib | D:\MegaUninstallerBuild\nuget\microsoft.windows.sdk.net.ref\10.0.18362.57\data … ещё 541
+[ ] Orbit   Quarantine    1,73 ГБ    5 723 ф. 0,80 package-cache: Остывший кэш NuGet
+      По меткам файловой системы эти пакеты не менялись и не открывались не менее 30 дней. Windows может обновлять дату чтения с задержкой.
+      · D:\AppCaches-user\NuGet-packages
+      · Остыло 78 из 159 записей
+      · Последнее обращение 22 ноября 2026
+      цели: D:\AppCaches-user\NuGet-packages\flaui.adapter.white\0.2.1 | D:\AppCaches-user\NuGet-packages\flaui.core\4.0.0 | D:\AppCaches-user\NuGet-packages\flaui.core\5.0.0 … ещё 75
+[ ] Orbit   Squeeze       2,65 ГБ → 1,00 ГБ    3 161 ф. 0,90 squeeze: Сжать «Common7\IDE» без удаления
+      Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.
+      · D:\visual studio\Common7\IDE
+      · Прогноз снят сжатием живых образцов: 2,5 ГБ → 956 МБ
+      · 3 161 файл
+      · Последняя запись 2 августа 2026
+      цели: D:\visual studio\Common7\IDE
+[ ] Orbit   Squeeze       1,90 ГБ → 0,63 ГБ       63 ф. 0,90 squeeze: Сжать «winprop\bin» без удаления
+      Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.
+      · D:\feko\feko\api\winprop\bin
+      · Прогноз снят сжатием живых образцов: 1,8 ГБ → 598 МБ
+      · 63 файла
+      · Последняя запись 23 ноября 2026
+      цели: D:\feko\feko\api\winprop\bin
+[ ] Orbit   Quarantine    1,02 ГБ        1 ф. 0,60 torn-download: Незавершённая загрузка
+      По расширению это похоже на часть загрузки. Она может быть на паузе или ожидать следующую часть.
+      · E:\models\text\Qwen3-Coder-30B-A3B-Instr…535612fefda68a6e1565faa17f11.7297d204.incomplete
+      · Последняя запись 22 октября 2026, 69 дней назад
+      · Рядом лежит Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf, 17,3 ГБ. Совпадение не подтверждено.
+      цели: E:\models\text\Qwen3-Coder-30B-A3B-Instruct\.cache\huggingface\download\wTq9MYSNDSc3qedTSA2HmPHShYQ=.dee080ea9e30a7f086874a90041cb3890b7d535612fefda68a6e1565faa17f11.7297d204.incomplete
+[ ] Orbit   Quarantine    0,94 ГБ      471 ф. 0,60 leftover: След программы «AsconRender»
+      Папка осталась, а самой программы система не знает: её нет среди установленных, в автозапуске, службах и ярлыках.
+      · Последняя запись 12 марта 2025
+      · Нет совпадений среди 1 534 имён известных программ
+      · Нет ссылок среди 772 путей из реестра, служб и ярлыков
+      цели: C:\ProgramData\AsconRender
+[ ] Orbit   Squeeze       1,33 ГБ → 0,40 ГБ    1 273 ф. 0,90 squeeze: Сжать «FL Studio 2025» без удаления
+      Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.
+      · D:\fl\FL Studio\App\Program Files\Image-Line\FL Studio 2025
+      · Прогноз снят сжатием живых образцов: 1,2 ГБ → 381 МБ
+      · 1 273 файла
+      · Последняя запись 13 марта 2026
+      цели: D:\fl\FL Studio\App\Program Files\Image-Line\FL Studio 2025
+[ ] Orbit   Quarantine    0,55 ГБ        3 ф. 0,60 mirror: «b12676-cuda» повторяет «b13030-cuda13»
+      Одно и то же лежит на двух дисках. Похоже на резервную копию, поэтому решать вам.
+      · Лишняя: D:\Archive\llama.cpp-old\b12676-cuda, последняя запись 24 ноября 2026
+      · Живая: E:\llama.cpp\qwen4-atomic\b13030-cuda13, последняя запись 6 декабря 2026
+      · Совпало по имени, размеру и времени записи: 3 файла
+      · Есть только в лишней: 53 файла, их не трогаю
+      цели: D:\Archive\llama.cpp-old\b12676-cuda\cublas64_13.dll | D:\Archive\llama.cpp-old\b12676-cuda\cublasLt64_13.dll | D:\Archive\llama.cpp-old\b12676-cuda\cudart64_13.dll
+[ ] Orbit   Quarantine    0,38 ГБ    3 022 ф. 0,75 old-versions: Прошлые версии Roblox
+      Обновлятор хранит несколько версий программы рядом. На эти папки не нашлось прямых ссылок.
+      · C:\Program Files\Roblox\Versions
+      · version-5a21b87bbc2641cf: 360 МБ, от 28 октября 2026
+      · Ни ярлыки, ни автозапуск, ни службы на них не ссылаются
+      цели: C:\Program Files\Roblox\Versions\version-5a21b87bbc2641cf
+[ ] Orbit   Quarantine    0,36 ГБ        1 ф. 0,60 duplicates: Повторы в «KadrLab»
+      Одни и те же файлы лежат здесь по нескольку раз. Может, так задумано, поэтому решать вам.
+      · C:\Users\user\KadrLab
+      · Повторов: 1
+      · seen.bgra, 345 МБ, остаётся в C:\Users\user\KadrLab\Kadr-Handoff\vkOut166
+      цели: C:\Users\user\KadrLab\Kadr-Handoff\vkOut170\seen.bgra
+[ ] Orbit   Quarantine    0,26 ГБ        1 ф. 0,60 torn-download: Незавершённая загрузка
+      По расширению это похоже на часть загрузки. Она может быть на паузе или ожидать следующую часть.
+      · D:\FretLab\data\medleydb\MedleyDB_Sample.tar.download
+      · Последняя запись 30 октября 2026, 61 день назад
+      цели: D:\FretLab\data\medleydb\MedleyDB_Sample.tar.download
+[ ] Orbit   Quarantine    0,25 ГБ        7 ф. 0,80 mirror: «arizona» повторяет «arizona_feat_mikhanoid»
+      У двух папок совпадает часть файлов. В разных проектах могут понадобиться обе копии. Проверьте, где они лежат.
+      · Лишняя: D:\songs\arizona_feat_mikhanoid\arizona, последняя запись 6 ноября 2025
+      · Живая: D:\songs\arizona_feat_mikhanoid, последняя запись 6 ноября 2025
+      · Совпало по имени, размеру и времени записи: 7 файлов
+      · Есть только в лишней: 8 файлов, их не трогаю
+      цели: D:\songs\arizona_feat_mikhanoid\arizona\1.wav | D:\songs\arizona_feat_mikhanoid\arizona\2.wav | D:\songs\arizona_feat_mikhanoid\arizona\3.wav … ещё 4
+[ ] Orbit   Quarantine    0,25 ГБ       10 ф. 0,65 build: Сборка проекта «Dll1»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\Dll1
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 235 МБ
+      цели: D:\programming\Dll1\.vs
+[ ] Orbit   Quarantine    0,22 ГБ        2 ф. 0,60 duplicates: Повторы в «FretLab\data»
+      Одни и те же файлы лежат здесь по нескольку раз. Может, так задумано, поэтому решать вам.
+      · D:\FretLab\data
+      · Повторов: 2
+      · mixture-decoded.wav, 108 МБ, остаётся в D:\FretLab\runs\song-harmony-dev\RWC_P056
+      · mixture-decoded.wav, 106 МБ, остаётся в D:\FretLab\runs\song-harmony-dev\RWC_P036
+      цели: D:\FretLab\data\rwc-sw-prospective\RWC_P056\mixture-decoded.wav | D:\FretLab\data\rwc-sw-prospective\RWC_P036\mixture-decoded.wav
+[ ] Orbit   Quarantine    0,21 ГБ      533 ф. 0,60 mirror: «net10.0-windows\win-x64» повторяет «DesktopCompanion\dist\win-x64»
+      Две копии одной программы на одном диске. Может, так и задумано, поэтому решать вам.
+      · Лишняя: C:\Users\user\source\DesktopCompanion\src\Companion.App\bin\Release\net10.0-windows\win-x64, последняя запись 19 декабря 2026
+      · Живая: C:\Users\user\source\DesktopCompanion\dist\win-x64, последняя запись 19 декабря 2026
+      · Совпало по имени, размеру и времени записи: 533 файла
+      · Ничего уникального в лишней нет
+      цели: C:\Users\user\source\DesktopCompanion\src\Companion.App\bin\Release\net10.0-windows\win-x64
+[ ] Orbit   Quarantine    0,20 ГБ      219 ф. 0,65 game-tails: Хвосты удалённых игр
+      В этой библиотеке Steam нет манифестов для найденных папок. Такие файлы остаются после удаления или переноса игры.
+      · E:\steam\steamapps
+      · common\Dead by Daylight: 167 МБ
+      · common\Subnautica: 9 МБ
+      · common\Counter-Strike Global Offensive: 6 МБ
+      · common\hotline_miami: 4 МБ
+      · common\Aim Lab: 2 МБ
+      цели: E:\steam\steamapps\common\PUBG | E:\steam\steamapps\common\Iron Snout | E:\steam\steamapps\common\hotline_miami … ещё 15
+[ ] Orbit   Quarantine    0,20 ГБ        1 ф. 0,50 alien-installer: Установщик не для Windows
+      ParallelsDesktop-20.3.2-55975_RuTracker.dmg на этом ПК не запустить: формат .dmg понимает другая система.
+      · 189 МБ
+      · Скачан 5 декабря 2026
+      · Не открывался 25 дней
+      цели: C:\Users\user\Downloads\ParallelsDesktop-20.3.2-55975_RuTracker.dmg
+[ ] Orbit   Quarantine    0,20 ГБ      473 ф. 0,60 mirror: «net10.0-windows\win-x64» повторяет «Albina\Release»
+      Две копии одной программы на одном диске. Может, так и задумано, поэтому решать вам.
+      · Лишняя: C:\Users\user\Albina\bin\Release\net10.0-windows\win-x64, последняя запись 28 декабря 2026
+      · Живая: C:\Users\user\Albina\Release, последняя запись 28 декабря 2026
+      · Совпало по имени, размеру и времени записи: 473 файла
+      · Ничего уникального в лишней нет
+      цели: C:\Users\user\Albina\bin\Release\net10.0-windows\win-x64
+[ ] Orbit   Quarantine    0,19 ГБ       12 ф. 0,65 build: Сборка проекта «hack»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\LEARNING\hack_assault_cube\hack
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 178 МБ
+      цели: D:\programming\LEARNING\hack_assault_cube\hack\.vs
+[ ] Orbit   Quarantine    0,18 ГБ        6 ф. 0,65 build: Сборка проекта «ConsoleApplication1»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\phasmoCheat\ConsoleApplication1
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 172 МБ
+      цели: D:\programming\phasmoCheat\ConsoleApplication1\.vs
+[ ] Orbit   Quarantine    0,16 ГБ        1 ф. 0,94 unpacked: Распакованный архив «lekcii.zip»
+      Рядом есть файлы с теми же именами и размерами.
+      · C:\Users\user\Downloads\Telegram Desktop\lekcii.zip
+      · Все 107 файлов из архива лежат рядом, размеры совпадают
+      · Папка: C:\Users\user\Downloads\Telegram Desktop
+      цели: C:\Users\user\Downloads\Telegram Desktop\lekcii.zip
+[ ] Orbit   Quarantine    0,16 ГБ   10 603 ф. 0,85 build: Сборка проекта «jimeng-api»
+      Пакеты Node.js. Проект стоит без движения 11 дней, а результаты сборки лежат.
+      · D:\programming\seedance25-abuse\jimeng-api
+      · Последнее чтение сборки: 19 декабря 2026
+      · node_modules: 156 МБ
+      цели: D:\programming\seedance25-abuse\jimeng-api\node_modules
+[ ] Orbit   Quarantine    0,16 ГБ        7 ф. 0,65 build: Сборка проекта «winh_testing»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\winh_revise\winh_testing
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 148 МБ
+      цели: D:\programming\winh_revise\winh_testing\.vs
+[ ] Orbit   Quarantine    0,15 ГБ        8 ф. 0,65 build: Сборка проекта «scOpt»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\scriptoptimization\scOpt
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 147 МБ
+      цели: D:\programming\scriptoptimization\scOpt\.vs
+[ ] Orbit   Quarantine    0,15 ГБ       10 ф. 0,65 build: Сборка проекта «Dll1»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\dllPractise\dll\Dll1
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 143 МБ
+      цели: D:\programming\dllPractise\dll\Dll1\.vs
+[ ] Orbit   Quarantine    0,13 ГБ      210 ф. 0,60 mirror: «WindowsTestPayload-20261114» повторяет «WindowsTestPayload-20261114-R11»
+      Две копии одной программы на одном диске. Может, так и задумано, поэтому решать вам.
+      · Лишняя: D:\MegaUninstallerWork\WindowsTestPayload-20261114, последняя запись 14 ноября 2026
+      · Живая: D:\MegaUninstallerWork\WindowsTestPayload-20261114-R11, последняя запись 14 ноября 2026
+      · Совпало по имени, размеру и времени записи: 210 файлов
+      · Есть только в лишней: 15 файлов, их не трогаю
+      цели: D:\MegaUninstallerWork\WindowsTestPayload-20261114\amd64 | D:\MegaUninstallerWork\WindowsTestPayload-20261114\arm64 | D:\MegaUninstallerWork\WindowsTestPayload-20261114\BackendLaunchFixture\MegaUninstaller.BackendLaunchFixture.deps.json … ещё 68
+[ ] Orbit   Quarantine    0,13 ГБ       10 ф. 0,65 build: Сборка проекта «bbhax»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\LEARNING\hackBB\bbhax
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 126 МБ
+      цели: D:\programming\LEARNING\hackBB\bbhax\.vs
+[ ] Orbit   Quarantine    0,13 ГБ    7 366 ф. 0,85 build: Сборка проекта «rea»
+      Пакеты Node.js. Проект стоит без движения 16 дней, а результаты сборки лежат.
+      · D:\tools\FrameGenResearch\rea
+      · Последнее чтение сборки: 14 декабря 2026
+      · node_modules: 125 МБ
+      цели: D:\tools\FrameGenResearch\rea\node_modules
+[ ] Orbit   Quarantine    0,13 ГБ    1 457 ф. 0,60 leftover: След программы «Adobe»
+      Папка осталась, а самой программы система не знает: её нет среди установленных, в автозапуске, службах и ярлыках.
+      · Последняя запись 8 ноября 2026
+      · Нет совпадений среди 1 534 имён известных программ
+      · Нет ссылок среди 772 путей из реестра, служб и ярлыков
+      цели: C:\Program Files\Adobe
+[ ] Orbit   Quarantine    0,12 ГБ    8 127 ф. 0,85 build: Сборка проекта «frontend»
+      Пакеты Node.js. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\RPA\rpa-platform\frontend
+      · Чтение исходников: 28 апреля 2026
+      · node_modules: 118 МБ
+      цели: D:\programming\RPA\rpa-platform\frontend\node_modules
+[ ] Orbit   Quarantine    0,11 ГБ    9 620 ф. 0,85 build: Сборка проекта «moeblack-api»
+      Пакеты Node.js. Проект стоит без движения 7 дней, а результаты сборки лежат.
+      · D:\programming\seedance25-abuse\moeblack-api
+      · Последнее чтение сборки: 23 декабря 2026
+      · node_modules: 106 МБ
+      цели: D:\programming\seedance25-abuse\moeblack-api\node_modules
+[ ] Orbit   Quarantine    0,10 ГБ        7 ф. 0,65 build: Сборка проекта «Project1»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\1NewEraWinApi\vol1\Project1
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 99 МБ
+      цели: D:\programming\1NewEraWinApi\vol1\Project1\.vs
+[ ] Orbit   Quarantine    0,10 ГБ        9 ф. 0,65 build: Сборка проекта «lab1»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\lab1
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 99 МБ
+      цели: D:\programming\lab1\.vs
+[ ] Orbit   Quarantine    0,09 ГБ      319 ф. 0,80 stale-temp: Заброшенные временные файлы
+      Временные файлы и папки без изменений не менее 3 дней. Среди них могут быть файлы, сохранённые вручную.
+      · Папок и файлов: 314
+      · Самое старое от 20 декабря 2026
+      · Не трогаю живое: 10,8 ГБ
+      цели: C:\Windows\Temp\dc9dd86f-e04e-48b7-974a-c8a95e5a6f85.tmp | D:\AppCaches-user\Temp\{A1E18516-8726-4A6E-9C15-D2C10F00D74A} | D:\AppCaches-user\Temp\48152b39-0dc6-473f-91e8-72810f071f4f.tmp.js … ещё 311
+[ ] Orbit   Quarantine    0,09 ГБ       10 ф. 0,65 build: Сборка проекта «Project1»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\scriptoptimization\Project1
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 82 МБ
+      цели: D:\programming\scriptoptimization\Project1\.vs
+[ ] Orbit   Quarantine    0,08 ГБ        7 ф. 0,60 leftover: След программы «MSECache»
+      Папка осталась, а самой программы система не знает: её нет среди установленных, в автозапуске, службах и ярлыках.
+      · Последняя запись 16 июля 2020
+      · Нет совпадений среди 1 534 имён известных программ
+      · Нет ссылок среди 772 путей из реестра, служб и ярлыков
+      цели: C:\Program Files (x86)\MSECache
+[ ] Orbit   Quarantine    0,06 ГБ        1 ф. 0,94 unpacked: Распакованный архив «СВЧ_16_Работинский_ДВ_полный_комплект.zip»
+      Рядом есть файлы с теми же именами и размерами.
+      · D:\ВУЗ\5семестр\свч\ДЗ — вариант 16 (Работинский Д. В.)\СВЧ_16_Работинский_ДВ_полный_комплект.zip
+      · Все 111 файлов из архива лежат рядом, размеры совпадают
+      · Папка: D:\ВУЗ\5семестр\свч\ДЗ — вариант 16 (Работинский Д. В.)
+      цели: D:\ВУЗ\5семестр\свч\ДЗ — вариант 16 (Работинский Д. В.)\СВЧ_16_Работинский_ДВ_полный_комплект.zip
+[ ] Orbit   Quarantine    0,06 ГБ        8 ф. 0,65 build: Сборка проекта «lab3»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\lab3
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 60 МБ
+      цели: D:\programming\lab3\.vs
+[ ] Orbit   Quarantine    0,06 ГБ        8 ф. 0,65 build: Сборка проекта «lab2»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\lab2
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 60 МБ
+      цели: D:\programming\lab2\.vs
+[ ] Orbit   Quarantine    0,06 ГБ        8 ф. 0,65 build: Сборка проекта «lab4»
+      Рабочие файлы Visual Studio. Проект стоит без движения 246 дней, а результаты сборки лежат.
+      · D:\programming\lab4
+      · Последнее чтение сборки: 28 апреля 2026
+      · .vs: 60 МБ
+      цели: D:\programming\lab4\.vs
+[ ] Orbit   Quarantine    0,03 ГБ        1 ф. 0,94 unpacked: Распакованный архив «ЛР 1–4 — отчёты Word и PDF.zip»
+      Рядом есть файлы с теми же именами и размерами.
+      · D:\ВУЗ\5семестр\свч\ЛР 1–4 — исправленные\ЛР 1–4 — отчёты Word и PDF.zip
+      · Все 8 файлов из архива лежат рядом, размеры совпадают
+      · Папка: D:\ВУЗ\5семестр\свч\ЛР 1–4 — исправленные
+      цели: D:\ВУЗ\5семестр\свч\ЛР 1–4 — исправленные\ЛР 1–4 — отчёты Word и PDF.zip
+[ ] Orbit   Quarantine    0,03 ГБ        1 ф. 0,85 spent-installers: Отработавшие установщики
+      Программы из этих файлов уже стоят, причём той же версии или новее.
+      · Quattro-0.35.10-Setup.exe: установлена Quattro VPN 0.35.10.127
+      цели: C:\Users\user\Downloads\Quattro-0.35.10-Setup.exe
+[ ] Distant Advice       14,15 ГБ        1 ф. 0,30 cold-giant: «FL Studio 25.2.5.5319_FLEX_Pack.7z» остыл
+      13,2 ГБ без единого обращения 221 день. Если жалко удалять, место этому на внешнем диске.
+      · D:\fl\FL Studio Producer Edition 25.2.5.5319 Portable 7997\FL Studio 25.2.5.5319_FLEX_Pack.7z
+      · Последнее чтение 23 мая 2026
+      · Последняя запись 23 мая 2026
+      · Один файл
+      цели: D:\fl\FL Studio Producer Edition 25.2.5.5319 Portable 7997\FL Studio 25.2.5.5319_FLEX_Pack.7z
+[ ] Distant Advice       13,56 ГБ        2 ф. 0,30 cold-giant: «Microsoft Windows 10 [10.0.19045.5487], Version 22H2 (Updated February 2025) - Оригинальные образы от Microsoft MSDN [Ru]» остыл
+      12,6 ГБ без единого обращения 94 дня. Если жалко удалять, место этому на внешнем диске.
+      · D:\Archive\Windows-ISOs\windows\Microsoft Windows 10 [10.0.19045.5487], Version 22H2 (Updated February 2025) - Оригинальные образы от Microsoft MSDN [Ru]
+      · Последнее чтение 27 сентября 2026
+      · Последняя запись 7 марта 2026
+      · 2 файла
+      цели: D:\Archive\Windows-ISOs\windows\Microsoft Windows 10 [10.0.19045.5487], Version 22H2 (Updated February 2025) - Оригинальные образы от Microsoft MSDN [Ru]
+[ ] Distant Advice       11,36 ГБ        2 ф. 0,30 cold-giant: «Windows_Server_2019_vl_x64_by_AG_06.2023» остыл
+      10,6 ГБ без единого обращения 243 дня. Если жалко удалять, место этому на внешнем диске.
+      · D:\Archive\Windows-ISOs\windows\Windows_Server_2019_vl_x64_by_AG_06.2023
+      · Последнее чтение 1 мая 2026
+      · Последняя запись 1 мая 2026
+      · 2 файла
+      цели: D:\Archive\Windows-ISOs\windows\Windows_Server_2019_vl_x64_by_AG_06.2023
+[ ] Distant Advice       10,98 ГБ        1 ф. 0,30 cold-giant: «qwen3vl_8b_int8_convrot_abliterated.safetensors» остыл
+      10,2 ГБ без единого обращения 69 дней. Если жалко удалять, место этому на внешнем диске.
+      · E:\models\image\text_encoders\qwen3vl_8b_int8_convrot_abliterated.safetensors
+      · Последнее чтение 22 октября 2026
+      · Последняя запись 22 октября 2026
+      · Один файл
+      цели: E:\models\image\text_encoders\qwen3vl_8b_int8_convrot_abliterated.safetensors
+[ ] Distant Advice        7,95 ГБ        1 ф. 0,30 cold-giant: «ru-ru_windows_11_business_editions_version_25h2_updated_jan_2026_x64_dvd_d869ebf3.iso» остыл
+      7,4 ГБ без единого обращения 246 дней. Если жалко удалять, место этому на внешнем диске.
+      · D:\Archive\Windows-ISOs\windows\Microsoft Windows 11 [10.0.26200.7623], Version 25H2 (Updated January 2026) - Оригинальные образы от Microsoft MSDN [Ru]\ru-ru_windows_11_business_editions_version_25h2_updated_jan_2026_x64_dvd_d869ebf3.iso
+      · Последнее чтение 28 апреля 2026
+      · Последняя запись 7 марта 2026
+      · Один файл
+      цели: D:\Archive\Windows-ISOs\windows\Microsoft Windows 11 [10.0.26200.7623], Version 25H2 (Updated January 2026) - Оригинальные образы от Microsoft MSDN [Ru]\ru-ru_windows_11_business_editions_version_25h2_updated_jan_2026_x64_dvd_d869ebf3.iso
+[ ] Distant Advice        7,26 ГБ        1 ф. 0,30 cold-giant: «qwen_image_2.1_turbo_int8_convrot.safetensors» остыл
+      6,8 ГБ без единого обращения 69 дней. Если жалко удалять, место этому на внешнем диске.
+      · E:\models\image\diffusion_models\qwen_image_2.1_turbo_int8_convrot.safetensors
+      · Последнее чтение 22 октября 2026
+      · Последняя запись 22 октября 2026
+      · Один файл
+      цели: E:\models\image\diffusion_models\qwen_image_2.1_turbo_int8_convrot.safetensors
+[ ] Distant Advice        2,83 ГБ       12 ф. 0,50 orphan-msi: Кэш Windows Installer
+      В списке установленных продуктов нет прямых ссылок на эти пакеты. Отдельные обновления всё ещё могут зависеть от них.
+      · Старых пакетов без найденных ссылок: 12 из 240
+      · 135d213.msi: 1,1 ГБ, лежит с 11 октября 2026
+      · 135d1d7.msi: 947 МБ, лежит с 11 октября 2026
+      · 328b81a.msi: 455 МБ, лежит с 11 октября 2026
+      цели: C:\Windows\Installer\135d213.msi | C:\Windows\Installer\135d1d7.msi | C:\Windows\Installer\328b81a.msi … ещё 9
+[ ] Distant Advice        2,37 ГБ   20 274 ф. 0,50 stuck-image: Файлы среды восстановления
+      Здесь Windows готовит обновления среды восстановления. Давность файлов не гарантирует, что обновление завершилось.
+      · Последнее движение 11 декабря 2026
+      · Образ числится подключённым
+      · 20 274 файла
+      цели: C:\$WinREAgent
+[ ] Distant Advice        0,02 ГБ        1 ф. 0,70 windows-update: Остатки обновлений Windows
+      Здесь хранятся файлы обновлений и отката Windows. Оцените, нужны ли они вам, в разделе «Память» параметров Windows.
+      · C:\Windows\SoftwareDistribution\Download\21fb0c228dbf70d24ecb707b0ee9f97c2786961f: 21 МБ
+      · C:\Windows\SoftwareDistribution\Download\SharedFileCache: 0 Б
+      · C:\Windows\SoftwareDistribution\Download\8d115175e89378f5: 0 Б
+      цели: C:\Windows\SoftwareDistribution\Download\SharedFileCache | C:\Windows\SoftwareDistribution\Download\21fb0c228dbf70d24ecb707b0ee9f97c2786961f | C:\Windows\SoftwareDistribution\Download\8d115175e89378f5
+[ ] Distant Advice        0,02 ГБ       38 ф. 0,97 old-bin: Забытое в корзине
+      Эти файлы переместили в корзину больше 14 дней назад.
+      · Самое старое лежит с 9 октября 2026
+      · Не трогаю свежее: 30
+      цели: C:\$RECYCLE.BIN\S-1-5-21-403942845-2983602412-3664979426-1001\$I9B6GFX.exe | C:\$RECYCLE.BIN\S-1-5-21-403942845-2983602412-3664979426-1001\$R9B6GFX.exe | C:\$RECYCLE.BIN\S-1-5-21-403942845-2983602412-3664979426-1001\$IEYTJN9.lnk … ещё 32

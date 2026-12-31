@@ -1,0 +1,217 @@
+using System.Reflection;
+using Gargantua.Core;
+using Gargantua.Core.Devour;
+using Gargantua.Core.Junk;
+using Gargantua.Core.Platform;
+using Gargantua.Core.Volume;
+
+const string parent = @"D:\AppCaches-user\Temp\gargantua-tests";
+const string lab = @"D:\AppCaches-user\Temp\opencode\live7f246\ChangeProof\bin\Release\net10.0-windows\";
+if (AppContext.BaseDirectory != lab || Path.Combine(Path.GetTempPath(), "gargantua-tests") != parent) return 3;
+foreach (var location in new[] { parent, lab })
+    for (var dir = new DirectoryInfo(location); dir != null; dir = dir.Parent)
+        if (!dir.Exists || dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return 4;
+var version = typeof(Quarantine).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+if (args.Length != 1 || args[0].Length != 40 || version != "1.0.0+" + args[0]) return 5;
+Console.WriteLine($"Core {version}");
+var failed = 0;
+var count = 0;
+foreach (var held in new[] { false, true })
+foreach (var scenario in new[] { "ordinary", "edit", "save", "new", "rename", "stop-resume", "stop-return", "stop-moved",
+    "stop-root-moved", "stop-root-moved-back", "stop-root-gone", "stop-root-gone-back" })
+{
+    var stopped = scenario.StartsWith("stop-");
+    if (stopped && !held) continue;
+    var root = Path.Combine(parent, "change-" + Guid.NewGuid().ToString("N"));
+    Require(!Directory.Exists(root) && !File.Exists(root), "test path already exists");
+    FolderRights.Seal(root);
+    Home.Folder = Path.Combine(root, "state");
+    var vault = Path.Combine(root, "vault");
+    var source = Path.Combine(root, "папка");
+    var moved = Path.Combine(root, "сохранён.bin");
+    Directory.CreateDirectory(source);
+    var names = new[] { "one.bin", "two.bin", "three.bin" };
+    var known = new HashSet<ulong>();
+    foreach (var n in names)
+    {
+        var path = Path.Combine(source, n);
+        Write(path, 42, true);
+        known.Add(Stamp(path).Id);
+    }
+    var shot = FileTree.Inspect(source, default);
+    Require(known.Count == 3 && shot.Count == 4 && PathGuard.Allows(source), "initial sample");
+    var target = new Target(source, true, 3, 3, 3, 0) { Snapshot = shot };
+    var scan = DateTime.UtcNow;
+    var q = new Quarantine(Home.Folder, scan, vault);
+    var location = source;
+    Batch? batch = null;
+    if (held)
+    {
+        var finding = new Finding {
+            Kind = "test", Title = "Проверка изменения", Family = Family.Drafts, Tier = Tier.Orbit,
+            Why = "", After = "", Facts = [], Method = Method.Quarantine, Anchor = source, Targets = [target], Confidence = 1, Files = 3, Bytes = 3
+        };
+        batch = q.Swallow(finding, out var saved);
+        Require(saved.Files == 3 && saved.SkippedCount == 0 && !batch.Pending && !Directory.Exists(source), "transfer");
+        location = batch.Items.Single().At;
+        Require(location.StartsWith(vault + "\\", StringComparison.Ordinal) && Directory.Exists(location), "wrong destination");
+    }
+    var notified = 0;
+    var pinned = false;
+    var edited = "";
+    var different = false;
+    void Progress(string path, long bytes)
+    {
+        Require(Path.GetDirectoryName(path) == location && !File.Exists(path) && bytes == 1, "wrong deletion callback");
+        if (++notified != 1) return;
+        var attempt = Path.Combine(root, "moved-folder");
+        try { Directory.Move(location, attempt); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { pinned = true; }
+        Require(pinned && !Directory.Exists(attempt), "directory not pinned");
+        if (stopped) throw new OperationCanceledException();
+        var file = Directory.GetFiles(location).OrderBy(x => x).First();
+        edited = Path.GetFileName(file);
+        var before = Stamp(file);
+        switch (scenario)
+        {
+            case "edit":
+                Write(file, 88, false);
+                different = Stamp(file) != before;
+                break;
+            case "save":
+                using (var stream = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.None)) stream.WriteByte(88);
+                different = Stamp(file) != before;
+                break;
+            case "new":
+                var extra = Path.Combine(location, "new.bin");
+                Write(extra, 99, true);
+                known.Add(Stamp(extra).Id);
+                break;
+            case "rename":
+                File.Move(file, moved);
+                break;
+        }
+    }
+    bool ok;
+    if (stopped)
+    {
+        var interrupted = false;
+        try { q.Purge(batch!.Id, Progress, revision: batch.Revision); }
+        catch (OperationCanceledException) { interrupted = true; }
+        var after = q.List().Single();
+        Require(interrupted && notified == 1 && after.Partial && Directory.GetFiles(location).Length == 2, "interruption");
+        var displaced = scenario.Contains("moved");
+        var missingRoot = scenario.StartsWith("stop-root-");
+        if (displaced)
+        {
+            var relocate = Directory.GetFiles(location).First();
+            var prior = Stamp(relocate);
+            File.Move(relocate, moved);
+            Require(known.Contains(prior.Id) && prior.Id == Stamp(moved).Id && Present(moved, 42), "not an original child");
+            Require(!MftReader.ConfirmedAbsent(moved[0], prior.Volume, prior.Id), "moved child not confirmed live");
+        }
+        if (missingRoot)
+        {
+            foreach (var old in Directory.GetFiles(location))
+            {
+                Require(known.Contains(Stamp(old).Id) && Present(old, 42), "not one of the sample files");
+                File.Delete(old);
+            }
+            var prior = Stamp(location);
+            Require(prior.Id == after.Items.Single().Snapshot![""].Id && !prior.Link, "wrong sample directory");
+            Directory.Delete(location);
+            Require(MftReader.ConfirmedAbsent(location[0], prior.Volume, prior.Id), "sample root removal not confirmed");
+        }
+        q = new Quarantine(Home.Folder, scan, vault);
+        if (scenario == "stop-return")
+        {
+            var answer = q.Restore(after.Id, after.Revision);
+            ok = answer.Returned == 1 && answer.Failed.Count == 1 && Directory.GetFiles(source).Length == 2 && q.List().Count == 0;
+            Console.WriteLine($"vault {scenario}: returned={answer.Returned}, notes={answer.Failed.Count}, files={Directory.GetFiles(source).Length}");
+        }
+        else
+        {
+            var back = scenario.EndsWith("-back");
+            var answer = back ? null : q.Purge(after.Id, revision: after.Revision);
+            var restored = back ? q.Restore(after.Id, after.Revision) : null;
+            var retained = q.List().Count;
+            var records = Directory.GetFiles(Path.Combine(Home.Folder, "quarantine")).Length;
+            var files = answer?.Files ?? restored!.Returned;
+            var notes = answer?.SkippedCount ?? restored!.Failed.Count;
+            var expect = missingRoot ? 0 : 2;
+            ok = displaced
+                ? files == 0 && notes > (back ? 1 : 0) && retained == 1 && records == 2 && Present(moved, 42) &&
+                    (missingRoot || Directory.GetFiles(location).Length == 1)
+                : files == expect && (answer?.Bytes ?? 0L) == expect && notes == (back ? 1 : 0) && retained == 0 && records == 0;
+            Console.WriteLine($"vault {scenario}: {(back ? "return" : "purge")} files={files}, notes={notes}, batches={retained}, records={records}, moved present={File.Exists(moved)}");
+            if (missingRoot && retained != 0 && displaced)
+            {
+                Require(known.Contains(Stamp(moved).Id) && Present(moved, 42), "unknown saved sample");
+                File.Delete(moved);
+                var retry = q.Purge(after.Id, revision: q.List().Single().Revision);
+                Require(retry.SkippedCount == 0 && retry.Files == 0 && q.List().Count == 0, "could not finish after last sample was removed");
+                Console.WriteLine($"vault {scenario}: completed once all original IDs were gone");
+            }
+        }
+    }
+    else
+    {
+        var result = held ? q.Purge(batch!.Id, Progress, revision: batch.Revision) : new Remover(scan, Progress).Delete(target);
+        ok = pinned && notified == result.Files && result.Bytes == result.Files && (scenario switch {
+            "ordinary" => result.Files == 3 && result.SkippedCount == 0 && !Directory.Exists(location),
+            "edit" => result.Files == 2 && result.SkippedCount == 1 && Present(Path.Combine(location, edited), 88),
+            "save" => result.Files == 2 && result.SkippedCount == 1 && Present(Path.Combine(location, edited), 42, 88),
+            "new" => result.Files == 3 && result.SkippedCount == 1 && Present(Path.Combine(location, "new.bin"), 99),
+            "rename" => result.Files == 2 && result.SkippedCount == 1 && Present(moved, 42),
+            _ => false
+        });
+        Console.WriteLine($"{(held ? "vault" : "direct")} {scenario}: files={result.Files}, skipped={result.SkippedCount}, pinned={pinned}, stamp changed={different}, survivor={Directory.Exists(location) && Directory.GetFiles(location).Length != 0}");
+    }
+    if (held && q.List().SingleOrDefault() is { } left)
+    {
+        var back = q.Restore(left.Id, left.Revision);
+        Require(back.Returned == 1 && q.List().Count == 0 && !Directory.Exists(location), "remaining item unavailable");
+    }
+    if (Directory.Exists(source))
+    {
+        var released = Path.Combine(root, "released");
+        Directory.Move(source, released);
+        foreach (var f in Directory.GetFiles(released))
+        {
+            Require(known.Contains(Stamp(f).Id) && (Present(f, 42) || Present(f, 88) || Present(f, 42, 88) || Present(f, 99)), "unexpected sample");
+            File.Delete(f);
+        }
+        Directory.Delete(released);
+    }
+    if (File.Exists(moved))
+    {
+        Require(known.Contains(Stamp(moved).Id) && Present(moved, 42), "moved sample");
+        File.Delete(moved);
+    }
+    if (held)
+    {
+        var log = Path.Combine(Home.Folder, "log.txt");
+        Require(!Stamp(log).Link && File.ReadAllText(log).Contains(batch!.Id), "sample log");
+        File.Delete(log);
+        Directory.Delete(Path.Combine(Home.Folder, "quarantine"));
+        Directory.Delete(Home.Folder);
+        Directory.Delete(vault);
+    }
+    Directory.Delete(root);
+    Require(!Directory.Exists(root), "leftover");
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {Path.GetFileName(root)} cleaned");
+    if (!ok) failed++;
+    count++;
+}
+Console.WriteLine($"Passed {count - failed}/{count}, no sample directories retained.");
+return failed == 0 ? 0 : 1;
+
+static void Require(bool ok, string error) { if (!ok) throw new InvalidDataException(error); }
+static FileStamp Stamp(string path) => FileTree.Inspect(path, default, verifyStreams: true)[""];
+static bool Present(string path, params byte[] bytes) => File.Exists(path) && File.ReadAllBytes(path).SequenceEqual(bytes);
+static void Write(string file, byte value, bool fresh)
+{
+    using var stream = new FileStream(file, fresh ? FileMode.CreateNew : FileMode.Open, FileAccess.Write, FileShare.None);
+    stream.WriteByte(value);
+    stream.Flush(flushToDisk: true);
+}

@@ -1,0 +1,741 @@
+﻿39e6555 Разрешать возврат починки только после начала записи в устройство
+7046fed Сохранять уточнение отката при исключительной блокировке журнала
+ src/Gargantua.Core/Audit/Repairs.cs                | 104 +++++++++++----
+ src/Gargantua.Core/Quasar/QuasarEngine.cs          |  10 +-
+ tests/Gargantua.Tests/Audit/AuditTests.cs          | 143 ++++++++++++++++++++-
+ tests/Gargantua.Tests/Audit/GpuIdleRepairTests.cs  |  18 +++
+ tests/Gargantua.Tests/Host/SettingsBridgeTests.cs  |   3 +-
+ tests/Gargantua.Tests/Quasar/HardwareStageTests.cs |  25 ++--
+ tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs  |  37 ++++++
+ 7 files changed, 296 insertions(+), 44 deletions(-)
+diff --git a/src/Gargantua.Core/Audit/Repairs.cs b/src/Gargantua.Core/Audit/Repairs.cs
+index 41815a3..82dac7c 100644
+--- a/src/Gargantua.Core/Audit/Repairs.cs
++++ b/src/Gargantua.Core/Audit/Repairs.cs
+@@ -4,95 +4,144 @@ using Gargantua.Core.Quasar;
+ using Microsoft.Win32;
+ 
+ namespace Gargantua.Core.Audit;
+ 
+ /// Постоянная починка, которую можно отменить. В отличие от ступеней квазара живёт до решения человека.
+ public interface IRepair
+ {
+     string Id { get; }
+     bool Valid(string snapshot) => !string.IsNullOrWhiteSpace(snapshot);
+     string Capture();
+-    void Apply(string snapshot, CancellationToken stop = default);
++    // После всех проверок, непосредственно перед первой записью, вызвать begin.
++    void Apply(string snapshot, Action begin);
+     void Undo(string was, CancellationToken stop = default);
+     bool Restored(string was) => Capture() == was;
+ }
+ 
+ public sealed class Repairs(IReadOnlyList<IRepair> repairs, string path)
+ {
+     static readonly JsonSerializerOptions Json = new() { AllowDuplicateProperties = false };
+     readonly Lock _gate = new();
+-    Dictionary<string, string>? _was = Load(path, repairs);
++    sealed record Backup(Dictionary<string, string> Values, byte[]? Bytes);
++    Backup? _was = File.Exists(path + ".new") ? null : Load(path, repairs);
+ 
+     public string? Error => _was is null ? "Проверьте repairs.json и repairs.json.new в %LOCALAPPDATA%\\Gargantua. Сохраните копию исходных файлов и перезапустите программу после восстановления." : null;
+-    public bool CanUndo(string id) { lock (_gate) return _was?.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
++    public bool CanUndo(string id) { lock (_gate) return _was?.Values.ContainsKey(id) == true && repairs.Any(r => r.Id == id); }
+ 
+     // Учитываем изменения за время работы, в том числе из другого сеанса Windows.
+-    Dictionary<string, string> Original()
++    Dictionary<string, string> Original(bool staged = false)
+     {
+-        if (_was is not null && Load(path, repairs) is { } disk && disk.Count == _was.Count &&
+-            disk.All(p => _was.TryGetValue(p.Key, out var value) && value == p.Value)) return _was;
++        if (_was is not null && (staged || !File.Exists(path + ".new")) && Load(path, repairs) is { } disk &&
++            disk.Bytes.AsSpan().SequenceEqual(_was.Bytes)) return _was.Values;
+         _was = null;
+         throw new InvalidOperationException(Error);
+     }
+ 
+     public void Fix(string id, CancellationToken stop = default)
+     {
+         lock (_gate)
+         {
+             var was = Original();
+             var r = repairs.Single(r => r.Id == id);
+             stop.ThrowIfCancellationRequested();
+             // Повторная починка не должна затереть память о том, что было в самом начале.
+-            if (!was.ContainsKey(id))
++            if (was.TryGetValue(id, out var saved)) r.Apply(saved, stop.ThrowIfCancellationRequested);
++            else
+             {
+                 var before = r.Capture();
+                 stop.ThrowIfCancellationRequested();
+                 if (!r.Valid(before)) throw new InvalidOperationException("Не удалось сохранить допустимые исходные настройки");
+-                Save(new(was) { [id] = before });
+-                was.Add(id, before);
++                Save(new(was) { [id] = before }, stop, r);
+             }
+-            stop.ThrowIfCancellationRequested();
+-            r.Apply(was[id], stop);
+             Log.Write($"Починка {id} применена");
+         }
+     }
+ 
+     public void Undo(string id, CancellationToken stop = default)
+     {
+         lock (_gate)
+         {
+             var was = Original();
+             var r = repairs.Single(r => r.Id == id);
+             stop.ThrowIfCancellationRequested();
+-            r.Undo(was[id], stop);
+-            if (!r.Restored(was[id])) throw new InvalidOperationException("Устройство не подтвердило возврат настроек. Сохранил копию для повтора.");
++            if (!was.TryGetValue(id, out var before)) throw new InvalidOperationException("Нет сохранённой настройки для возврата");
++            r.Undo(before, stop);
++            if (!r.Restored(before)) throw new InvalidOperationException("Устройство не подтвердило возврат настроек. Сохранил копию для повтора.");
+             var next = new Dictionary<string, string>(was);
+             next.Remove(id);
+-            Save(next);
+-            was.Remove(id);
++            Save(next, CancellationToken.None);
+             Log.Write($"Починка {id} отменена");
+         }
+     }
+ 
+-    void Save(Dictionary<string, string> next) => StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(next));
++    // До начала записи копия остаётся под временным именем: даже при отказе удаления
++    // она не даёт права менять устройство. После начала сохраняем её при любом исходе.
++    void Save(Dictionary<string, string> next, CancellationToken stop, IRepair? repair = null)
++    {
++        stop.ThrowIfCancellationRequested();
++        Original();
++        var fresh = path + ".new";
++        var bytes = JsonSerializer.SerializeToUtf8Bytes(next);
++        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
++        using (var file = new FileStream(fresh, FileMode.CreateNew, FileAccess.Write, FileShare.None))
++        {
++            file.Write(bytes);
++            file.Flush(flushToDisk: true);
++        }
++        var committed = false;
++        try
++        {
++            stop.ThrowIfCancellationRequested();
++            if (repair is null) Begin();
++            else repair.Apply(next[repair.Id], Begin);
++        }
++        finally
++        {
++            if (!committed)
++            {
++                try
++                {
++                    if (StateFile.Matches(fresh, bytes)) File.Delete(fresh);
++                    else _was = null;
++                }
++                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
++                {
++                    _was = null;
++                    Log.Write($"Не удалось убрать временную копию починки: {e.Message}");
++                }
++            }
++        }
++
++        void Begin()
++        {
++            stop.ThrowIfCancellationRequested();
++            Original(staged: true);
++            if (!StateFile.Matches(fresh, bytes)) throw new InvalidOperationException("Изменилась временная копия починки");
++            stop.ThrowIfCancellationRequested();
++            File.Move(fresh, path, _was!.Bytes is not null);
++            committed = true;
++            _was = new(next, bytes);
++        }
++    }
+ 
+-    static Dictionary<string, string>? Load(string path, IReadOnlyList<IRepair> choices)
++    static Backup? Load(string path, IReadOnlyList<IRepair> choices)
+     {
+         try
+         {
+-            var data = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllBytes(path), Json);
++            var bytes = File.ReadAllBytes(path);
++            var data = JsonSerializer.Deserialize<Dictionary<string, string>>(bytes, Json);
+             if (data is null || data.Any(p => string.IsNullOrWhiteSpace(p.Key) || string.IsNullOrWhiteSpace(p.Value) ||
+                 choices.FirstOrDefault(r => r.Id == p.Key)?.Valid(p.Value) == false))
+                 throw new JsonException("Неверное название устройства или исходное значение");
+-            return data;
++            return new(data, bytes);
+         }
+-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return File.Exists(path + ".new") ? null : []; }
++        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new([], null); }
+         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { Log.Write($"Память о починках не читается: {e.Message}"); return null; }
+     }
+ }
+ 
+ /// Одно число в реестре.
+ public sealed class RegistryRepair(string id, string key, string name, int value) : IRepair
+ {
+     const string Absent = "нет";
+     public string Id => id;
+     public bool Valid(string snapshot) => snapshot == Absent || id switch
+@@ -101,26 +150,26 @@ public sealed class RegistryRepair(string id, string key, string name, int value
+         "trim" => snapshot is "0" or "1",
+         _ => int.TryParse(snapshot, out _),
+     };
+     public string Capture() => Registry.GetValue(key, name, null) switch
+     {
+         null => Absent,
+         int n => n.ToString(),
+         _ => throw new InvalidOperationException($"Неожиданный тип параметра {name}. Изменения отменены."),
+     };
+ 
+-    public void Apply(string snapshot, CancellationToken stop = default)
++    public void Apply(string snapshot, Action begin)
+     {
+         var current = Capture();
+         if (current == value.ToString()) return;
+         if (current != snapshot) throw new InvalidOperationException($"Параметр {name} уже изменился");
+-        stop.ThrowIfCancellationRequested();
++        begin();
+         Registry.SetValue(key, name, value, RegistryValueKind.DWord);
+         if (Capture() != value.ToString()) throw new InvalidOperationException($"Windows не подтвердила запись {name}");
+     }
+ 
+     public void Undo(string was, CancellationToken stop = default)
+     {
+         stop.ThrowIfCancellationRequested();
+         if (was != Absent) { Registry.SetValue(key, name, int.Parse(was), RegistryValueKind.DWord); return; }
+         var slash = key.IndexOf('\\');
+         using var root = key[..slash] == "HKEY_CURRENT_USER" ? Registry.CurrentUser.OpenSubKey(key[(slash + 1)..], true) : Registry.LocalMachine.OpenSubKey(key[(slash + 1)..], true);
+@@ -170,31 +219,31 @@ public sealed class GpuIdleRepair(Func<IReadOnlyList<Game>> library, Func<INvPro
+     public string Capture()
+     {
+         var games = Installed();
+         if (games.Length == 0) throw new InvalidOperationException("Не найдена установленная игра Genshin Impact");
+         using var p = Open();
+         var initial = Own(p, p.Base());
+         if (initial != NvProfiles.PowerMax) throw new InvalidOperationException("Общий режим питания NVIDIA уже изменился");
+         return JsonSerializer.Serialize(new Was(initial, games.ToDictionary(exe => exe, exe => Own(p, Profile(p, exe)))));
+     }
+ 
+-    public void Apply(string snapshot, CancellationToken stop = default)
++    public void Apply(string snapshot, Action begin)
+     {
+         var was = JsonSerializer.Deserialize<Was>(snapshot, Json)!;
+         if (was.Games.Count == 0 || was.Games.Keys.Except(Installed(), StringComparer.OrdinalIgnoreCase).Any())
+             throw new InvalidOperationException("Состав игр изменился. Сначала верните прежние настройки NVIDIA.");
+         var goal = new Was(null, was.Games.Keys.ToDictionary(exe => exe, _ => (uint?)NvProfiles.PowerMax));
+         using (var p = Open())
+         {
+             if (Matches(p, goal)) return;
+             if (!Matches(p, was)) throw new InvalidOperationException("Настройки питания NVIDIA изменились. Проверьте их перед повторной попыткой.");
+-            stop.ThrowIfCancellationRequested();
++            begin();
+             Write(p, goal);
+         }
+         using var check = Open();
+         if (!Matches(check, goal)) throw new InvalidOperationException("Драйвер не подтвердил новые параметры питания. Проверьте их или верните прежние.");
+     }
+ 
+     public void Undo(string snapshot, CancellationToken stop = default)
+     {
+         using var p = Open();
+         var was = JsonSerializer.Deserialize<Was>(snapshot, Json)!;
+@@ -241,29 +290,30 @@ public sealed class ScreenRepair : IRepair
+     }
+ 
+     public string Capture()
+     {
+         var mode = Monitor();
+         if (mode != Display.Saved() || !Display.Supports(mode))
+             throw new InvalidOperationException("Не удалось подтвердить сохранённый режим экрана. Проверьте частоту и разрешение в Windows.");
+         return JsonSerializer.Serialize(mode);
+     }
+ 
+-    public void Apply(string snapshot, CancellationToken stop = default)
++    public void Apply(string snapshot, Action begin)
+     {
+         var now = Monitor();
+         var before = Original(snapshot, now);
+         var best = Display.BestHz(now);
+         if (best <= 1 || now != Display.Saved() || now != before && now.Hz != best)
+             throw new InvalidOperationException("Режим экрана уже изменился. Проверьте настройки в Windows.");
+-        stop.ThrowIfCancellationRequested();
+-        if (best != now.Hz) Switch(now, best);
++        if (best == now.Hz) return;
++        begin();
++        Switch(now, best);
+     }
+ 
+     public void Undo(string was, CancellationToken stop = default)
+     {
+         var now = Monitor();
+         var before = Original(was, now);
+         var saved = Display.Saved();
+         if (!saved.Valid || saved.Width != now.Width || saved.Height != now.Height)
+             throw new InvalidOperationException("Проверьте сохранённое разрешение экрана в Windows.");
+         stop.ThrowIfCancellationRequested();
+diff --git a/src/Gargantua.Core/Quasar/QuasarEngine.cs b/src/Gargantua.Core/Quasar/QuasarEngine.cs
+index db8d676..ddc4fca 100644
+--- a/src/Gargantua.Core/Quasar/QuasarEngine.cs
++++ b/src/Gargantua.Core/Quasar/QuasarEngine.cs
+@@ -144,21 +144,24 @@ public sealed class Journal
+     }
+ 
+     internal void Confirm(string stage, string snapshot) =>
+         Save([.. Entries.Select(e => e.Stage == stage ? e with { Snapshot = snapshot, Prepared = false } : e)]);
+ 
+     // Устройство уже ответило. Даже при отказе замены файла нельзя повторять действие по старому снимку.
+     internal void Remember(string stage, string snapshot, bool prepared = false)
+     {
+         var next = Entries.Select(e => e.Stage == stage ? e with { Snapshot = snapshot, Prepared = prepared } : e).ToList();
+         Entries = next;
+-        if (Check() is { } error) throw new InvalidOperationException(error);
++        // Если чтение основного файла временно запрещено, оставляем уточнение к последней
++        // известной версии. Заменить основной файл можно только после полной сверки в Promote.
++        if (Check() is { } error && (Error is not null || !PendingMatches()))
++            throw new InvalidOperationException(error);
+         var parent = Hash(_saved!);
+         var bytes = JsonSerializer.SerializeToUtf8Bytes(new Revision(parent, next, Checksum(parent, next)));
+         // Пока основной файл занят, вторая ступень дополняет первую, сохраняя связь с тем же файлом.
+         if (_pending is null) WriteNew(_path + ".new", bytes);
+         else
+         {
+             WriteNew(_path + ".new.new", bytes);
+             if (!StateFile.Matches(_path + ".new", _pending) || !StateFile.Matches(_path + ".new.new", bytes))
+                 throw new IOException("Изменился файл quasar.json.new");
+             File.Move(_path + ".new.new", _path + ".new", true);
+@@ -173,27 +176,28 @@ public sealed class Journal
+         var old = Entries.Where(e => e.Stage is "confine" or "freeze" or "services").ToList();
+         if (old.Count == 0) return;
+         var archive = _path + ".legacy";
+         var bytes = JsonSerializer.SerializeToUtf8Bytes(old);
+         if (File.Exists(archive) && !File.ReadAllBytes(archive).SequenceEqual(bytes)) archive += "." + Guid.NewGuid().ToString("N");
+         StateFile.Write(archive, bytes);
+         Save([.. Entries.Except(old)]);
+         Log.Write($"Прежние настройки фона оставлены без изменений. Архив: {archive}");
+     }
+ 
++    bool PendingMatches() => StateFile.Matches(_path + ".new", _pending) && !File.Exists(_path + ".new.new");
++
+     public string? Check()
+     {
+         if (Error is not null) return Error;
+         try
+         {
+-            if (StateFile.Matches(_path, _saved) && StateFile.Matches(_path + ".new", _pending) &&
+-                !File.Exists(_path + ".new.new")) return null;
++            if (StateFile.Matches(_path, _saved) && PendingMatches()) return null;
+             return Error = "Файл quasar.json изменился во время работы. Сохраните копию, проверьте журнал и перезапустите программу.";
+         }
+         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+         {
+             // Временная блокировка после возврата значения не должна отменить следующую попытку убрать запись.
+             return $"Не удалось проверить quasar.json. Повторите попытку, когда файл будет доступен. {e.Message}";
+         }
+     }
+ 
+     static void WriteNew(string path, byte[] bytes)
+diff --git a/tests/Gargantua.Tests/Audit/AuditTests.cs b/tests/Gargantua.Tests/Audit/AuditTests.cs
+index 43d9267..833c5b1 100644
+--- a/tests/Gargantua.Tests/Audit/AuditTests.cs
++++ b/tests/Gargantua.Tests/Audit/AuditTests.cs
+@@ -325,30 +325,167 @@ public class AuditorTests
+ }
+ 
+ public class RepairsTests : IDisposable
+ {
+     readonly string _folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N")[..12]);
+ 
+     public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, true); GC.SuppressFinalize(this); }
+ 
+     static CancellationToken Stop => TestContext.Current.CancellationToken;
+ 
+-    sealed class Knob(string value) : IRepair
++    sealed class Knob(string value, string id = "knob") : IRepair
+     {
+         public string Value = value;
+         public bool Stuck;
+-        public string Id => "knob";
++        public Action? OnValid, BeforeWrite, AfterWrite;
++        public string Id => id;
++        public bool Valid(string snapshot) { OnValid?.Invoke(); return !string.IsNullOrWhiteSpace(snapshot); }
+         public string Capture() => Value;
+-        public void Apply(string snapshot, CancellationToken stop = default) => Value = "починено";
++        public void Apply(string snapshot, Action begin)
++        {
++            BeforeWrite?.Invoke();
++            begin();
++            Value = "починено";
++            AfterWrite?.Invoke();
++        }
+         public void Undo(string was, CancellationToken stop = default) { if (!Stuck) Value = was; }
+     }
+ 
++    [Fact]
++    public void Cancellation_during_validation_cannot_offer_undo_for_an_untouched_device() => CancelFirst(true);
++
++    [Fact]
++    public void Cancellation_inside_apply_cannot_offer_undo_for_an_untouched_device() => CancelFirst(false);
++
++    void CancelFirst(bool validation)
++    {
++        var path = Path.Combine(_folder, "repairs.json");
++        using var stop = new CancellationTokenSource();
++        var other = new Knob("другая настройка", "other");
++        var knob = new Knob("исходное");
++        Repairs Start() => new([knob, other], path);
++        var manager = Start();
++        manager.Fix("other", Stop);
++        var original = File.ReadAllBytes(path);
++        if (validation) knob.OnValid = stop.Cancel;
++        else knob.BeforeWrite = stop.Cancel;
++        Assert.Throws<OperationCanceledException>(() => manager.Fix("knob", stop.Token));
++        Assert.Equal("исходное", knob.Value);
++        knob.Value = "вручную";
++        var later = Start();
++        Assert.False(manager.CanUndo("knob"));
++        Assert.False(later.CanUndo("knob"));
++        Assert.Throws<InvalidOperationException>(() => later.Undo("knob", Stop));
++        Assert.Equal("вручную", knob.Value);
++        Assert.Equal(original, File.ReadAllBytes(path));
++        Assert.False(File.Exists(path + ".new"));
++        later.Undo("other", Stop);
++        Assert.Equal("другая настройка", other.Value);
++    }
++
++    [Fact]
++    public void An_interrupted_write_and_a_cancelled_repeat_keep_the_first_original()
++    {
++        var path = Path.Combine(_folder, "repairs.json");
++        using var stop = new CancellationTokenSource();
++        var knob = new Knob("исходное") { AfterWrite = () => throw new OperationCanceledException() };
++        var manager = new Repairs([knob], path);
++        Assert.Throws<OperationCanceledException>(() => manager.Fix("knob", Stop));
++        Assert.Equal("починено", knob.Value);
++        knob.AfterWrite = null;
++        knob.BeforeWrite = stop.Cancel;
++        Assert.Throws<OperationCanceledException>(() => manager.Fix("knob", stop.Token));
++        var later = new Repairs([knob], path);
++        Assert.True(later.CanUndo("knob"));
++        later.Undo("knob", Stop);
++        Assert.Equal("исходное", knob.Value);
++    }
++
++    [Theory]
++    [InlineData(false)]
++    [InlineData(true)]
++    public void Cancellation_cannot_promote_a_locked_or_replaced_temporary_backup(bool replace)
++    {
++        var path = Path.Combine(_folder, "repairs.json");
++        using var stop = new CancellationTokenSource();
++        FileStream? held = null;
++        var knob = new Knob("исходное");
++        knob.BeforeWrite = () =>
++        {
++            if (replace) File.WriteAllText(path + ".new", "чужое");
++            else if (File.Exists(path + ".new")) held = File.Open(path + ".new", FileMode.Open, FileAccess.Read, FileShare.Read);
++            stop.Cancel();
++        };
++        var manager = new Repairs([knob], path);
++        try { Assert.Throws<OperationCanceledException>(() => manager.Fix("knob", stop.Token)); }
++        finally { held?.Dispose(); }
++        Assert.False(manager.CanUndo("knob"));
++        Assert.False(File.Exists(path));
++        Assert.Equal("исходное", knob.Value);
++        if (replace) Assert.Equal("чужое", File.ReadAllText(path + ".new"));
++        else Assert.NotNull(held);
++        var later = new Repairs([knob], path);
++        Assert.NotNull(later.Error);
++        Assert.False(later.CanUndo("knob"));
++    }
++
++    [Theory]
++    [InlineData("")]
++    [InlineData(".new")]
++    public void A_foreign_backup_appearing_before_the_write_survives(string suffix)
++    {
++        var path = Path.Combine(_folder, "repairs.json");
++        Directory.CreateDirectory(_folder);
++        var knob = new Knob("исходное") { OnValid = () => File.WriteAllText(path + suffix, "{обрыв") };
++        var manager = new Repairs([knob], path);
++        Assert.Throws<InvalidOperationException>(() => manager.Fix("knob", Stop));
++        Assert.Equal("исходное", knob.Value);
++        Assert.Equal("{обрыв", File.ReadAllText(path + suffix));
++        Assert.False(manager.CanUndo("knob"));
++    }
++
++    [Fact]
++    public void The_original_backup_must_still_match_at_the_first_device_write()
++    {
++        var path = Path.Combine(_folder, "repairs.json");
++        var other = new Knob("другая настройка", "other");
++        var knob = new Knob("исходное") { BeforeWrite = () => File.AppendAllText(path, " ") };
++        var manager = new Repairs([knob, other], path);
++        manager.Fix("other", Stop);
++        var expected = File.ReadAllText(path) + " ";
++        Assert.Throws<InvalidOperationException>(() => manager.Fix("knob", Stop));
++        Assert.Equal(expected, File.ReadAllText(path));
++        Assert.False(File.Exists(path + ".new"));
++        Assert.Equal("исходное", knob.Value);
++        var later = new Repairs([knob, other], path);
++        Assert.False(later.CanUndo("knob"));
++        Assert.True(later.CanUndo("other"));
++    }
++
++    [Fact]
++    public void A_blocked_backup_replacement_does_not_change_the_device_or_the_previous_backup()
++    {
++        var path = Path.Combine(_folder, "repairs.json");
++        var other = new Knob("другая настройка", "other");
++        var knob = new Knob("исходное");
++        var manager = new Repairs([knob, other], path);
++        manager.Fix("other", Stop);
++        var expected = File.ReadAllBytes(path);
++        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
++            Assert.Throws<UnauthorizedAccessException>(() => manager.Fix("knob", Stop));
++        Assert.Equal(expected, File.ReadAllBytes(path));
++        Assert.False(File.Exists(path + ".new"));
++        Assert.Equal("исходное", knob.Value);
++        Assert.False(manager.CanUndo("knob"));
++        Assert.True(manager.CanUndo("other"));
++    }
++
+     [Fact]
+     public void A_registry_string_cannot_be_saved_as_an_integer_to_restore()
+     {
+         var r = new RegistryRepair("read-only", @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", 0);
+         Assert.Throws<InvalidOperationException>(() => r.Capture());
+     }
+ 
+     [Fact]
+     public void A_silent_failure_to_restore_preserves_the_original_for_a_retry()
+     {
+diff --git a/tests/Gargantua.Tests/Audit/GpuIdleRepairTests.cs b/tests/Gargantua.Tests/Audit/GpuIdleRepairTests.cs
+index 376086d..d8f3f87 100644
+--- a/tests/Gargantua.Tests/Audit/GpuIdleRepairTests.cs
++++ b/tests/Gargantua.Tests/Audit/GpuIdleRepairTests.cs
+@@ -34,20 +34,38 @@ public sealed class GpuIdleRepairTests : OnDisk
+     readonly Driver _driver = new();
+     readonly List<Game> _library = [];
+     Repairs Manager() => new([new GpuIdleRepair(() => _library, _driver.Open)], At("repairs.json"));
+ 
+     public GpuIdleRepairTests()
+     {
+         Put("GenshinImpact.exe");
+         _library.Add(new("genshin", "Genshin Impact", Root, ["GenshinImpact.exe", "YuanShen.exe"], "HoYoPlay"));
+     }
+ 
++    [Fact]
++    public void Cancellation_during_the_final_driver_check_leaves_no_undo_after_restart()
++    {
++        using var stop = new CancellationTokenSource();
++        var opens = 0;
++        var fix = new GpuIdleRepair(() => _library, () =>
++        {
++            if (++opens == 2) stop.Cancel();
++            return _driver.Open();
++        });
++        var manager = new Repairs([fix], At("repairs.json"));
++        Assert.Throws<OperationCanceledException>(() => manager.Fix("gpu-idle", stop.Token));
++        Assert.Equal(1u, _driver.Power[1]);
++        Assert.Null(_driver.Power[2]);
++        Assert.False(manager.CanUndo("gpu-idle"));
++        Assert.False(Manager().CanUndo("gpu-idle"));
++    }
++
+     [Fact]
+     public void Profile_read_failure_is_local_to_power_diagnostics()
+     {
+         Assert.Null(MachineReader.GlobalPowerMode(() => throw new NvApiException("GetBaseProfile", -1)));
+         Assert.Equal(new NvSetting(NvProfiles.PowerMax, true, false), MachineReader.GlobalPowerMode(_driver.Open));
+     }
+ 
+     [Fact]
+     public void Unsupported_profile_value_is_not_interpreted_as_factory_default()
+     {
+diff --git a/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs b/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs
+index 5a69333..e645596 100644
+--- a/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs
++++ b/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs
+@@ -226,22 +226,23 @@ public class SettingsBridgeTests : OnDisk
+     {
+         public readonly List<string> Calls = [];
+         public string Id => "monitor-test";
+         public string Title => "Экран";
+         public string About => "";
+         public string Capture()
+         {
+             if (!writing) pause();
+             return "60";
+         }
+-        public void Apply(string snapshot, CancellationToken stop = default)
++        public void Apply(string snapshot, Action begin)
+         {
++            begin();
+             Calls.Add("начало");
+             if (writing) pause();
+             Calls.Add("конец");
+         }
+         public void Undo(string was, CancellationToken stop = default) => throw new NotSupportedException();
+         public Plan Prepare(Ignition x) => Plan.With("60");
+         public string Apply(Ignition x, string snapshot) { Calls.Add("игра"); return "120"; }
+         public void Revert(string snapshot) { }
+     }
+ 
+diff --git a/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs b/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
+index 24509b5..6e7f788 100644
+--- a/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
++++ b/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
+@@ -275,40 +275,43 @@ public sealed class HardwareStageTests
+             engine.Extinguish();
+             Assert.Equal(0, card.Writes);
+             Assert.Equal((125, 45), (card.Watts, card.Core));
+             Assert.Equal((130, -30, 75), (other.Watts, other.Core, other.Memory));
+             Assert.False(File.Exists(path));
+         }
+         finally { held?.Dispose(); if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+     }
+ 
+     [Theory]
+-    [InlineData(false, false)]
+-    [InlineData(true, false)]
+-    [InlineData(true, true)]
+-    public void Rollback_remembers_the_measured_limit_if_the_journal_is_locked(bool restart, bool manual)
++    [InlineData(false, false, FileShare.Read)]
++    [InlineData(true, false, FileShare.Read)]
++    [InlineData(true, true, FileShare.Read)]
++    [InlineData(false, false, FileShare.None)]
++    [InlineData(true, false, FileShare.None)]
++    [InlineData(true, true, FileShare.None)]
++    public void Rollback_remembers_the_measured_limit_if_the_journal_is_locked(bool restart, bool manual, FileShare sharing)
+     {
+         var card = new Card();
+         var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+         try
+         {
+             var path = Path.Combine(folder, "quasar.json");
+             var engine = new QuasarEngine([new GpuPowerStage(card)], new(path));
+             Assert.Equal(StageStatus.Applied, Assert.Single(engine.Ignite(Game)).Status);
+             var original = File.ReadAllText(path);
+             card.RoundReturn = true;
+-            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
++            using (File.Open(path, FileMode.Open, FileAccess.Read, sharing))
+             {
+                 Assert.Equal(StageStatus.Failed, Assert.Single(engine.Extinguish()).Status);
+                 Assert.Equal(128, card.Watts);
+-                Assert.Equal(original, File.ReadAllText(path));
+             }
++            Assert.Equal(original, File.ReadAllText(path));
+             card.RoundReturn = false;
+             if (manual) card.Watts = 125;
+             if (restart) engine = new([new GpuPowerStage(card)], new(path));
+             Assert.True(engine.Tick());
+             Assert.Equal(manual ? 125 : 130, card.Watts);
+             Assert.False(engine.HasLeftovers);
+             Assert.False(File.Exists(path));
+         }
+         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+     }
+@@ -339,34 +342,36 @@ public sealed class HardwareStageTests
+             next ??= Start();
+             next.Recover();
+             Assert.Equal(128, card.Watts);
+             Assert.NotNull(next.JournalError);
+             foreach (var (file, text) in files) Assert.Equal(text, File.ReadAllText(file));
+         }
+         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+     }
+ 
+     [Theory]
+-    [InlineData(false)]
+-    [InlineData(true)]
+-    public void Locked_journal_keeps_both_intermediate_values_across_restart(bool manual)
++    [InlineData(false, FileShare.Read)]
++    [InlineData(true, FileShare.Read)]
++    [InlineData(false, FileShare.None)]
++    [InlineData(true, FileShare.None)]
++    public void Locked_journal_keeps_both_intermediate_values_across_restart(bool manual, FileShare sharing)
+     {
+         var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+         try
+         {
+             var path = Path.Combine(folder, "quasar.json");
+             var card = new Card();
+             QuasarEngine Start() => new([new GpuPowerStage(card), new GpuClocksStage(card)], new(path));
+             var engine = Start();
+             engine.Ignite(Game);
+             card.RoundReturn = true;
+-            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
++            using (File.Open(path, FileMode.Open, FileAccess.Read, sharing))
+                 Assert.All(engine.Extinguish(), r => Assert.Equal(StageStatus.Failed, r.Status));
+             Assert.Equal((128, -30, 0), (card.Watts, card.Core, card.Memory));
+             if (manual) (card.Memory, card.Watts) = (150, 125);
+             card.RoundReturn = false;
+             var next = Start();
+             next.Recover();
+             Assert.Equal(manual ? (125, -30, 150) : (130, -30, 75), (card.Watts, card.Core, card.Memory));
+             Assert.True(next.CanIgnite);
+             Assert.Empty(Directory.GetFiles(folder));
+         }
+diff --git a/tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs b/tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs
+index 1394b17..74e86af 100644
+--- a/tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs
++++ b/tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs
+@@ -400,20 +400,57 @@ public sealed class QuasarEngineTests : IDisposable
+         var path = Path.Combine(_folder, "quasar.json");
+         File.WriteAllText(path, text);
+         var q = Engine(new Knob("a", this));
+         q.Recover();
+         q.Ignite(On());
+         Assert.Empty(_log);
+         Assert.Equal(text, File.ReadAllText(path));
+         Assert.Equal(StageStatus.Failed, Assert.Single(q.Last).Status);
+     }
+ 
++    [Fact]
++    public void An_exclusive_writer_cannot_inherit_a_revision_for_the_old_journal()
++    {
++        var path = Path.Combine(_folder, "quasar.json");
++        var journal = new Journal(path);
++        journal.Put("a", "было-a");
++        var changed = System.Text.Encoding.UTF8.GetBytes("""[{"Stage":"a","Snapshot":"чужое","At":"2026-01-02T03:04:05Z"}]""");
++        using (var file = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.None))
++        {
++            file.SetLength(0);
++            file.Write(changed);
++            file.Flush(true);
++            Assert.Throws<InvalidOperationException>(() => journal.Remember("a", "уточнение"));
++        }
++        var engine = Engine(new Knob("a", this));
++        engine.Recover();
++        Assert.Empty(_log);
++        Assert.NotNull(engine.JournalError);
++        Assert.NotNull(journal.Check());
++        Assert.Equal(changed, File.ReadAllBytes(path));
++        Assert.True(File.Exists(path + ".new"));
++    }
++
++    [Fact]
++    public void An_exclusive_lock_does_not_allow_overwriting_someone_elses_temporary_file()
++    {
++        var path = Path.Combine(_folder, "quasar.json");
++        var journal = new Journal(path);
++        journal.Put("a", "было-a");
++        File.WriteAllText(path + ".new", "чужие данные");
++        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
++            Assert.Throws<InvalidOperationException>(() => journal.Remember("a", "уточнение"));
++        Assert.Equal("чужие данные", File.ReadAllText(path + ".new"));
++        Assert.False(File.Exists(path + ".new.new"));
++        Assert.NotNull(new Journal(path).Error);
++    }
++
+     [Fact]
+     public void Refusal_by_the_driver_after_begin_is_cleanup_only_even_if_delete_fails()
+     {
+         var path = Path.Combine(_folder, "quasar.json");
+         FileStream? held = null;
+         var knob = new Knob("a", this)
+         {
+             BeforeWrite = () =>
+             {
+                 held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);

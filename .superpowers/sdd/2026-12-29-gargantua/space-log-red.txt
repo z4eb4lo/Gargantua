@@ -1,0 +1,67 @@
+﻿xUnit.net v3 In-Process Runner v4.0.4+bc682a7565 (64-bit .NET 10.0.16)
+  Discovering: Gargantua.Tests
+  Discovered:  Gargantua.Tests
+  Starting:    Gargantua.Tests
+    Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(delta: -110592, comparable: True, expected: "−108 КБ") [FAIL]
+      Assert.Equal() Failure: Strings differ
+                 ↓ (pos 0)
+      Expected: "Поглощение: обработано находок 1, пропущено файлов"···
+      Actual:   "DevourReport { At = 30.12.2026 20:31:16, Seconds ="···
+                 ↑ (pos 0)
+      Stack Trace:
+        tests\Gargantua.Tests\Devour\DevourTests.cs(470,0): at Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Int64 delta, Boolean comparable, String expected)
+           at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+           at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+    Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(delta: 110592, comparable: True, expected: "+108 КБ") [FAIL]
+      Assert.Equal() Failure: Strings differ
+                 ↓ (pos 0)
+      Expected: "Поглощение: обработано находок 1, пропущено файлов"···
+      Actual:   "DevourReport { At = 30.12.2026 20:31:16, Seconds ="···
+                 ↑ (pos 0)
+      Stack Trace:
+        tests\Gargantua.Tests\Devour\DevourTests.cs(470,0): at Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Int64 delta, Boolean comparable, String expected)
+           at InvokeStub_DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Object, Span`1)
+           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+    Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(delta: 0, comparable: True, expected: "0 Б") [FAIL]
+      Assert.Equal() Failure: Strings differ
+                 ↓ (pos 0)
+      Expected: "Поглощение: обработано находок 1, пропущено файлов"···
+      Actual:   "DevourReport { At = 30.12.2026 20:31:16, Seconds ="···
+                 ↑ (pos 0)
+      Stack Trace:
+        tests\Gargantua.Tests\Devour\DevourTests.cs(470,0): at Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Int64 delta, Boolean comparable, String expected)
+           at InvokeStub_DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Object, Span`1)
+           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+    Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(delta: 0, comparable: False, expected: "нет данных") [FAIL]
+      Assert.Equal() Failure: Strings differ
+                 ↓ (pos 0)
+      Expected: "Поглощение: обработано находок 1, пропущено файлов"···
+      Actual:   "DevourReport { At = 30.12.2026 20:31:16, Seconds ="···
+                 ↑ (pos 0)
+      Stack Trace:
+        tests\Gargantua.Tests\Devour\DevourTests.cs(470,0): at Gargantua.Tests.Devour.DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Int64 delta, Boolean comparable, String expected)
+           at InvokeStub_DevourEngineTests.Meal_log_distinguishes_windows_space_change_from_quarantine(Object, Span`1)
+           at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+    Gargantua.Tests.Host.SettingsBridgeTests.Quarantine_logs_only_confirmed_actions_with_batch_and_process(command: "restore", action: "возврат") [FAIL]
+      Assert.Equal() Failure: Values differ
+      Expected: 2
+      Actual:   0
+      Stack Trace:
+        tests\Gargantua.Tests\Host\SettingsBridgeTests.cs(129,0): at Gargantua.Tests.Host.SettingsBridgeTests.<>c__DisplayClass4_0.<<Quarantine_logs_only_confirmed_actions_with_batch_and_process>b__0>d.MoveNext()
+        --- End of stack trace from previous location ---
+        tests\Gargantua.Tests\Host\SettingsBridgeTests.cs(28,0): at Gargantua.Tests.Host.SettingsBridgeTests.Isolated(Func`2 test, MonitorFake monitor)
+        tests\Gargantua.Tests\Host\SettingsBridgeTests.cs(114,0): at Gargantua.Tests.Host.SettingsBridgeTests.Quarantine_logs_only_confirmed_actions_with_batch_and_process(String command, String action)
+        --- End of stack trace from previous location ---
+    Gargantua.Tests.Host.SettingsBridgeTests.Quarantine_logs_only_confirmed_actions_with_batch_and_process(command: "purge", action: "удаление") [FAIL]
+      Assert.Equal() Failure: Values differ
+      Expected: 2
+      Actual:   0
+      Stack Trace:
+        tests\Gargantua.Tests\Host\SettingsBridgeTests.cs(129,0): at Gargantua.Tests.Host.SettingsBridgeTests.<>c__DisplayClass4_0.<<Quarantine_logs_only_confirmed_actions_with_batch_and_process>b__0>d.MoveNext()
+        --- End of stack trace from previous location ---
+        tests\Gargantua.Tests\Host\SettingsBridgeTests.cs(28,0): at Gargantua.Tests.Host.SettingsBridgeTests.Isolated(Func`2 test, MonitorFake monitor)
+        tests\Gargantua.Tests\Host\SettingsBridgeTests.cs(114,0): at Gargantua.Tests.Host.SettingsBridgeTests.Quarantine_logs_only_confirmed_actions_with_batch_and_process(String command, String action)
+        --- End of stack trace from previous location ---
+  Finished:    Gargantua.Tests (ID = 'feee9a6e5b565625e18b978a01fceae11dc07db2ba02f179c2335a014e4a905a')
+=== TEST EXECUTION SUMMARY ===
+   Gargantua.Tests  Total: 42, Errors: 0, Failed: 6, Skipped: 0, Not Run: 0, Time: 8,256s

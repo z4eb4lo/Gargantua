@@ -1,0 +1,53 @@
+using System.Reflection;
+using Gargantua.Core;
+using Gargantua.Core.Platform;
+using Gargantua.Core.Recorder;
+
+const string lab = @"D:\AppCaches-user\Temp\opencode\live7f246\MarathonProof";
+var version = typeof(FrameStats).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+if (args.Length != 1 || args[0].Length != 40 || version != "1.0.0+" + args[0]) return 3;
+if (AppContext.BaseDirectory != Path.Combine(lab, @"bin\Release\net10.0-windows\")) return 4;
+for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+    if (!dir.Exists || dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return 5;
+var root = Path.Combine(lab, Guid.NewGuid().ToString("N"));
+if (Directory.Exists(root) || File.Exists(root)) return 6;
+Home.Folder = root;
+FolderRights.Seal(root);
+var store = new SessionStore(root);
+Console.WriteLine($"Core {version}, probe {Path.GetFileName(root)}");
+var failed = 0;
+var cases = new[] { (25_000, 4), (2_147_483, 4), (2_147_484, 4), (2_160_000, 10), (4_500_000, 4), (2_400_000, 0) };
+foreach (var (count, ms) in cases)
+{
+    var rate = ms == 0 ? 200 : 1000 / ms;
+    var seconds = count / rate;
+    var data = new float[count];
+    if (ms > 0) Array.Fill(data, (float)ms);
+    else for (var i = 0; i < count; i++) data[i] = i % 2 == 0 ? 4 : 6;
+    var summary = FrameStats.Of(data);
+    var expected = new FrameSummary(count, rate, ms == 0 ? 1000d/6 : rate, ms == 0 ? 1000d/6 : rate, ms == 0 ? 6 : ms, 0);
+    var id = $"synthetic-{count}";
+    var s = new Session {
+        Id = id, GameId = "synthetic", GameName = "Synthetic", Started = new(2026, 12, 31, 1, 0, 0, DateTimeKind.Utc),
+        Seconds = seconds, Summary = summary, RefreshHz = 260,
+        Samples = Enumerable.Range(0, seconds).Select(t => new Sample { T = t, Fps = rate, Worst = expected.Worst, Front = true, Quasar = true }).ToArray()
+    };
+    var result = store.Save(s);
+    var path = Path.Combine(root, id + ".json.gz");
+    if (!File.Exists(path) || Directory.GetFiles(root).Length != 1 || File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) return 7;
+    var before = File.ReadAllBytes(path);
+    var again = new SessionStore(root);
+    var shown = again.List().SingleOrDefault();
+    var loaded = again.Load(id, out var revision);
+    var reads = shown?.Id == id && loaded?.Id == id && loaded.Samples.Count == seconds && !string.IsNullOrEmpty(revision);
+    var ok = summary == expected && result.ActiveSeconds == seconds && shown?.Summary == expected && loaded?.Summary == expected
+        && shown.ActiveSeconds == seconds && loaded.ActiveSeconds == seconds && reads;
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")} count={count} seconds={seconds} expected={rate} actual={summary.Fps:F6} low1={summary.Low1:F6} low0.1={summary.Low01:F6} list={shown != null} full={loaded != null} revision={revision.Length>0}");
+    if (!ok) failed++;
+    if (!File.ReadAllBytes(path).SequenceEqual(before) || before.Length == 0) return 8;
+    File.Delete(path);
+}
+Directory.Delete(root);
+if (Directory.Exists(root)) return 9;
+Console.WriteLine($"Passed {cases.Length-failed}/{cases.Length}. All synthetic archives unchanged during reads and removed.");
+return failed == 0 ? 0 : 1;

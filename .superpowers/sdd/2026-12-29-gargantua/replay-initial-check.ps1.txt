@@ -1,0 +1,39 @@
+param([Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{40}$')][string]$Revision)
+$ErrorActionPreference='Stop'
+. 'D:\AppCaches-user\Temp\opencode\live7f246\StateProof.ps1'
+if ($PSScriptRoot -cne 'D:\AppCaches-user\Temp\opencode\live7f246\ReplayProof') {throw 'Unexpected folder'}
+$bin=Join-Path $PSScriptRoot 'bin\Release\net10.0-windows'
+$core=Get-Item -LiteralPath "$bin\Gargantua.Core.dll"
+$dll=Get-Item -LiteralPath 'src\Gargantua.Core\bin\Release\net10.0-windows\Gargantua.Core.dll'
+if($core.VersionInfo.ProductVersion -cne "1.0.0+$Revision" -or (Get-FileHash -LiteralPath $core.FullName).Hash -cne (Get-FileHash -LiteralPath $dll.FullName).Hash){throw 'Wrong Core build'}
+function Check-Idle {
+    & 'D:\AppCaches-user\Temp\opencode\live7f246\ReadState\bin\Release\net10.0-windows\ReadState.exe' idle | Out-Null
+    if($LASTEXITCODE){throw 'Busy'}
+}
+Check-Idle
+$source=Join-Path $env:LOCALAPPDATA 'Gargantua'
+$before=@(Get-StateProof $source)
+$tests=@('prepared','mid-core','on','on-manual','locked','locked-manual','offset-fault','offset-before','offset-after','offset-locked','power-fault','power-after')
+$failed=@()
+"Version: $($core.VersionInfo.ProductVersion); $(($tests.Count)*2) isolated process launches, simulated IGpuControls."
+try {
+    foreach($name in $tests) {
+        $id=[Guid]::NewGuid().ToString('N')
+        $folder=Join-Path $PSScriptRoot $id
+        if(Test-Path -LiteralPath $folder){throw 'Reused folder'}
+        "Case: $name $id"
+        Check-Idle
+        & "$bin\ReplayProof.exe" $id $name start
+        if($LASTEXITCODE -ne 41){throw "Unexpected first exit: $LASTEXITCODE"}
+        Check-Idle
+        & "$bin\ReplayProof.exe" $id $name recover
+        if ($LASTEXITCODE -eq 14){$failed += $name}
+        elseif ($LASTEXITCODE -ne 0){throw "Unexpected recovery exit: $LASTEXITCODE"}
+        elseif (Test-Path -LiteralPath $folder){throw 'Folder remained'}
+    }
+} finally {
+    if(Compare-Object -CaseSensitive $before @(Get-StateProof $source)){throw 'User state changed'}
+    "User data verified by name, size and digest: $($before.Count)."
+}
+"Passed: $($tests.Count-$failed.Count)/$($tests.Count). Failed: $($failed -join ', ')."
+if($failed.Count){exit 1}

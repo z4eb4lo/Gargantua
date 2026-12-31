@@ -1,0 +1,349 @@
+﻿d43031f Сохранять измеренное состояние GPU после сбоя возврата настроек
+ src/Gargantua.Core/Quasar/Stages/HardwareStages.cs |  73 +++++++--
+ tests/Gargantua.Tests/Quasar/HardwareStageTests.cs | 163 ++++++++++++++++++++-
+ 2 files changed, 220 insertions(+), 16 deletions(-)
+diff --git a/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs b/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs
+index 44e16dc..e90ccab 100644
+--- a/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs
++++ b/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs
+@@ -124,27 +124,42 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
+     public void Revert(string snapshot)
+     {
+         if (gpu is null) throw new InvalidOperationException("Нет связи с видеокартой");
+         var range = gpu.Power();
+         var now = range.CurrentWatts;
+         if (!range.Contains(now)) throw new InvalidOperationException("Карта не сообщила текущий лимит мощности");
+         var (before, target) = int.TryParse(snapshot, out var old) ? new Power(old, now) : Journal.ReadSnapshot<Power>(snapshot);
+         if (!range.Contains(before) || !range.Contains(target))
+             throw new InvalidDataException("Лимит мощности из quasar.json вне диапазона карты.");
+         if (now != target || now == before) return;
+-        gpu.SetPower(before);
+-        var after = gpu.Power();
+-        if (after.CurrentWatts == before) return;
+-        const string message = "Карта не вернула прежний лимит";
+-        if (after.CurrentWatts != now && after.Contains(after.CurrentWatts))
+-            throw new StageRetryException(message, JsonSerializer.Serialize(new Power(before, after.CurrentWatts)));
+-        throw new InvalidOperationException(message);
++        Exception? failure = null;
++        try { gpu.SetPower(before); }
++        catch (Exception e) { failure = e; }
++
++        // Даже при отказе драйвер мог изменить лимит. Повторяем только недостоверное чтение.
++        for (var attempt = 0; attempt < 2; attempt++)
++        {
++            GpuPowerRange after;
++            try
++            {
++                after = gpu.Power();
++                if (!after.Contains(after.CurrentWatts) || !after.Contains(before) || !range.Contains(after.CurrentWatts))
++                    throw new InvalidOperationException("Карта не сообщила текущий лимит мощности");
++            }
++            catch (Exception e) { failure ??= e; continue; }
++            if (after.CurrentWatts == before && failure is null) return;
++            if (after.CurrentWatts != now)
++                throw new StageRetryException(failure?.Message ?? "Карта не вернула прежний лимит",
++                    JsonSerializer.Serialize(new Power(before, after.CurrentWatts)));
++            break;
++        }
++        throw failure ?? new InvalidOperationException("Карта не вернула прежний лимит");
+     }
+ }
+ 
+ /// Разгон смещением частоты. Выключен, пока человек сам его не включит.
+ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
+ {
+     sealed record Was(int Core, int Memory, int? AppliedCore = null, int? AppliedMemory = null);
+ 
+     public string Id => "gpu-clocks";
+     public string Title => "Разгон видеокарты";
+@@ -207,28 +222,56 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
+         var was = Journal.ReadSnapshot<Was>(snapshot);
+         if (gpu is null) throw new InvalidOperationException("Нет связи с видеокартой");
+         // Сначала проверяем обе частоты, чтобы неполный снимок не изменил только одну.
+         var (core, memory) = Current(gpu);
+         if (was.AppliedCore.HasValue != was.AppliedMemory.HasValue || Outside(was.Core, core) || Outside(was.Memory, memory)
+             || was.AppliedCore is int c && Outside(c, core) || was.AppliedMemory is int m && Outside(m, memory))
+             throw new InvalidDataException("Проверьте смещения частот в quasar.json: неполная пара или значение вне диапазона карты.");
+         // Запись памяти может сбросить ядро. Сохраняем и ручную правку, замеченную до начала возврата.
+         var targetCore = was.AppliedCore is null || core.Mhz == was.AppliedCore ? was.Core : core.Mhz;
+         var targetMemory = was.AppliedMemory is null || memory.Mhz == was.AppliedMemory ? was.Memory : memory.Mhz;
+-        try { Set(true, targetMemory); }
+-        finally { Set(false, targetCore); }
+-        var actual = Current(gpu);
+-        if (actual.Core.Mhz == targetCore && actual.Memory.Mhz == targetMemory) return;
+-        const string message = "Карта не вернула обе частоты";
+-        if (actual.Core.Mhz != core.Mhz || actual.Memory.Mhz != memory.Mhz)
+-            throw new StageRetryException(message, JsonSerializer.Serialize(new Was(targetCore, targetMemory, actual.Core.Mhz, actual.Memory.Mhz)));
+-        throw new InvalidOperationException(message);
++        Exception? failure = null;
++        var started = false;
++        void Restore(bool isMemory, int target)
++        {
++            var current = gpu.Offset(isMemory);
++            if (Outside(current.Mhz, current) || Outside(target, current))
++                throw new InvalidOperationException("Частота вне диапазона карты");
++            if (current.Mhz == target) return;
++            started = true;
++            gpu.SetOffset(isMemory, target);
++        }
++
++        try { Restore(true, targetMemory); }
++        catch (Exception e) when (started) { failure = e; }
++        // После попытки записи памяти возвращаем ядро даже при исключении драйвера.
++        try { Restore(false, targetCore); }
++        catch (Exception e) when (started) { failure ??= e; }
++
++        for (var attempt = 0; attempt < 2; attempt++)
++        {
++            (GpuOffset Core, GpuOffset Memory) actual;
++            try
++            {
++                actual = Current(gpu);
++                if (Outside(targetCore, actual.Core) || Outside(targetMemory, actual.Memory)
++                    || Outside(actual.Core.Mhz, core) || Outside(actual.Memory.Mhz, memory))
++                    throw new InvalidOperationException("Частота вне диапазона карты");
++            }
++            catch (Exception e) when (started) { failure ??= e; continue; }
++            if (actual.Core.Mhz == targetCore && actual.Memory.Mhz == targetMemory && failure is null) return;
++            if (actual.Core.Mhz != core.Mhz || actual.Memory.Mhz != memory.Mhz)
++                throw new StageRetryException(failure?.Message ?? "Карта не вернула обе частоты",
++                    JsonSerializer.Serialize(new Was(targetCore, targetMemory, actual.Core.Mhz, actual.Memory.Mhz)));
++            break;
++        }
++        throw failure ?? new InvalidOperationException("Карта не вернула обе частоты");
+     }
+ 
+     void Set(bool memory, int offset)
+     {
+         var now = gpu!.Offset(memory);
+         if (now.Mhz == offset) return;
+         if (Outside(offset, now)) throw new InvalidOperationException("Частота вне диапазона карты");
+         gpu.SetOffset(memory, offset);
+     }
+ }
+diff --git a/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs b/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
+index 6e7f788..025a155 100644
+--- a/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
++++ b/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
+@@ -7,38 +7,46 @@ namespace Gargantua.Tests.Quasar;
+ 
+ public sealed class HardwareStageTests
+ {
+     sealed class Card : IGpuControls
+     {
+         public int Watts = 130, Core = -30, Memory = 75, Ceiling = 140, Default = 130;
+         public int Writes;
+         public bool Stuck, Round, Unavailable, RoundReturn;
+         public int? ResetCoreAtMemory;
+         public Action? OnPowerRead;
++        public Action<bool>? OnOffsetRead, OnOffsetWrite;
++        public Action? OnPowerWrite;
+         public GpuPowerRange Power()
+         {
+             OnPowerRead?.Invoke();
+             return Unavailable ? throw new NvmlException("Power", 3, "недоступно") : new(110, Ceiling, Default, Watts);
+         }
+-        public GpuOffset Offset(bool memory) => new(memory ? Memory : Core, -500, 3000);
++        public GpuOffset Offset(bool memory)
++        {
++            OnOffsetRead?.Invoke(memory);
++            return new(memory ? Memory : Core, -500, 3000);
++        }
+         public void SetPower(int watts)
+         {
+             Writes++;
+             if (!Stuck) Watts = Round && watts == 140 ? 138 : RoundReturn && watts == 130 ? 128 : watts;
++            OnPowerWrite?.Invoke();
+         }
+         public void SetOffset(bool memory, int mhz)
+         {
+             Writes++;
+             if (Stuck) return;
+             if (memory) Memory = mhz; else Core = Round && mhz == 105 ? 90 : mhz;
+             if (memory && mhz == ResetCoreAtMemory) Core = 0;
+             if (!memory && RoundReturn && mhz == -30) Memory = 0;
++            OnOffsetWrite?.Invoke(memory);
+         }
+     }
+ 
+     static readonly Ignition Game = new(null, 0, new() { Off = [], CoreOffset = 105, MemoryOffset = 600 });
+ 
+     [Theory]
+     [InlineData("gpu-clocks", "{}")]
+     [InlineData("gpu-clocks", """{"Core":45}""")]
+     [InlineData("gpu-clocks", """{"Core":10,"Core":20,"Memory":400}""")]
+     [InlineData("gpu-clocks", """{"Core":0,"Memory":100,"AppliedCore":105}""")]
+@@ -400,20 +408,173 @@ public sealed class HardwareStageTests
+             if (manual) (card.Watts, card.Memory) = (125, 150);
+             card.RoundReturn = false;
+             var restarted = Start();
+             Assert.Equal(StageStatus.Reverted, Assert.Single(restarted.Recover()).Status);
+             Assert.Equal(manual ? (125, -30, 150) : (130, -30, 75), (card.Watts, card.Core, card.Memory));
+             Assert.False(restarted.HasLeftovers);
+         }
+         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+     }
+ 
++    static void Replay(bool power, Action<Card> fail, Action<Card> beforeRestart, Action<Card> recovered,
++        string diagnostic = "", bool locked = false)
++    {
++        var card = new Card();
++        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
++        var path = Path.Combine(folder, "quasar.json");
++        QuasarEngine Start() => new([power ? new GpuPowerStage(card) : new GpuClocksStage(card)], new(path));
++        try
++        {
++            var engine = Start();
++            Assert.Equal(StageStatus.Applied, Assert.Single(engine.Ignite(Game)).Status);
++            card.Writes = 0;
++            fail(card);
++            using (locked ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
++            {
++                var report = Assert.Single(engine.Extinguish());
++                Assert.Equal(StageStatus.Failed, report.Status);
++                if (diagnostic != "") Assert.Contains(diagnostic, report.Detail);
++            }
++            Assert.True(engine.HasLeftovers);
++            Assert.True(File.Exists(path));
++            card.OnOffsetRead = card.OnOffsetWrite = null;
++            card.OnPowerRead = card.OnPowerWrite = null;
++            card.RoundReturn = card.Stuck = false;
++            beforeRestart(card);
++            card.Writes = 0;
++            var next = Start();
++            Assert.Equal(StageStatus.Reverted, Assert.Single(next.Recover()).Status);
++            recovered(card);
++            Assert.False(next.HasLeftovers);
++            Assert.Empty(Directory.GetFiles(folder));
++        }
++        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
++    }
++
++    [Theory]
++    [InlineData(105, null, -30, false)]
++    [InlineData(45, null, 45, true)]
++    [InlineData(105, 15, 15, false)]
++    [InlineData(105, 105, 105, true)]
++    public void Failed_core_write_remembers_the_reset_and_respects_later_edits(int core, int? edit, int expected, bool locked)
++    {
++        Replay(false, card =>
++        {
++            card.Core = core;
++            card.ResetCoreAtMemory = 75;
++            card.OnOffsetWrite = memory =>
++            {
++                if (memory) return;
++                card.Core = 0;
++                throw new NvmlException("SetCore", 3, "отказ");
++            };
++        }, card =>
++        {
++            Assert.Equal((0, 75, 2), (card.Core, card.Memory, card.Writes));
++            if (edit.HasValue) card.Core = edit.Value;
++        }, card => Assert.Equal((expected, 75, edit.HasValue ? 0 : 1), (card.Core, card.Memory, card.Writes)), "SetCore", locked);
++    }
++
++    [Theory]
++    [InlineData(false)]
++    [InlineData(true)]
++    public void Failed_memory_write_still_restores_core_and_reports_first_failure(bool coreFails)
++    {
++        Replay(false, card => card.OnOffsetWrite = memory =>
++        {
++            if (memory)
++            {
++                card.Memory = 60;
++                throw new NvmlException("SetMemory", 3, "отказ");
++            }
++            if (coreFails) throw new NvmlException("SetCore", 3, "отказ");
++        }, card => Assert.Equal((-30, 60, 2), (card.Core, card.Memory, card.Writes)),
++            card => Assert.Equal((-30, 75), (card.Core, card.Memory)), "SetMemory");
++    }
++
++    [Theory]
++    [InlineData(null)]
++    [InlineData(125)]
++    [InlineData(140)]
++    public void Failed_power_write_remembers_actual_limit_until_edited(int? edit)
++    {
++        Replay(true, card =>
++        {
++            card.RoundReturn = true;
++            card.OnPowerWrite = () => throw new NvmlException("SetPower", 3, "отказ");
++        }, card =>
++        {
++            Assert.Equal((128, 1), (card.Watts, card.Writes));
++            if (edit.HasValue) card.Watts = edit.Value;
++        }, card => Assert.Equal((edit ?? 130, edit.HasValue ? 0 : 1), (card.Watts, card.Writes)), "SetPower");
++    }
++
++    [Theory]
++    [InlineData(true, false)]
++    [InlineData(true, true)]
++    [InlineData(false, false)]
++    public void First_bad_verification_gets_one_more_read_for_recovery(bool power, bool zero)
++    {
++        var reads = 0;
++        Replay(power, card =>
++        {
++            card.RoundReturn = true;
++            void Read()
++            {
++                if (++reads == 1 && !zero) throw new NvmlException("Read", 3, "отказ");
++                if (zero) card.Watts = reads == 1 ? 0 : 128;
++            }
++            card.OnPowerWrite = () => card.OnPowerRead = Read;
++            card.OnOffsetWrite = memory => { if (!memory) card.OnOffsetRead = m => { if (m) Read(); }; };
++        }, card =>
++        {
++            Assert.Equal(2, reads);
++            Assert.Equal(power ? 1 : 2, card.Writes);
++        }, card => Assert.Equal((130, -30, 75), (card.Watts, card.Core, card.Memory)), zero ? "" : "Read");
++    }
++
++    [Theory]
++    [InlineData(true, "unchanged")]
++    [InlineData(false, "unchanged")]
++    [InlineData(true, "missing")]
++    [InlineData(false, "invalid")]
++    [InlineData(true, "before")]
++    [InlineData(false, "before")]
++    public void Unconfirmed_return_keeps_original_retry_and_never_writes_after_failed_precheck(bool power, string fault)
++    {
++        var reads = 0;
++        Replay(power, card =>
++        {
++            card.Stuck = fault == "unchanged";
++            card.OnPowerRead = () =>
++            {
++                if (fault == "before" || fault == "missing" && card.Writes > 0)
++                {
++                    reads++;
++                    throw new NvmlException("Power", 3, "отказ");
++                }
++            };
++            card.OnOffsetRead = memory =>
++            {
++                if (!memory) return;
++                if (fault == "before" && ++reads == 2) throw new NvmlException("Offset", 3, "отказ");
++                if (fault == "invalid" && card.Writes == 2) { reads++; card.Memory = 4000; }
++            };
++        }, card =>
++        {
++            if (fault == "before") Assert.Equal(0, card.Writes);
++            if (fault is "missing" or "invalid") Assert.Equal(2, reads);
++            if (power) card.Watts = 140;
++            else (card.Core, card.Memory) = (105, 600);
++        }, card => Assert.Equal((130, -30, 75), (card.Watts, card.Core, card.Memory)));
++    }
++
+     [Fact]
+     public void Power_target_is_checked_again_if_the_driver_changes_its_limits()
+     {
+         var card = new Card();
+         var power = new GpuPowerStage(card);
+         var plan = power.Prepare(Game);
+         card.Ceiling = 135;
+         Assert.ThrowsAny<InvalidOperationException>(() => power.Apply(Game, plan.Snapshot!));
+         Assert.Equal(0, card.Writes);
+         Assert.Equal(130, card.Watts);

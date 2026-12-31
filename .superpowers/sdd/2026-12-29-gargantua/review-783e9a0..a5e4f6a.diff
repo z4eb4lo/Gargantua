@@ -1,0 +1,221 @@
+﻿a5e4f6a Сохранить ID групп двойников и убрать служебную метку из пути
+65644a9 Show calendar dates for future measurements and sessions
+
+ src/Gargantua.Core/Junk/Detectors/Twins.cs       |  6 ++++-
+ src/Gargantua.Core/Junk/Finding.cs               |  5 +++-
+ tests/Gargantua.Tests/CleaningRegressionTests.cs | 31 ++++++++++++++++++++++++
+ tools/check-blackbox.mjs                         |  9 +++++++
+ tools/check-ui.mjs                               |  9 +++++++
+ ui/src/lib/format.ts                             |  3 ++-
+ 6 files changed, 60 insertions(+), 3 deletions(-)
+
+diff --git a/src/Gargantua.Core/Junk/Detectors/Twins.cs b/src/Gargantua.Core/Junk/Detectors/Twins.cs
+index 0b55543..bdb717c 100644
+--- a/src/Gargantua.Core/Junk/Detectors/Twins.cs
++++ b/src/Gargantua.Core/Junk/Detectors/Twins.cs
+@@ -26,21 +26,25 @@ public sealed class DuplicateFiles : IDetector
+ 
+         // Рой мелких повторов в одном месте это одно решение, а не сто.
+         foreach (var swarm in repeats.Where(r => r.Extra.Alloc < OwnCard).GroupBy(r => (Place: Top(r.Extra), r.Clear)))
+         {
+             var (place, clear) = swarm.Key;
+             yield return x.Make("duplicates", Family.Twins, $"Повторы в «{Say.Place(place)}»",
+                 clear ? "Копии остались там, куда их скачали, а сами файлы уже разложены по местам."
+                       : "Одни и те же файлы лежат здесь по нескольку раз. Может, так задумано, поэтому решать вам.",
+                 "По одному экземпляру каждого файла остаётся. Перед поглощением сверю содержимое целиком.",
+                 [place, $"Повторов: {swarm.Count()}", .. swarm.OrderByDescending(r => r.Extra.Alloc).Take(3).Select(r => $"{r.Extra.Name}, {Say.Size(r.Extra.Alloc)}, остаётся в {r.Keep.Parent.Path}")],
+-                Tier.Orbit, clear ? 0.93 : 0.6, [.. swarm.Select(r => r.Extra)], selected: clear, anchor: clear ? place : place + "|review") with { Targets = [.. swarm.Select(r => Target(x, r))] };
++                Tier.Orbit, clear ? 0.93 : 0.6, [.. swarm.Select(r => r.Extra)], selected: clear, anchor: place) with
++                {
++                    IdSuffix = clear ? null : "|REVIEW", // Прежний ключ исключения после ToUpperInvariant.
++                    Targets = [.. swarm.Select(r => Target(x, r))],
++                };
+         }
+     }
+ 
+     static IEnumerable<Repeat> Find(ScanContext x)
+     {
+         var bySize = new Dictionary<long, List<Node>>();
+         foreach (var ix in x.Volumes.Values)
+             foreach (var id in ix.AllFiles())
+             {
+                 if (ix.Alloc(id) < MinBytes) continue;
+diff --git a/src/Gargantua.Core/Junk/Finding.cs b/src/Gargantua.Core/Junk/Finding.cs
+index 0782e41..e0a1fd8 100644
+--- a/src/Gargantua.Core/Junk/Finding.cs
++++ b/src/Gargantua.Core/Junk/Finding.cs
+@@ -50,15 +50,18 @@ public sealed record Finding
+     /// Отмечено ли сразу. Всё спорное ждёт решения человека.
+     public bool Selected { get; init; }
+     /// Текст, который ляжет рядом после удаления: например список пакетов, чтобы собрать окружение заново.
+     public Recipe? Recipe { get; init; }
+     /// Для сжатия: ожидаемый размер после.
+     public long? BytesAfter { get; init; }
+ 
+     /// О чём находка: папка проекта, корень копии, имя программы. От состава целей не зависит.
+     public required string Anchor { get; init; }
+ 
++    /// Различает группы с одной привязкой независимо от текущего выбора.
++    internal string? IdSuffix { get; init; }
++
+     /// Устойчивый номер: переживает повторный скан, по нему работает «это не мусор».
+-    public string Id => Convert.ToHexStringLower(XxHash64.Hash(Encoding.UTF8.GetBytes($"{Kind}|{Anchor.ToUpperInvariant()}")));
++    public string Id => Convert.ToHexStringLower(XxHash64.Hash(Encoding.UTF8.GetBytes($"{Kind}|{Anchor.ToUpperInvariant()}{IdSuffix}")));
+ }
+ 
+ public sealed record Recipe(string Path, string Text);
+diff --git a/tests/Gargantua.Tests/CleaningRegressionTests.cs b/tests/Gargantua.Tests/CleaningRegressionTests.cs
+index 109f66e..749246c 100644
+--- a/tests/Gargantua.Tests/CleaningRegressionTests.cs
++++ b/tests/Gargantua.Tests/CleaningRegressionTests.cs
+@@ -941,23 +941,54 @@ public class ReviewDetectors
+ 
+     [Fact]
+     public void D24_two_cards_never_share_an_id()
+     {
+         const string d = @"C:\Users\me\Downloads";
+         var found = new Scene().With(x => x with { Fingerprint = p => p.Contains("lab") ? 1UL : 2UL })
+             .File($@"{d}\lab.zip", 200 * MB, days: 20).File(@"D:\uni\lab.zip", 200 * MB, days: 20)                 // clear: preselected
+             .File($@"{d}\cam1\clip.mov", 300 * MB, days: 20).File($@"{d}\cam2\clip.mov", 300 * MB, days: 20)      // unclear: "decide yourself"
+             .Run(new DuplicateFiles());
+         var clean = ScanEngine.Untangle(found);
++        const string clearId = "b62961e0e65dae73", reviewId = "640864479a319d73";
++        var clear = Assert.Single(clean, f => f.Selected);
++        var review = Assert.Single(clean, f => !f.Selected);
++        Assert.Equal(clearId, clear.Id);
++        Assert.Equal(reviewId, review.Id);
++        Assert.Equal(clearId, (clear with { Selected = false }).Id);
++        Assert.Equal(reviewId, (review with { Selected = true }).Id);
++        var lab = Assert.Single(clear.Targets);
++        Assert.Equal($@"{d}\lab.zip", lab.Path);
++        Assert.Equal(@"D:\uni\lab.zip", lab.Twin);
++        var clip = Assert.Single(review.Targets);
++        Assert.Equal($@"{d}\cam2\clip.mov", clip.Path);
++        Assert.Equal($@"{d}\cam1\clip.mov", clip.Twin);
++        Assert.Equal(clear, Assert.Single(ScanEngine.Untangle(found, f => f.Id == reviewId)));
++        Assert.Equal(review, Assert.Single(ScanEngine.Untangle(found, f => f.Id == clearId)));
+         var picked = clean.Where(f => f.Selected).Select(f => f.Id).ToHashSet();       // what the UI sends by default
+         var devoured = clean.Where(f => picked.Contains(f.Id)).ToArray();              // Agent.Devour: Findings.Where(f => ids.Contains(f.Id))
+         Assert.True(devoured.All(f => f.Selected), "\n" + string.Join("\n", devoured.Select(f => $"id {f.Id} ")) + "\n" + Card(devoured));
++        Assert.All(clean, f => Assert.Equal(d, f.Facts[0]));
++        Assert.All(clean, f => Assert.Equal(d, f.Anchor));
++    }
++
++    [Fact]
++    public void D24_duplicates_outside_downloads_keep_the_folder_path()
++    {
++        const string folder = @"D:\Media\Clips";
++        var found = new Scene().With(x => x with { Fingerprint = _ => 1UL })
++            .File(@"D:\Media\clip.mov", 100 * MB).File($@"{folder}\clip.mov", 100 * MB)
++            .Run(new DuplicateFiles());
++        var card = Assert.Single(ScanEngine.Untangle(found));
++        Assert.False(card.Selected);
++        Assert.Equal("777a990b621c5d14", card.Id);
++        Assert.Equal(folder, card.Facts[0]);
++        Assert.Equal(folder, card.Anchor);
+     }
+ 
+     [Fact]
+     public void D25_not_junk_survives_a_change_in_the_number_of_targets()
+     {
+         Scene Temp() => new Scene().With(x => x with { TempDirs = [@"D:\Temp"] }).File(@"D:\Temp\keep-me\a.bin", 90 * MB, days: 30);
+         var ignored = Assert.Single(Temp().File(@"D:\Temp\other\b.bin", MB, days: 30).Run(new StaleTemp())).Id;
+         var next = Assert.Single(Temp().Run(new StaleTemp()));
+         Assert.True(next.Id == ignored, "ignored yesterday, preselected for permanent deletion today:\n" + Card([next]));
+     }
+diff --git a/tools/check-blackbox.mjs b/tools/check-blackbox.mjs
+index 1f800dd..f6cb24d 100644
+--- a/tools/check-blackbox.mjs
++++ b/tools/check-blackbox.mjs
+@@ -24,20 +24,29 @@ async function check() {
+   const dark = header('s3', false, 300, 180, 90)
+   const midnight = new Date().setHours(0, 0, 0, 0)
+   const yesterday = new Date(midnight - 1)
+   app.sessions = [{ ...lit, started: new Date(midnight).toISOString() }, { ...dark, started: yesterday.toISOString() }]
+   await delay(500)
+   expect(page().includes(first.gameName), 'При одной игре не видно её названия')
+   expect(!el('.versus'), 'В сравнении засчитано время свёрнутого окна')
+   const dates = log().map(b => b.querySelector('span').innerText)
+   expect(dates[0].includes('сегодня') && dates[1].split(/\s/)[0] === String(yesterday.getDate()) && dates[1].includes('23:59'), 'Соседние записи по разные стороны полуночи показаны за один день')
+   expect(document.documentElement.scrollWidth === innerWidth, `Архив увеличил ширину окна с ${innerWidth} до ${document.documentElement.scrollWidth}`)
++  const today = new Date(midnight)
++  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
++  const months = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
++  const year = tomorrow.getFullYear() === today.getFullYear() ? '' : ` ${tomorrow.getFullYear()}`
++  const expected = `${tomorrow.getDate()} ${months[tomorrow.getMonth()]}${year}, 00:00`
++  app.sessions = [{ ...lit, started: tomorrow.toISOString() }, ...app.sessions.slice(1)]
++  await Promise.resolve()
++  const stamp = log()[0].querySelector('span').innerText.replace(/\s+/g, ' ').trim()
++  expect(stamp === expected && !stamp.includes('сегодня'), `Будущая сессия: ожидалось «${expected}», получено «${stamp}»`)
+   const mixed = { ...header('s2', true, 450, 225, 125), mixed: true }
+   app.sessions = [lit, mixed, dark]
+   await delay(80)
+   expect(!el('.versus'), 'Смешанная запись приписана одному профилю')
+   app.sessions = [lit, mixed, dark, header('s4', true, 480, 200, 125)]
+   await delay(120)
+   expect(/180 и 110/.test(el('.versus')?.innerText), 'Сравнение не учитывает разную длительность активной игры')
+   expect(/1\s*%/.test(el('.versus')?.innerText), 'У сравнения нет пояснения величин')
+   const word = el('.word')
+   expect([...word.querySelectorAll('li')].every(li => li.getBoundingClientRect().height > 0), 'В низком окне скрыты замечания о железе')
+diff --git a/tools/check-ui.mjs b/tools/check-ui.mjs
+index 7e310e2..36e3db5 100644
+--- a/tools/check-ui.mjs
++++ b/tools/check-ui.mjs
+@@ -227,20 +227,29 @@ async function check() {
+   app.bench = [score]
+   await Promise.resolve()
+   const results = () => document.querySelector('.panel [role=tabpanel]').innerText
+   expect(/вчера в 23:59/.test(results()), 'Вчерашний вечерний замер приписан сегодняшнему дню')
+   expect(/нет (данных|замеров|результатов).*диск|диск.*(нет данных|не измер|не провер)/i.test(results()), 'Отсутствие замеров дисков оставило пустой раздел')
+   expect(/0,6/.test(results()) && !/быстрее|перегрев|предел питания/i.test(results()) && /3\s*250/.test(results()), 'Многопоточный результат ниже одноядерного выдан за ускорение или падению частоты приписана причина')
+   app.bench = [{ ...score, at: new Date(midnight).toISOString(), disks: [{ letter: 'C', sequential: 510, random: 500 }, { letter: 'E', sequential: 6400, random: 100 }], cpu: { ...score.cpu, multi: 1600, dip: 4100 } }, score]
+   await Promise.resolve()
+   expect(/сегодня в 00:00/.test(results()) && /прошлый замер, вчера/.test(results()), 'История не различает замеры до и после местной полуночи')
+   expect(/8,0/.test(results()) && /4\s*КБ/i.test(results()) && /5\s*раз|в\s*5[,.\s]|5\s*×/i.test(results()), 'В результатах потеряны сравнение потоков либо измеренный отклик на чтение случайного блока 4 КБ')
++  const today = new Date(midnight)
++  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
++  const months = 'января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ')
++  const year = tomorrow.getFullYear() === today.getFullYear() ? '' : ` ${tomorrow.getFullYear()}`
++  const expected = `${tomorrow.getDate()} ${months[tomorrow.getMonth()]}${year} в 00:00`
++  app.bench = [{ ...score, at: tomorrow.toISOString() }, score]
++  await Promise.resolve()
++  const stamp = document.querySelector('.panel .go p.mono').innerText.replace(/\s+/g, ' ').trim()
++  expect(stamp === expected && !stamp.includes('сегодня'), `Будущий замер: ожидалось «${expected}», получено «${stamp}»`)
+   app.bench = history
+   app.part = null
+   app.machine = machine
+   const { parts } = await load('hardware')
+   const part = id => parts().find(p => p.id === id)
+   const pulse = app.pulse, drives = app.drives
+   app.machine = { ...machine, gpuPower: null }
+   app.pulse = { ...pulse, gpu: { ...pulse.gpu, watts: 51 } }
+   expect(!JSON.stringify(part('gpu').specs).includes('130 Вт'), 'Неизвестный лимит мощности заменён заводским')
+   app.pulse = null
+diff --git a/ui/src/lib/format.ts b/ui/src/lib/format.ts
+index 2b876f4..3bac8ef 100644
+--- a/ui/src/lib/format.ts
++++ b/ui/src/lib/format.ts
+@@ -32,21 +32,22 @@ const MONTHS = ['января', 'февраля', 'марта', 'апреля',
+ export function day(iso: string | Date) {
+   const d = new Date(iso)
+   return `${d.getDate()}${NB}${MONTHS[d.getMonth()]}${d.getFullYear() === new Date().getFullYear() ? '' : NB + d.getFullYear()}`
+ }
+ export const clock = (iso: string | Date) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+ 
+ export function ago(iso: string) {
+   // Между соседними местными полуночами при переводе часов бывает 23 или 25 часов.
+   const date = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+   const days = (date(new Date()) - date(new Date(iso))) / 864e5
+-  if (days < 1) return 'сегодня'
++  if (days < 0) return day(iso)
++  if (days === 0) return 'сегодня'
+   if (days === 1) return 'вчера'
+   if (days < 45) return `${count(days, 'день', 'дня', 'дней')} назад`
+   if (days < 700) return `${count(Math.round(days / 30.4), 'месяц', 'месяца', 'месяцев')} назад`
+   return `${count(Math.round(days / 365), 'год', 'года', 'лет')} назад`
+ }
+ 
+ /** Длительность часами: 1:04:09 или 4:09. */
+ export function span(seconds: number) {
+   const s = Math.max(0, Math.floor(seconds)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
+   const two = (n: number) => String(n).padStart(2, '0')

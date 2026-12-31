@@ -1,0 +1,251 @@
+[исключение] Svelte error: each_key_duplicate
+Keyed each block has duplicate key `45` at indexes 0 and 1
+https://svelte.dev/e/each_key_duplicate
+
+	in <unknown>
+	in Tuning.svelte
+	in Quasar.svelte
+	in App.svelte
+
+    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)
+    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)
+    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28
+    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)
+    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)
+    at #traverse (http://localhost:5199/node_modules/.vit
+[исключение] Svelte error: each_key_duplicate
+Keyed each block has duplicate key `45` at indexes 0 and 1
+https://svelte.dev/e/each_key_duplicate
+
+	in <unknown>
+	in Tuning.svelte
+	in Quasar.svelte
+	in App.svelte
+
+    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)
+    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)
+    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28
+    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)
+    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)
+    at #traverse (http://localhost:5199/node_modules/.vit
+[исключение] Svelte error: each_key_duplicate
+Keyed each block has duplicate key `45` at indexes 0 and 1
+https://svelte.dev/e/each_key_duplicate
+
+	in <unknown>
+	in Tuning.svelte
+	in Quasar.svelte
+	in App.svelte
+
+    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)
+    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)
+    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28
+    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)
+    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)
+    at #traverse (http://localhost:5199/node_modules/.vit
+[исключение] Svelte error: each_key_duplicate
+Keyed each block has duplicate key `45` at indexes 0 and 1
+https://svelte.dev/e/each_key_duplicate
+
+	in <unknown>
+	in Tuning.svelte
+	in Quasar.svelte
+	in App.svelte
+
+    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)
+    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)
+    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28
+    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)
+    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)
+    at #traverse (http://localhost:5199/node_modules/.vit
+[исключение] Svelte error: each_key_duplicate
+Keyed each block has duplicate key `45` at indexes 0 and 1
+https://svelte.dev/e/each_key_duplicate
+
+	in <unknown>
+	in Tuning.svelte
+	in Quasar.svelte
+	in App.svelte
+
+    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)
+    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)
+    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28
+    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)
+    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)
+    at #traverse (http://localhost:5199/node_modules/.vit
+{"total":12,"problems":["Окно просмотра позволяет менять профиль","Можно менять настройки в режиме просмотра","В режиме просмотра доступны автозапуск и игры","Можно начать калибровку или изменить частоты при просмотре","В начале шага показаны фиктивные датчики","Во время калибровки меняются частоты","Прогресс до замера попал на график","Неверное количество точек","Неверные значения на графике","Нет прироста по удачным пробам"]}
+node:internal/modules/esm/module_job:702
+    return this.module.evaluateSync();
+                       ^
+
+AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /\[исключение\]|\[error\]|\[ошибка eval\]/. Input:
+
+'[исключение] Svelte error: each_key_duplicate\n' +
+  'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+  'https://svelte.dev/e/each_key_duplicate\n' +
+  '\n' +
+  '\tin <unknown>\n' +
+  '\tin Tuning.svelte\n' +
+  '\tin Quasar.svelte\n' +
+  '\tin App.svelte\n' +
+  '\n' +
+  '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+  '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+  '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+  '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+  '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+  '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+  '[исключение] Svelte error: each_key_duplicate\n' +
+  'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+  'https://svelte.dev/e/each_key_duplicate\n' +
+  '\n' +
+  '\tin <unknown>\n' +
+  '\tin Tuning.svelte\n' +
+  '\tin Quasar.svelte\n' +
+  '\tin App.svelte\n' +
+  '\n' +
+  '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+  '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+  '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+  '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+  '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+  '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+  '[исключение] Svelte error: each_key_duplicate\n' +
+  'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+  'https://svelte.dev/e/each_key_duplicate\n' +
+  '\n' +
+  '\tin <unknown>\n' +
+  '\tin Tuning.svelte\n' +
+  '\tin Quasar.svelte\n' +
+  '\tin App.svelte\n' +
+  '\n' +
+  '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+  '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+  '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+  '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+  '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+  '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+  '[исключение] Svelte error: each_key_duplicate\n' +
+  'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+  'https://svelte.dev/e/each_key_duplicate\n' +
+  '\n' +
+  '\tin <unknown>\n' +
+  '\tin Tuning.svelte\n' +
+  '\tin Quasar.svelte\n' +
+  '\tin App.svelte\n' +
+  '\n' +
+  '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+  '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+  '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+  '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+  '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+  '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+  '[исключение] Svelte error: each_key_duplicate\n' +
+  'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+  'https://svelte.dev/e/each_key_duplicate\n' +
+  '\n' +
+  '\tin <unknown>\n' +
+  '\tin Tuning.svelte\n' +
+  '\tin Quasar.svelte\n' +
+  '\tin App.svelte\n' +
+  '\n' +
+  '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+  '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+  '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+  '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+  '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+  '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+  '{"total":12,"problems":["Окно просмотра позволяет менять профиль","Можно менять настройки в режиме просмотра","В режиме просмотра доступны автозапуск и игры","Можно начать калибровку или изменить частоты при просмотре","В начале шага показаны фиктивные датчики","Во время калибровки меняются частоты","Прогресс до замера попал на график","Неверное количество точек","Неверные значения на графике","Нет прироста по удачным пробам"]}'
+
+    at file:///C:/Users/user/Gargantua/tools/check-quasar.mjs:65:8
+    at #evaluateSync (node:internal/modules/esm/module_job:702:24)
+    at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
+    at node:internal/modules/esm/loader:383:11
+    at TracingChannel.traceSync (node:diagnostics_channel:557:14)
+    at ModuleLoader.importForEntryPoint (node:internal/modules/esm/loader:372:21)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:184:34)
+    at node:internal/main/run_main_module:33:47 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: '[исключение] Svelte error: each_key_duplicate\n' +
+    'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+    'https://svelte.dev/e/each_key_duplicate\n' +
+    '\n' +
+    '\tin <unknown>\n' +
+    '\tin Tuning.svelte\n' +
+    '\tin Quasar.svelte\n' +
+    '\tin App.svelte\n' +
+    '\n' +
+    '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+    '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+    '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+    '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+    '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+    '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+    '[исключение] Svelte error: each_key_duplicate\n' +
+    'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+    'https://svelte.dev/e/each_key_duplicate\n' +
+    '\n' +
+    '\tin <unknown>\n' +
+    '\tin Tuning.svelte\n' +
+    '\tin Quasar.svelte\n' +
+    '\tin App.svelte\n' +
+    '\n' +
+    '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+    '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+    '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+    '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+    '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+    '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+    '[исключение] Svelte error: each_key_duplicate\n' +
+    'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+    'https://svelte.dev/e/each_key_duplicate\n' +
+    '\n' +
+    '\tin <unknown>\n' +
+    '\tin Tuning.svelte\n' +
+    '\tin Quasar.svelte\n' +
+    '\tin App.svelte\n' +
+    '\n' +
+    '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+    '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+    '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+    '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+    '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+    '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+    '[исключение] Svelte error: each_key_duplicate\n' +
+    'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+    'https://svelte.dev/e/each_key_duplicate\n' +
+    '\n' +
+    '\tin <unknown>\n' +
+    '\tin Tuning.svelte\n' +
+    '\tin Quasar.svelte\n' +
+    '\tin App.svelte\n' +
+    '\n' +
+    '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+    '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+    '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+    '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+    '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+    '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+    '[исключение] Svelte error: each_key_duplicate\n' +
+    'Keyed each block has duplicate key `45` at indexes 0 and 1\n' +
+    'https://svelte.dev/e/each_key_duplicate\n' +
+    '\n' +
+    '\tin <unknown>\n' +
+    '\tin Tuning.svelte\n' +
+    '\tin Quasar.svelte\n' +
+    '\tin App.svelte\n' +
+    '\n' +
+    '    at each_key_duplicate (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:530:33)\n' +
+    '    at validate_each_keys (http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1701:4)\n' +
+    '    at http://localhost:5199/node_modules/.vite/deps/index-client-CX7VlJqD.js?v=965517b9:1430:28\n' +
+    '    at update_reaction (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6190:32)\n' +
+    '    at update_effect (http://localhost:5199/node_modules/.vite/deps/runtime-CqanJt8i.js?v=965517b9:6593:18)\n' +
+    '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
+    '{"total":12,"problems":["Окно просмотра позволяет менять профиль","Можно менять настройки в режиме просмотра","В режиме просмотра доступны автозапуск и игры","Можно начать калибровку или изменить частоты при просмотре","В начале шага показаны фиктивные датчики","Во время калибровки меняются частоты","Прогресс до замера попал на график","Неверное количество точек","Неверные значения на графике","Нет прироста по удачным пробам"]}',
+  expected: /\[исключение\]|\[error\]|\[ошибка eval\]/,
+  operator: 'doesNotMatch',
+  diff: 'simple'
+}
+
+Node.js v26.15.0

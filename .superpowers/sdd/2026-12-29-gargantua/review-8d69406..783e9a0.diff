@@ -1,0 +1,235 @@
+﻿783e9a0 Отделить результат обработки файлов от замера свободного места
+0feb2f9 Сохранять смешанный режим архива при неполных данных о профиле
+
+ src/Gargantua.Core/Recorder/Session.cs          |  8 +++++---
+ tests/Gargantua.Tests/Recorder/RecorderTests.cs | 20 ++++++++++++++++++++
+ tools/check-ui.mjs                              | 24 ++++++++++++++++++++----
+ ui/src/sections/Accretion.svelte                | 20 ++++++++++++--------
+ 4 files changed, 57 insertions(+), 15 deletions(-)
+
+diff --git a/src/Gargantua.Core/Recorder/Session.cs b/src/Gargantua.Core/Recorder/Session.cs
+index d2c22b3..7118224 100644
+--- a/src/Gargantua.Core/Recorder/Session.cs
++++ b/src/Gargantua.Core/Recorder/Session.cs
+@@ -95,29 +95,31 @@ public sealed record Session
+     public int ActiveSeconds { get; init; }
+     public bool Quasar { get; init; }
+     public bool Mixed { get; init; }
+     public int GpuLimit { get; init; }
+     public int VramTotal { get; init; }
+     public int RefreshHz { get; init; }
+     public int FpsCap { get; init; }
+     public FrameSummary Summary { get; init; }
+     public IReadOnlyList<Sample> Samples { get; init; } = [];
+ 
+-    internal Session WithActivity()
++    internal Session WithActivity(bool preserveMixed = false)
+     {
+         var (on, off) = (0, 0);
++        var incomplete = false;
+         foreach (var s in Samples)
+             if (s.Front && s.Fps > 1)
+             {
++                if (s.Quasar is null) incomplete = true;
+                 if (s.Quasar ?? Quasar) on++; else off++;
+             }
+-        return this with { ActiveSeconds = on + off, Quasar = on > 0, Mixed = on > 0 && off > 0 };
++        return this with { ActiveSeconds = on + off, Quasar = on > 0, Mixed = (on > 0 && off > 0) || (preserveMixed && incomplete) };
+     }
+ }
+ 
+ public enum Bottleneck { Unknown, Gpu, Cpu, Cap, Mixed }
+ 
+ public sealed record Note(string Kind, string Text);
+ 
+ /// Во что упёрлась игра и что ей мешало.
+ public sealed record Verdict(Bottleneck Bottleneck, string Headline, string Detail, IReadOnlyList<Note> Notes)
+ {
+@@ -270,17 +272,17 @@ public sealed class SessionStore(string folder)
+             {
+                 if (head.ActiveSeconds > 0) return head;
+                 // Даже при повреждённых замерах оставляем в списке проверенный заголовок без времени.
+                 fallback = head;
+             }
+             var data = JsonSerializer.Deserialize<Sample[]>(reader.ReadLine() ?? "", Json);
+             if (data is not { Length: > 0 } || data.Any(x => x is null || x.T < 0 || x.Fps < 0 || !double.IsFinite(x.Fps)
+                 || x.Worst < 0 || !double.IsFinite(x.Worst) || x.GpuWatts < 0 || !double.IsFinite(x.GpuWatts)
+                 || x.CpuLoad is < 0 or > 100 || x.CpuPeak is < 0 or > 100 || x.GpuLoad is < 0 or > 100
+                 || x.GpuMhz < 0 || x.CpuMhz < 0 || x.FreeRam < 0 || x.Vram < 0)) return fallback;
+-            var session = (head with { Samples = data }).WithActivity();
++            var session = (head with { Samples = data }).WithActivity(preserveMixed: head.Mixed);
+             if (session.ActiveSeconds > (long)head.Seconds + 1) return fallback;
+             return samples ? session : session with { Samples = [] };
+         }
+         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return fallback; }
+     }
+ }
+diff --git a/tests/Gargantua.Tests/Recorder/RecorderTests.cs b/tests/Gargantua.Tests/Recorder/RecorderTests.cs
+index 7fc060e..0bfb4cf 100644
+--- a/tests/Gargantua.Tests/Recorder/RecorderTests.cs
++++ b/tests/Gargantua.Tests/Recorder/RecorderTests.cs
+@@ -550,20 +550,40 @@ public class SessionStoreTests : IDisposable
+     {
+         var store = new SessionStore(_folder);
+         Archive("old", """{"Id":"old","GameId":"test","GameName":"Проба","Seconds":2,"Quasar":true,"Summary":{"Frames":200,"Fps":200}}""",
+             """[{"T":1,"Front":true,"Fps":200},{"T":2,"Fps":20}]""");
+         var restored = store.Load("old")!;
+         Assert.Equal(1, Assert.Single(store.List()).ActiveSeconds);
+         Assert.True(restored.Quasar);
+         Assert.Equal(1, restored.ActiveSeconds);
+     }
+ 
++    [Theory]
++    [InlineData(true, 0)]
++    [InlineData(true, 299)]
++    [InlineData(false, 0)]
++    public void Legacy_profile_survives_incomplete_sample_modes(bool mixed, int known)
++    {
++        var store = new SessionStore(_folder);
++        var header = new { Id = "old", GameId = "test", GameName = "Проба", Seconds = 300,
++            Quasar = true, Mixed = mixed, Summary = new { Frames = 18000, Fps = 60 } };
++        var samples = Enumerable.Range(1, 300).Select(t => t <= known
++            ? $$"""{"T":{{t}},"Front":true,"Fps":60,"Quasar":true}"""
++            : $$"""{"T":{{t}},"Front":true,"Fps":60}""");
++        Archive("old", JsonSerializer.Serialize(header), "[" + string.Join(",", samples) + "]");
++        var path = Path.Combine(_folder, "old.json.gz");
++        var before = File.ReadAllBytes(path);
++        foreach (var s in new[] { Assert.Single(store.List()), store.Load("old")! })
++            Assert.Equal((300, true, mixed), (s.ActiveSeconds, s.Quasar, s.Mixed));
++        Assert.Equal(before, File.ReadAllBytes(path));
++    }
++
+     [Fact]
+     public void Legacy_list_counts_focused_seconds_and_recovers_mixed_profile_without_rewriting()
+     {
+         var store = new SessionStore(_folder);
+         Archive("old", """{"Id":"old","GameId":"test","GameName":"Проба","Seconds":300,"Quasar":true,"Summary":{"Frames":18000,"Fps":60}}""",
+             """[{"T":1,"Front":true,"Fps":60},{"T":2,"Fps":60},{"T":3,"Front":true,"Fps":1},{"T":4,"Front":true,"Fps":60,"Quasar":false}]""");
+         var path = Path.Combine(_folder, "old.json.gz");
+         var before = File.ReadAllBytes(path);
+         var card = Assert.Single(store.List());
+         Assert.Empty(card.Samples);
+diff --git a/tools/check-ui.mjs b/tools/check-ui.mjs
+index 59cbdad..7e310e2 100644
+--- a/tools/check-ui.mjs
++++ b/tools/check-ui.mjs
+@@ -116,46 +116,62 @@ async function check() {
+   await delay(2400)
+   expect(app.job === 'devour' || app.meal, 'Неизменившийся выбор не удаётся подтвердить')
+   confirm.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }))
+   await until(() => !app.job)
+   expect(app.meal?.outcomes.length === 1 && app.meal.outcomes[0]?.findingId === held.id, 'Операция затронула другую находку')
+   app.meal = { freed: 0, eaten: 2 ** 30, held: 2 ** 30, outcomes: [], drives: [], seconds: 2 }
+   await delay(650)
+   expect(!old() && /карантин/i.test(screen()) && !/прибавилось/i.test(screen()), 'Перенос обещает освободить место')
+   expect(/перенесено/i.test(document.querySelector('.hole').innerText), 'Цифра переноса выдана за освобождённое место или текущий остаток')
+   const result = () => document.querySelector('.hole .result').innerText
+-  const difference = async change => {
++  const difference = async (change, outcomes = [], eaten = 8 * 2 ** 20) => {
+     const drives = change == null ? [] : [{ letter: 'D', total: 2 ** 30, before: 2 ** 28, after: 2 ** 28 + change }]
+-    app.meal = { ...app.meal, eaten: 8 * 2 ** 20, held: 0, freed: change ?? 0, drives }
++    app.meal = { ...app.meal, eaten, held: 0, outcomes, freed: change ?? 0, drives }
+     await delay(100)
+   }
+   await difference(null)
+   expect(/нет данных|не удалось|недоступн/i.test(document.querySelector('.meal p').innerText) && /обработано/i.test(result()), 'Отсутствие сопоставимых томов зачтено как нулевой выигрыш')
+   await difference(-110592)
+   expect(/108\s*КБ/i.test(screen()) && /уменьш|меньше/i.test(screen()) && /обработано/i.test(result()), 'В отчёте потеряна отрицательная разница свободного места')
+   const report = () => document.querySelector('.meal p').innerText
+   app.meal = { ...app.meal, eaten: 190 * 2 ** 20, held: 190 * 2 ** 20 }
+   await Promise.resolve()
+   expect(/перенесено/i.test(result()) && /190\s*МБ/i.test(report()) && /108\s*КБ/i.test(report()) && /меньше|уменьш/i.test(report()), 'Чистый перенос в карантин скрыл уменьшение свободного места по данным Windows')
+   await difference(0)
+   expect(/не прибавилось|не изменилось/i.test(screen()) && !/нет данных/i.test(document.querySelector('.meal p').innerText), 'Одинаковые замеры выданы за отсутствие данных')
+   await difference(2 ** 20)
+   expect(/прибавилось\s*1\s*МБ/i.test(screen()) && /1\s*МБ/i.test(result()), 'За прирост свободного места выдан весь объём обработки')
+   app.meal = { ...app.meal, held: 3 * 2 ** 20 }
+   await Promise.resolve()
+   expect(/8\s*МБ/i.test(report()) && /3\s*МБ/i.test(report()) && /1\s*МБ/i.test(report()) && /Windows/i.test(report()), 'В смешанном итоге не различить обработанные байты, карантин и изменение места по данным Windows')
+   app.meal = { ...app.meal, eaten: 0, held: 0, freed: 0, drives: [], outcomes: [{ files: 1, bytes: 0, method: 'delete', skippedCount: 0, skipped: [] }] }
+   await Promise.resolve()
+   expect(!/ничего не изменилось|остановили до обработки/i.test(screen()) && /1\s*файл/.test(screen()), 'Успешная обработка пустого файла выдана за отмену')
+-  app.meal = { ...app.meal, eaten: 0, held: 0, outcomes: [{ files: 0, skippedCount: 1, skipped: [{ path: 'example', reason: 'занят' }] }] }
+-  await delay(80)
++  const squeezed = { method: 'squeeze', files: 0, bytes: 0, skippedCount: 0, skipped: [] }
++  await difference(0, [squeezed], 0)
++  expect(/сжатие.*не (дало экономии|сэкономило)/i.test(report()) && !/останов|отмен/i.test(report()), 'Сжатие без экономии выдано за отмену')
++  expect(/место не изменилось/i.test(report()), 'При сжатии без экономии потерян нулевой замер')
++  await difference(null, [], 0)
++  expect(!/останов|отмен/i.test(report()) && /файлы не обработаны/i.test(screen()), 'Пустой итог приписан отмене')
++  expect(/не удалось сравнить/i.test(report()), 'В пустом итоге потеряно отсутствие замера')
++  const busy = { ...squeezed, skippedCount: 1, skipped: [{ path: 'example', reason: 'занят' }] }
++  await difference(null, [busy], 0)
+   expect(!/комета|ни одного отказа/i.test(screen()), 'Отказ оформлен как успех')
++  expect(/причины пропусков/i.test(report()) && /не удалось сравнить/i.test(report()), 'При пропусках нет причин или сведений об отсутствии замера')
++  await difference(-110592, [busy], 0)
++  expect(/108\s*КБ меньше/i.test(report()) && /всех программ/i.test(report()), 'При пропусках не объяснено уменьшение места')
++  await difference(0, [busy], 0)
++  expect(/место не изменилось/i.test(report()), 'При пропусках потерян нулевой замер')
++  await difference(2 ** 20, [busy], 0)
++  expect(/1\s*МБ больше/i.test(report()) && /других программ/i.test(report()) && !/прибавилось/i.test(result()), 'Сторонний прирост при пропусках выдан за успех очистки')
++  await difference(null, [{ ...busy, skipped: [] }], 0)
++  expect(/пропущено:\s*1\s+объект/i.test(screen()) && /причины.*не сохранены/i.test(report()), 'Пропуски без сохранённых причин потеряны')
+   const press = async interrupt => {
+     let active = true, done = 0
+     const button = document.createElement('button')
+     const hold = new Hold({ seconds: 0.1, able: () => active, done: () => done++ })
+     const detach = hold.on(button)
+     button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }))
+     if (interrupt === 'disabled') active = false
+     if (interrupt === 'blur') window.dispatchEvent(new Event('blur'))
+     if (interrupt === 'released') button.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }))
+     await delay(400)
+diff --git a/ui/src/sections/Accretion.svelte b/ui/src/sections/Accretion.svelte
+index 94cb75a..690dfd2 100644
+--- a/ui/src/sections/Accretion.svelte
++++ b/ui/src/sections/Accretion.svelte
+@@ -161,36 +161,40 @@
+           <p class="mono" id="actions">{app.quasar.game ? 'Перед поиском или очисткой закройте игру' : app.quarantineIncomplete ? 'Очистка приостановлена: проверьте опись карантина' : parts || '\u00a0'}</p>
+         {/if}
+       </div>
+     </div>
+   {:else if mode === 'meal' && app.meal}
+     {const m = $derived(app.meal)}
+     {const processed = $derived(m.outcomes.reduce((sum, o) => sum + o.files, 0))}
+     {const deleted = $derived(m.outcomes.reduce((sum, o) => sum + (o.method === 'delete' ? o.bytes : 0), 0))}
+     {const transferred = $derived(m.held > 0 || m.outcomes.some(o => o.quarantineId))}
+     {const changed = $derived(m.eaten > 0 || processed > 0 || transferred)}
++    {const noSavings = $derived(!changed && !misses && m.outcomes.some(o => o.method === 'squeeze'))}
+     <div class="meal">
+       <div>
+         {#if m.at}<div class="when mono">Итог очистки · {day(m.at)}, {clock(m.at)}</div>{/if}
+-        <h1 class="rise">{m.eaten > 0 ? RANKS[rankOf(m.eaten)] : changed ? 'Обработка завершена' : 'Ничего не изменилось'}.</h1>
++        <h1 class="rise">{m.eaten > 0 ? RANKS[rankOf(m.eaten)] : changed || noSavings ? 'Обработка завершена' : 'Файлы не обработаны'}.</h1>
+         <p class="rise" style:--i={1}>
+           {#if changed}
+             {#if deleted}Удалено: {size(deleted)}. {:else if m.eaten > m.held && !app.squeezed}Обработано: {size(m.eaten)}. {/if}
+             {#if app.squeezed}Сжатие сэкономило {size(app.squeezed)}. {/if}
+-            {#if !m.drives.length}Не удалось сравнить свободное место до и после очистки.
+-            {:else if m.freed > 0 && transferred && m.eaten === m.held}По данным Windows, свободного места стало на {size(m.freed)} больше. Сам перенос места не освобождает.
+-            {:else if m.freed > 0}По данным Windows, на дисках прибавилось {size(m.freed)}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.
+-            {:else if m.freed < 0}Свободного места стало на {size(-m.freed)} меньше. Windows учитывает записи всех программ.
+-            {:else}За время очистки свободное место не изменилось.{/if}
+-          {:else}
+-            {skipped.length ? 'Проверьте причины пропусков перед повторным поиском.' : 'Операцию остановили до обработки файлов.'}
++          {:else if misses}
++            {reasons.length ? 'Проверьте причины пропусков перед повторным поиском.' : 'Причины пропусков не сохранены.'}
++          {:else if noSavings}
++            Сжатие не дало экономии.
+           {/if}
++          {#if !m.drives.length}Не удалось сравнить свободное место до и после очистки.
++          {:else if m.freed > 0 && !changed}Свободного места стало на {size(m.freed)} больше. Windows учитывает и работу других программ.
++          {:else if m.freed > 0 && transferred && m.eaten === m.held}По данным Windows, свободного места стало на {size(m.freed)} больше. Сам перенос места не освобождает.
++          {:else if m.freed > 0}По данным Windows, на дисках прибавилось {size(m.freed)}{m.seconds < 5 ? '' : ` за ${span(m.seconds)}`}.
++          {:else if m.freed < 0}Свободного места стало на {size(-m.freed)} меньше. Windows учитывает записи всех программ.
++          {:else}За время очистки свободное место не изменилось.{/if}
+           {#if transferred}
+             {' '}Перенесено в карантин: {size(m.held)}.
+             {#if app.quarantineIncomplete}Часть описей сейчас недоступна.
+             {:else if app.interrupted}Сейчас по описи: {size(app.held)}. Проверьте незавершённые операции.
+             {:else}Всего в карантине сейчас: {size(app.held)}.{/if}
+           {/if}
+         </p>
+         <div class="acts rise" style:--i={3}>
+           <button class="pill" onclick={() => { app.meal = null }}>К списку</button>
+           {#if transferred && (app.batches.length || app.quarantineIncomplete)}<button class="link" onclick={() => { app.meal = null; app.go('hawking') }}>Открыть карантин</button>{/if}

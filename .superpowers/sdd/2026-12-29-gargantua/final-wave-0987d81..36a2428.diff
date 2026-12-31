@@ -1,0 +1,2711 @@
+﻿36a2428 Описать границы запуска, замеров, карантина и подтверждение возврата GPU
+d9b05d7 Не считать прежнюю пару частот подтверждённой после ручной правки
+cdc4f17 Проверять отмену внутри проходов индекса, чтения отпечатков и прогноза сжатия
+6a2088c Развести калибровку, профиль и замеры; сохранить диагностику и защитить историю
+64a535d Ограничить владение оборудованием одним сеансом и сверять известные пути игр
+6d1cb81 Сохранять неопределённый результат отката GPU в снимке ступени
+ac7751d Различать повторные удаления и узнавать сокращённые имена при возврате
+ README.md                                          |  11 +-
+ docs/DESIGN.md                                     |  21 +++-
+ src/Gargantua.Core/Audit/Bench.cs                  |   7 +-
+ src/Gargantua.Core/Audit/TuneMemory.cs             |  17 ++++
+ src/Gargantua.Core/Devour/Quarantine.cs            |  43 ++++++--
+ src/Gargantua.Core/Devour/Squeezer.cs              |  12 ++-
+ src/Gargantua.Core/Junk/Detectors/Giants.cs        |  18 ++--
+ src/Gargantua.Core/Junk/Detectors/MirrorTrees.cs   |  56 ++++++----
+ src/Gargantua.Core/Junk/Detectors/Twins.cs         |  11 +-
+ src/Gargantua.Core/Junk/FactsCollector.cs          |  11 +-
+ src/Gargantua.Core/Junk/ScanContext.cs             |  19 +++-
+ src/Gargantua.Core/Junk/ScanEngine.cs              |  23 +++--
+ src/Gargantua.Core/Platform/MachineOwner.cs        |  19 ++++
+ src/Gargantua.Core/Quasar/GameLibrary.cs           |   7 +-
+ src/Gargantua.Core/Quasar/GameWatcher.cs           |   4 +-
+ src/Gargantua.Core/Quasar/QuasarController.cs      |  47 ++++++++-
+ src/Gargantua.Core/Quasar/QuasarEngine.cs          |   8 +-
+ src/Gargantua.Core/Quasar/Stages/HardwareStages.cs |  41 ++++++--
+ src/Gargantua/Agent.cs                             |  33 +++---
+ src/Gargantua/Bridge.cs                            |   2 +-
+ src/Gargantua/Program.cs                           |   4 +-
+ tests/Gargantua.Tests/Devour/DevourTests.cs        |  37 ++++++-
+ tests/Gargantua.Tests/Devour/ManifestTests.cs      |  66 ++++++++++++
+ tests/Gargantua.Tests/Host/SettingsBridgeTests.cs  |  96 ++++++++++++++++-
+ tests/Gargantua.Tests/Junk/TwinTests.cs            |  30 ++++++
+ tests/Gargantua.Tests/Quasar/GameLibraryTests.cs   |  12 +++
+ tests/Gargantua.Tests/Quasar/GameWatcherTests.cs   |  19 ++++
+ tests/Gargantua.Tests/Quasar/HardwareStageTests.cs | 103 +++++++++++++++++++
+ tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs  | 113 +++++++++++++++++++++
+ tools/install.ps1                                  |  27 +++--
+ 30 files changed, 811 insertions(+), 106 deletions(-)
+diff --git a/README.md b/README.md
+index ed426c1..a03a75c 100644
+--- a/README.md
++++ b/README.md
+@@ -57,28 +57,32 @@
+    Пока агент работает, он сохраняет последний отчёт и список в памяти. После полной выгрузки окна галочки снимаются.
+ 
+ **Карантин бессрочный.** В «Излучении» можно вернуть файлы или удержать кнопку удаления. Если прежнее имя занято,
+ файл получит другое имя. После прерванного удаления вернуть можно только уцелевшие файлы. Подключите исходный диск,
+ если он недоступен. Сохраните папки `$Gargantua` в корне томов и обе описи в `%LOCALAPPDATA%\Gargantua\quarantine`.
+ Карантин на том же диске не защищает от поломки диска. Держите отдельную резервную копию важных данных.
+ 
+ Если показано **«Опись неполна»**, сохраните все копии описей, включая `.bak` и `.new`. Программа приостанавливает
+ очистку и окончательное удаление. Вернуть можно то, для чего удалось однозначно определить место возврата.
+ При изменении списка во время удержания отпустите кнопку и ещё раз проверьте содержимое.
++После каждого частичного удаления заново откройте остаток порции. Если исходное имя занято,
++программа подберёт свободное имя с пометкой «из карантина» и при необходимости сократит его.
+ 
+ В `%LOCALAPPDATA%\Gargantua\log.txt` начало переноса, возврата и удаления можно сопоставить по номеру порции.
+ Номер процесса (PID) помогает различать запуски программы. По нему нельзя установить, кто дал команду.
+ Для проверки результата откройте «Излучение»: запись о начале операции не подтверждает её завершение.
+ 
+ ## Как использовать игровой профиль
+ 
+ Оставьте программу в трее и запустите Genshin Impact. Автоматический профиль для Genshin включён по умолчанию.
++На компьютере может работать один экземпляр программы. Перед сменой пользователя погасите профиль
++и закройте программу через значок у часов. Для HoYoPlay и Epic важен точный путь запуска игры.
+ **Запуск самой программы при входе в Windows** настраивается отдельно в «Квазар → Игры» и изначально выключен.
+ Автоматический профиль гаснет при выходе из игры. Включённый вручную действует до ручного выключения или выхода из программы.
+ Для ручного переключения удерживайте чёрную дыру в «Квазаре» или откройте меню значка у часов.
+ Перед включением проверьте лимит мощности и прибавки к частотам в «Квазар → Ступени».
+ При изменении параметров во время удержания отпустите кнопку, проверьте новые значения и повторите действие.
+ 
+ Если при возврате остался временный план «Гаргантюа: квазар», не переименовывайте его.
+ Агент проверяет имя и идентификатор перед удалением. При отказе он сохраняет журнал для повторной попытки.
+ 
+ | Ступень | Действие |
+@@ -88,29 +92,34 @@
+ | Разгон видеокарты | Изначально выключен. Смещения ядра и памяти и отдельная калибровка доступны в «Квазар → Разгон» |
+ | Частота экрана | Лучший доступный режим при текущем разрешении. В удалённом сеансе пропускается |
+ 
+ Перед калибровкой сохраните работу и закройте игру. **Возможны зависание ПК и перезапуск драйвера.**
+ Программа прервёт подбор при 83 °C, потере показаний температуры, изменении лимита мощности или ошибке замера.
+ После успешной 40-секундной пробы она повторит замер без разгона и сравнит результат с лучшей скоростью
+ на заводских частотах. Если выигрыш не подтвердится, в профиле останутся нулевые смещения.
+ Для каждой повышенной частоты требуется выигрыш более 0,3 % по соответствующему показателю.
+ Проценты на графике показывают изменение скорости вычислений и памяти в тесте. Стабильность и прирост FPS проверяйте в игре.
+ На время калибровки, замеров и рентгена задержек 3D-сцена останавливается, чтобы меньше нагружать компьютер.
++Запуск игры прерывает калибровку. После возврата настроек агент ещё раз проверит игру и правило автопрофиля.
++Если вы погасите квазар во время замера, программа прервёт замер и сохранит прежнюю историю.
+ Изменения переключателей ступеней вступают в силу при следующем включении профиля.
+ Если карта не сообщает допустимые пределы, регулировки и калибровка недоступны. При ошибке чтения `tuning.txt`
+ сохраните его вместе с `tuning.txt.new`, если такой файл есть. В этих записях могут остаться частоты, на которых ПК зависал.
+ 
+ Исходные значения записываются перед изменением. Если откат не завершился, сохраните копию `quasar.json`
+ вместе с `quasar.json.new` и `quasar.json.new.new`, если они есть в `%LOCALAPPDATA%\Gargantua`.
+ Оставьте оригиналы на месте: они нужны для повторного возврата. Закройте игру и снова откройте программу.
+ Проверьте «Квазар» и `log.txt`. Если записи расходятся, программа остановит автоматическое восстановление
+ и покажет предупреждение.
++Если после записи драйвер дважды не сообщил результат, проверьте указанные в «Квазаре» или `log.txt`
++значения мощности или обоих смещений. При неоднозначных показаниях программа оставит запись в журнале.
++Верните указанные значения в средстве настройки видеокарты и дождитесь повторной проверки либо перезапустите программу.
+ 
+ Постоянные изменения в «Железе» применяются отдельно, только по удержанию. Для отмены выберите
+ **«Вернуть как было»**. До подтверждения возврата оставьте `repairs.json` в той же папке.
+ Если после сбоя остался `repairs.json.new`, сохраните копии обоих файлов, которые есть на диске.
+ Программа приостановит починки и их отмену до проверки данных. Не переименовывайте временный файл:
+ в нём могут быть параметры операции, которую программа ещё не начала.
+ Если во время настройки запустится игра, программа отменит подготовку или дождётся завершения уже начатой
+ записи. Затем она проверит, нужно ли включить профиль для этой игры.
+ 
+ При осмотре рядом с мощностью видеокарты указана загрузка в момент замера. На «Горизонте» внизу
+@@ -205,16 +214,16 @@ docs/DESIGN.md       зачем всё устроено именно так
+ ```powershell
+ dotnet run --project tests/Gargantua.Tests -c Release -- -noColor
+ npm --prefix ui run check
+ npm --prefix ui run build
+ dotnet build src/Gargantua -c Debug
+ .\tools\check-install.ps1
+ ```
+ 
+ `tools/contract.mjs 9444` и `tools/check-preview.mjs 9444` запускаются через `node` при открытой сборке **Debug**
+ с `--debug-port 9444`. Окно с портом отладки, внешним интерфейсом или тестовой игрой разрешает только просмотр, поиск
+-и диагностику. Замер по-прежнему добавляет запись в историю. Автоматический профиль и команды трея работают отдельно
++и диагностику. В режиме просмотра результат замера виден в окне и не добавляется в историю. Автоматический профиль и команды трея работают отдельно
+ от окна. Перед проверкой закройте игры. В сборке Release параметры отладки исключены.
+ 
+ Для отдельного стенда задайте `$env:GARGANTUA_MOCK` — каталог записанных ответов движка, выполните `npm run dev`
+ в `ui` и откройте `http://localhost:5199/?with=scan,sessions,quarantine`. Файлы стенда содержат личные пути,
+ оставляйте их вне Git. Проверки интерфейса `tools/check-*.mjs` для стенда используют одну страницу и выполняются по очереди.
+diff --git a/docs/DESIGN.md b/docs/DESIGN.md
+index eb1b53c..b3ba9bc 100644
+--- a/docs/DESIGN.md
++++ b/docs/DESIGN.md
+@@ -31,20 +31,22 @@
+ 6. **Ресурсы остаются игре.** При обнаружении игры и возврате в неё окно скрывается, WebView2 выгружается. Агент остаётся в трее. Игровая запись и показания датчиков доступны без 3D. При распознавании игры агент останавливает поиск или очистку. До выхода из игры он запрещает начать их заново и удалить файлы из карантина. Возврат доступен.
+ 
+ ## Разделы
+ 
+ ### Горизонт (главная)
+ Чёрная дыра, сколько можно поглотить, статус квазара, живые датчики и важные замечания об этом ПК.
+ Во время поиска или очистки центральная кнопка возвращает к текущей операции. Итог доступен даже при пустом
+ списке оставшихся находок. Поиск запускается явным нажатием, без обещания фиксированной длительности.
+ 
+ ### Аккреция (чистка)
++При отмене поиска проверка индекса, группировка двойников и прогноз сжатия прекращаются и до первой находки.
++Текущая операция чтения может завершиться; временные образцы закрываются с удалением.
+ Движок строит индекс по `$MFT` готовых локальных томов NTFS. Сначала ищет копии деревьев, затем запускает
+ основные детекторы, в последнюю очередь оценивает редко используемые крупные объекты и сжатие.
+ Радиус орбиты передаёт уверенность, размер тела — объём. В списке четыре действия:
+ **удалить сразу**, **перенести в карантин**, **сжать на месте** и **только совет**.
+ 
+ Детекторы: корзины исчезнувших пользователей; забытое в своей корзине; осиротевшие MSI/MSP; обёртки видеодрайвера;
+ зависшие образы восстановления; следы удалённых программ и игр; оборванные загрузки; заброшенный Temp; отработавшие и
+ чужеродные установщики; прошлые версии программ; сборки заброшенных проектов (со списком пакетов для восстановления venv);
+ папки-двойники; файлы-двойники; распакованные архивы; кэши программ, узнаваемые по внутреннему устройству; кэши пакетов
+ разработчика; дампы и журналы; остатки обновлений Windows; остывшие гиганты. Отдельно **сжатие без удаления** (WOF/LZX)
+@@ -70,50 +72,58 @@
+ ёмкостью. Разница бывает отрицательной. Если начальное и конечное значения совпали после округления,
+ рядом с остатком показывается ненулевая разница со знаком. В итогах отдельно указаны объём удалённых
+ файлов, перенос в карантин и экономия от сжатия. Для каждой находки сохраняется до 40 причин пропуска.
+ В отчёте видны полное число пропусков и все сохранённые причины с путями.
+ После выгрузки интерфейса список открывается без галочек.
+ 
+ ### Квазар (игровой режим)
+ Для Genshin автопрофиль включён по умолчанию и работает, пока агент запущен. Игры учитываются только в своём
+ сеансе Windows. Квазар, включённый автоматически, гаснет при выходе из игры. Ручной режим живёт до явного
+ отключения или завершения программы. Задачу входа Windows пользователь включает отдельно в «Квазар → Игры».
++Для HoYoPlay, Epic и подставной игры сверяется полный путь запуска. Для Riot допускаются вложенные каталоги,
++для Steam без известного имени сохраняется поиск по папке и размеру процесса.
+ При каждом открытии меню у часов агент заново проверяет доступность команды. Если состояние успело измениться,
+ нажатие не может превратить команду выключения во включение или наоборот.
+ Окно показывает настроенный лимит с учётом допустимых границ карты и обе прибавки к частотам.
+ Изменение профиля или доступного лимита отменяет удержание запуска и калибровки. При новом осмотре
+ повторного подтверждения требуют и постоянные изменения оборудования.
+ 
+ 1. На временной копии текущего плана питания меняются девять параметров: границы частоты ЦП, EPP,
+    Turbo Boost, парковка и сон ядер, энергосбережение PCIe и USB, остановка дисков. Сон простаивающих ядер разрешён.
+    Агент проверяет исходный план перед переключением, имя временной копии и её исчезновение после удаления.
+    Если номер оказался занят при создании, существующий план сохраняется.
+ 2. Лимит мощности GPU задаётся в пределах, которые сообщила карта. Значение `0` в настройках выбирает верхнюю границу.
+ 3. Смещения частот ядра и памяти изначально выключены. «Калибровка частот» проверяет вычисления и скорость, отступает от предела,
+    останавливается при недостоверном замере, пропаже датчика температуры или показании от 83 °C.
+    Перед каждой пробой проверяются температура, лимиты мощности и допустимость смещений. Итоговая проверка
+    длится 40 секунд: для каждого повышенного смещения требуется выигрыш более 0,3 % относительно заводских частот,
+    второй показатель не должен заметно снизиться. При неудаче программа отступает ещё на шаг и повторяет проверку.
+    После успешной пробы следует повторный замер без разгона. Для каждого показателя берётся лучший результат
+    двух заводских замеров. Если относительно него прибавка не подтвердилась, сохраняются нулевые смещения.
+    Лимиты мощности проверяются до и после нагрузки. При их изменении подбор прерывается без изменения профиля.
+    На время калибровки, замеров железа и задержек интерфейс останавливает отрисовку 3D и откладывает загрузку модели.
++   Игра прерывает подбор. Наблюдатель продолжает работать, а автопрофиль ждёт возврата настроек и новой
++   проверки PID, времени создания процесса и правила. Ошибки пробы, записи её итогов и возврата сохраняются вместе.
+    Подбор может вызвать зависание или перезапуск драйвера. После пробы программа возвращает исходные смещения.
+    Незавершённая проба ограничивает следующий подбор. При нечитаемом `tuning.txt` или единственной временной
+    копии подбор блокируется до проверки файла.
+ 4. Для физического монитора выбирается лучшая доступная частота при текущем разрешении. Перед переключением
+    проверяются доступность режима, разрешение и исходная частота. В удалённом сеансе ступень пропускается.
+ 
+ Перед применением ступени исходное значение сохраняется в `quasar.json`. Предварительная запись (`Prepared`)
+ отмечает подготовку. Если параметры изменились до начала применения, эта запись убирается без записи в устройство.
+ После записи проверяется результат, для частот — обе величины вместе. Если при возврате драйвер выставил другое
+ допустимое значение, оно сохраняется для повторной попытки. Позднейшее ручное изменение имеет приоритет.
++После двух недостоверных контрольных чтений снимок GPU отмечается как неподтверждённый. Цель возврата
++учитывает ручные изменения до записи. Если полностью совпадает подтверждённое состояние профиля, возможна
++повторная попытка. При неоднозначности запись остаётся до подтверждения возврата. Проверьте указанные
++лимит или оба смещения, верните их вручную и дождитесь проверки либо перезапустите программу.
+ Уточнение в `quasar.json.new` принимается только при совпадении контрольных сумм, состава, порядка и времени
+ ступеней с исходным журналом. Если основной журнал временно недоступен, уточнение привязывается к последней
+ сохранённой версии. После снятия блокировки программа ещё раз сверяет оба файла до замены основного.
+ Прерванная запись `quasar.json.new.new` требует проверки перед восстановлением.
+ Если не применилась ни одна ступень, профиль остаётся выключенным. Откат идёт в обратном порядке. При отказе
+ запись сохраняется для повторной попытки, в том числе при следующем запуске. При ошибке чтения журнала применение
+ блокируется. При замене журнала извне работающий агент возвращает доступные ступени по уже загруженным исходным
+ значениям, сохраняя изменённый файл. Отсутствие связи с драйвером или монитором может отложить возврат.
+ 
+ Рядом лежит список плацебо: прогрев файлов в ОЗУ, очистка памяти, таймер, HPET, MMCSS, SysMain, приоритет реального времени,
+@@ -147,20 +157,23 @@
+ При настройке питания NVIDIA максимум переносится в уже существующий профиль установленного через HoYoPlay
+ Genshin Impact. Остальные программы без собственного режима переходят на общий режим по умолчанию. Результат
+ проверяется повторным чтением в новой сессии драйвера. Исходная копия остаётся доступной до подтверждения возврата.
+ При первой починке исходные параметры сначала записываются в `repairs.json.new`. Только перед записью
+ в устройство, после повторной проверки обоих файлов и запроса отмены, копия становится основной.
+ Отмена на этапе подготовки не даёт права на возврат этой настройки. Повторная починка сохраняет самый
+ первый снимок. При повреждении `repairs.json` или оставшемся `repairs.json.new` новые постоянные изменения
+ и отмена блокируются до восстановления данных.
+ 
+ История хранит 20 последних замеров ЦП, памяти и дисков. Если старый файл не читается, новая запись его не заменяет.
++При переключении профиля и незавершённом возврате замер недоступен. Гашение отменяет текущий замер.
++Проверка условий и сохранение исключают одновременное переключение. В режиме просмотра, включая потерю
++настроек во время замера, результат доступен только в окне.
+ Замер ЦП сопоставляет скорость одного потока с суммарной скоростью по числу доступных логических процессоров.
+ Для диска игры используется буква тома из фактической установки. Скорость чтения берётся по лучшей из трёх
+ областей тома, отклик оценивается по медиане времени случайного чтения блоков по 4096 байт.
+ Вкладка «Задержки» за десять секунд собирает
+ время работы драйверов; результаты описывают только этот отрезок.
+ 
+ ### Чёрный ящик
+ Запись сохраняется от 60 активных секунд с кадрами игры на переднем плане. Движок измеряет интервалы между
+ событиями подачи кадров через DXGI и D3D9. Если у игры несколько цепочек вывода, за каждый интервал берётся
+ цепочка с наибольшим количеством кадров. Сводка включает средний FPS,
+@@ -190,21 +203,24 @@ Genshin Impact. Остальные программы без собственн
+ Для кадров и задержек выделены отдельные имена и GUID трассировки. Живой владелец занимает именованное
+ событие. Для перезапуска после сбоя программа сверяет имя и GUID, затем останавливает прежнюю трассу
+ по полученному от Windows номеру. Если подтвердить принадлежность не удалось, трасса остаётся работать.
+ 
+ ### Излучение (карантин)
+ Перед перемещением записываются две описи. Файлы остаются на своём томе в `$Gargantua` до ручного решения.
+ При возврате занятое имя сохраняется за существующим файлом. Если перенос прерван, программа предлагает
+ вернуть уцелевшее. При недоступной, повреждённой или противоречивой описи очистка и безвозвратное удаление
+ приостанавливаются для всего карантина. Для возврата учитываются и временные копии с однозначным адресом.
+ Команда из окна содержит номер порции и версию показанных описей. При изменении списка удержание отменяется;
+-перед продолжением массового удаления сверяются номера и версии оставшихся порций. Уже удалённые файлы вернуть
++каждая попытка удаления заранее получает новую версию, даже если порция уже частично удалена.
++При конфликте имён учитываются номер и расширение в пределах 255 единиц UTF-16. При повторном возврате
++сокращённое имя проверяется вместе с идентификатором объекта NTFS.
++Перед продолжением массового удаления сверяются номера и версии оставшихся порций. Уже удалённые файлы вернуть
+ нельзя. На доступных локальных фиксированных томах NTFS движок сверяет адреса целей в `$Gargantua` с описями,
+ даже если каталог описей исчез. Неучтённая цель (включая пустую папку) или невозможность проверки означает
+ неполноту. Установщик отказывается удалить программу при наличии описей, журнала квазара или любого элемента
+ в корне хранилища, включая пустую служебную папку. Для проверки подключите все исходные диски: отключённые тома
+ не проверяются. Сохраните уцелевшие данные и все копии описей. Без адресов автоматический возврат невозможен.
+ Перед удалением по описи `PathGuard` проверяет принадлежность адреса нужной порции в хранилище
+ исходного тома. Старые порции без номеров файлов допускают только возврат. Для начала переноса, возврата
+ и удаления журнал хранит вид действия, проверенный номер порции и PID без личных путей. PID относится к
+ запущенному процессу и не идентифицирует человека.
+ 
+@@ -218,20 +234,23 @@ Genshin Impact. Остальные программы без собственн
+ - Опасные действия через удержание кнопки, результат чистки как комета с редкостью по объёму.
+ - Удержание прерывается при потере фокуса, смене цели или уходе панели. Отчёт не зависит от завершения анимации.
+ - Звук синтезируется на лету, выключается одной кнопкой. Системное или ручное уменьшение движения отключает
+   полёты камеры, инерцию, движение фона и комету. После сбоя 3D остаётся доступен плоский интерфейс.
+ 
+ ## Техника
+ 
+ .NET 10 (WinForms-хост + WebView2), движок на C# с прямыми вызовами Win32/NVML/NVAPI/ETW, интерфейс Svelte 5 + Three.js (WebGL2).
+ Хост устанавливается в `C:\Program Files\Gargantua`: ресурсы встроены в `Gargantua.exe`, рядом лежит `WebView2Loader.dll`.
+ Состояние в `%LOCALAPPDATA%\Gargantua`. При старте хост пытается ограничить запись в папку и журналирует отказ.
++До загрузки журнала хост занимает общее для всех сеансов именованное событие. Оно удерживается до завершения
++работы агента. После остановки программы установщик занимает то же событие на время замены или удаления.
++Журналы разных пользователей остаются раздельными.
+ Для запуска требуются права администратора. Если пользователь включил автозапуск, программа проверяет назначение,
+ владельца и состояние задачи входа. Одноимённые чужие задачи не заменяются.
+ 
+ При нечитаемых или изменённых извне настройках даже открытое окно переходит в режим просмотра. Новая автоматическая
+ активация и начало записей отключаются. Обычное окно и меню трея по-прежнему позволяют погасить активный профиль.
+ Восстановление по журналу продолжает работать. При отладочном порте, внешнем UI или подставной игре команды изменения
+ из окна также запрещены. Параметры отладки доступны только в Debug. Личные пути и отчёты стенда хранятся локально.
+ 
+ ## Не делаем
+ 
+diff --git a/src/Gargantua.Core/Audit/Bench.cs b/src/Gargantua.Core/Audit/Bench.cs
+index 5fd5833..af87828 100644
+--- a/src/Gargantua.Core/Audit/Bench.cs
++++ b/src/Gargantua.Core/Audit/Bench.cs
+@@ -292,17 +292,22 @@ public sealed class BenchStore(string path)
+         {
+             var history = JsonSerializer.Deserialize<List<Measurement>>(File.ReadAllBytes(path), Json);
+             if (history is null || history.Any(m => !Valid(m)))
+                 throw new JsonException("В истории есть неполный замер");
+             return history;
+         }
+         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return File.Exists(path + ".new") ? null : []; }
+         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { Log.Write($"История замеров не читается: {e.Message}"); return null; }
+     }
+ 
+-    public void Add(Measurement m)
++    public static void Validate(Measurement m)
+     {
+         if (!Valid(m)) throw new InvalidOperationException("Не удалось получить достоверные результаты. История замеров не изменена.");
++    }
++
++    public void Add(Measurement m)
++    {
++        Validate(m);
+         var history = Read() ?? throw new InvalidOperationException("Не удалось прочитать историю замеров. Проверьте bench.json и bench.json.new. Файлы оставлены без изменений.");
+         StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(history.Prepend(m).Take(Keep)));
+     }
+ }
+diff --git a/src/Gargantua.Core/Audit/TuneMemory.cs b/src/Gargantua.Core/Audit/TuneMemory.cs
+index 7bcc0f0..888bd06 100644
+--- a/src/Gargantua.Core/Audit/TuneMemory.cs
++++ b/src/Gargantua.Core/Audit/TuneMemory.cs
+@@ -33,19 +33,36 @@ public sealed class TuneMemory
+         {
+             FrozeAtCore = values.Length == 2 ? values[0] : Lower(values[0], values[2]),
+             FrozeAtMemory = values.Length == 2 ? values[1] : Lower(values[1], values[3]),
+         };
+     }
+ 
+     string Previous => $"{Limits.FrozeAtCore} {Limits.FrozeAtMemory}";
+     public void Trying(int core, int memory) => Save($"{Previous} {core} {memory}");
+     public void Survived() => Save(Limits is { FrozeAtCore: 0, FrozeAtMemory: 0 } ? null : Previous);
+ 
++    public T Run<T>(Func<T> probe)
++    {
++        Exception? failure = null;
++        try { return probe(); }
++        catch (Exception e) { failure = e; throw; }
++        finally
++        {
++            try { Survived(); }
++            catch (Exception e) when (failure != null)
++            {
++                var combined = new AggregateException("Сбой пробы и обновления tuning.txt", failure, e);
++                Log.Write(combined.ToString());
++                throw combined;
++            }
++        }
++    }
++
+     void Save(string? note)
+     {
+         if (!StateFile.Matches(_path, _saved)) throw new InvalidOperationException("Файл tuning.txt изменился во время калибровки. Проверьте его перед повторной попыткой.");
+         var bytes = note is null ? null : Encoding.UTF8.GetBytes(note);
+         if (bytes is null) File.Delete(_path);
+         else StateFile.Write(_path, bytes);
+         _saved = bytes;
+     }
+ }
+diff --git a/src/Gargantua.Core/Devour/Quarantine.cs b/src/Gargantua.Core/Devour/Quarantine.cs
+index 925e990..7faa016 100644
+--- a/src/Gargantua.Core/Devour/Quarantine.cs
++++ b/src/Gargantua.Core/Devour/Quarantine.cs
+@@ -12,20 +12,22 @@ public sealed record Held(string From, string At, bool IsDir, long Bytes, int Fi
+     [JsonInclude] internal Dictionary<string, FileStamp>? Snapshot { get; init; }
+     [JsonInclude] internal string? Twin { get; init; }
+     [JsonInclude] internal string[]? Unpacked { get; init; }
+ }
+ 
+ /// Expires в старых описях — прежняя дата удаления. Теперь срок служит только напоминанием.
+ public sealed record Batch(string Id, string Kind, string Title, DateTime At, DateTime Expires, long Bytes, int Files, IReadOnlyList<Held> Items)
+ {
+     public bool Pending { get; init; }
+     public bool Partial { get; init; }
++    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
++    internal Guid PurgeAttempt { get; init; }
+     [JsonIgnore] public string Revision { get; internal init; } = "";
+ }
+ 
+ public sealed record Comeback(int Returned, int Renamed, IReadOnlyList<Skip> Failed, string? FirstRename = null);
+ 
+ /// Файлы остаются на своём томе до явного выбора человека. Две описи записываются до любого переноса.
+ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default, string? vault = null)
+ {
+     const string VaultName = "$Gargantua", Busy = "карантин уже занят другой операцией";
+     const string Changed = "опись изменилась или занята. Проверьте обновлённый список";
+@@ -308,24 +310,35 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+     {
+         if (item.Snapshot is not { } s) return false;
+         using var parents = FileTree.PinParents(item.From);
+         bool Returned(string path)
+         {
+             using var h = FileTree.Open(path);
+             return SameObject(s[""], FileTree.Read(h, out _));
+         }
+         if (Exists(item.From) && Returned(item.From)) return true;
+         // При занятом исходном имени возврат мог завершиться под соседним именем до записи новой описи.
+-        var (dir, prefix, ext) = Alternate(item.From);
+-        return Directory.EnumerateFileSystemEntries(dir, "*", FileTree.Everything).Any(path =>
+-            Path.GetFileName(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+-            path.EndsWith(")" + ext, StringComparison.OrdinalIgnoreCase) && Returned(path));
++        foreach (var path in Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(item.From)!, "*", FileTree.Everything))
++        {
++            var name = Path.GetFileName(path);
++            for (var start = 0; (start = name.IndexOf(Marker, start, StringComparison.OrdinalIgnoreCase)) >= 0;)
++            {
++                start += Marker.Length;
++                var end = name.IndexOf(')', start);
++                if (end < 0) break;
++                var number = 1;
++                if (end != start && !int.TryParse(name[start..end], out number)) continue;
++                if (number > 0 && name.Equals(Alternate(item.From, number), StringComparison.OrdinalIgnoreCase) && Returned(path))
++                    return true;
++            }
++        }
++        return false;
+     }
+ 
+     static bool SameObject(FileStamp was, FileStamp now) => was.Volume == now.Volume && was.Id == now.Id && was.Link == now.Link;
+ 
+     static bool MissingTarget(string path)
+     {
+         try { using var h = FileTree.Open(path); return false; }
+         catch (IOException e) when (e.HResult == unchecked((int)0x80070002)) { return true; }
+     }
+ 
+@@ -359,21 +372,21 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+             var incomplete = false;
+             var batch = List(() => incomplete = true).FirstOrDefault(b => b.Id == id);
+             if (batch is null || incomplete) { total.Skip(id, "описи недоступны или расходятся, удаление приостановлено"); return total; }
+             if (revision is not null && revision != batch.Revision || !Current(batch)) { total.Skip(id, Changed); return total; }
+             if (batch.Pending) { total.Skip(id, "перенос был прерван: сначала восстановите порцию"); return total; }
+             stop.ThrowIfCancellationRequested();
+             LogStart("удаление", batch);
+             var gone = new HashSet<string>();
+             var remover = new Remover(default, onGone, stop);
+             // Если питание пропало между двумя файлами, восстановление не обещает вернуть всё.
+-            var marked = Save(batch with { Partial = true });
++            var marked = Save(batch with { Partial = true, PurgeAttempt = Guid.NewGuid() });
+             try
+             {
+                 foreach (var item in batch.Items)
+                 {
+                     stop.ThrowIfCancellationRequested();
+                     IDisposable? saved = null;
+                     try
+                     {
+                         saved = FileTree.PinParents(item.At);
+                         if (AlreadyPurged(batch, item, stop)) { gone.Add(item.At); continue; }
+@@ -389,21 +402,21 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+                     {
+                         total.Skip(item.From, saved is null ? e.Message : Remover.Reason(e, item.At));
+                     }
+                     finally { saved?.Dispose(); }
+                 }
+             }
+             finally
+             {
+                 var left = batch.Items.Where(i => !gone.Contains(i.At)).ToArray();
+                 var partial = batch.Partial || total.Files > 0 || remover.RemovedDirectory;
+-                if (Finish(marked, Remaining(batch, left) with { Partial = partial }) is null) total.Skip(id, Changed);
++                if (Finish(marked, Remaining(marked, left) with { Partial = partial }) is null) total.Skip(id, Changed);
+             }
+             return total;
+         }
+         finally { Active.TryRemove(Records, out _); }
+     }
+ 
+     static void CheckStored(Held item, Dictionary<string, FileStamp> current, bool partial, CancellationToken stop)
+     {
+         if (item.Snapshot is not { } snapshot) throw new IOException("старая опись без номеров файлов: сначала восстановите порцию");
+         if (!partial && snapshot.Count != current.Count) throw FileTree.Changed();
+@@ -490,23 +503,33 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
+         {
+             using var parents = FileTree.PinParents(folder);
+             using var h = FileTree.Open(folder, remove: true, pin: true);
+             if (FileTree.Read(h, out _) is { Size: -1, Link: false }) FileTree.Unlink(h);
+         }
+         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+     }
+ 
+     static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
+ 
+-    static (string Dir, string Prefix, string Ext) Alternate(string path) =>
+-        (Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + " (из карантина", Path.GetExtension(path));
++    const string Marker = " (из карантина";
++
++    static string Alternate(string path, int number)
++    {
++        static string Fit(string text, int limit) => text.Length <= limit ? text :
++            text[..(char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit)];
++
++        var suffix = number == 1 ? Marker + ")" : $"{Marker} {number})";
++        var available = 255 - suffix.Length;
++        var ext = Fit(Path.GetExtension(path), available - 2);
++        return Fit(Path.GetFileNameWithoutExtension(path), available - ext.Length) + suffix + ext;
++    }
+ 
+     static string FreeName(string path)
+     {
+-        var (dir, prefix, ext) = Alternate(path);
++        var dir = Path.GetDirectoryName(path)!;
+         for (var i = 1; ; i++)
+         {
+-            var next = Path.Combine(dir, $"{prefix}{(i > 1 ? $" {i}" : "")}){ext}");
++            var next = Path.Combine(dir, Alternate(path, i));
+             if (!Exists(next)) return next;
+         }
+     }
+ }
+diff --git a/src/Gargantua.Core/Devour/Squeezer.cs b/src/Gargantua.Core/Devour/Squeezer.cs
+index 5356f90..966e977 100644
+--- a/src/Gargantua.Core/Devour/Squeezer.cs
++++ b/src/Gargantua.Core/Devour/Squeezer.cs
+@@ -57,47 +57,55 @@ public static unsafe partial class Squeezer
+         try
+         {
+             // Именно на чтение: открытие на запись распаковывает файл само, и команда ниже вернула бы ошибку.
+             using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+             return Kernel32.DeviceIoControl(file, DeleteExternalBacking, null, 0, null, 0, out _, 0) || Marshal.GetLastPInvokeError() == NotBacked;
+         }
+         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+     }
+ 
+     /// Доля от исходного размера после сжатия. Не формула: куски настоящих файлов сжимаются тем же алгоритмом в служебной папке.
+-    public static double? Predict(IReadOnlyList<string> samples, string scratch)
++    public static double? Predict(IReadOnlyList<string> samples, string scratch) => Predict(samples, scratch, default);
++
++    internal static double? Predict(IReadOnlyList<string> samples, string scratch, CancellationToken stop)
+     {
+         const int piece = 1 << 20;
+         // Каждый образец представляет равную долю объёма, даже если прочитан короткий кусок.
+         var ratios = new double?[samples.Count];
+-        Parallel.For(0, samples.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
++        Parallel.For(0, samples.Count, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = stop }, i =>
+         {
+             try
+             {
++                stop.ThrowIfCancellationRequested();
+                 var path = samples[i];
++                stop.ThrowIfCancellationRequested();
+                 var buffer = GC.AllocateUninitializedArray<byte>(piece);
+                 int read;
+                 using (FileTree.PinParents(path))
+                 using (var source = FileTree.Open(path, readOnly: true))
+                 {
+                     var stamp = FileTree.Read(source, out var links);
+                     if (stamp.Link || links != 1 || stamp.Size < 0) return;
+                     FileTree.VerifyStreams(source, directory: false);
+                     var length = stamp.Size;
+                     // Место куска своё у каждого образца: из большого файла берутся разные участки.
+                     var at = length <= piece ? 0 : (long)((length - piece) * ((i * 0.618034) % 1.0)) & ~4095L;
++                    stop.ThrowIfCancellationRequested();
+                     read = RandomAccess.Read(source, buffer, at);
+                 }
+                 if (read < 32 << 10) return;
+                 var probe = Path.Combine(scratch, $"probe-{Guid.NewGuid():N}.bin");
+                 using var parents = FileTree.PinParents(probe, create: true);
++                stop.ThrowIfCancellationRequested();
+                 using var file = File.OpenHandle(probe, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read, FileOptions.DeleteOnClose);
+                 RandomAccess.Write(file, buffer.AsSpan(0, read), 0);
++                stop.ThrowIfCancellationRequested();
+                 var size = Squeeze(file) == SqueezeOutcome.Squeezed ? SizeOnDisk(probe) : read;
+                 ratios[i] = (double)Math.Min(size, read) / read;
+             }
+             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception) { }
+         });
++        stop.ThrowIfCancellationRequested();
+         // Недоступная доля остаётся целиком. Без единого измерения прогноза нет.
+         return ratios.Any(r => r.HasValue) ? ratios.Average(r => r ?? 1.0) : null;
+     }
+ }
+diff --git a/src/Gargantua.Core/Junk/Detectors/Giants.cs b/src/Gargantua.Core/Junk/Detectors/Giants.cs
+index 471ebdf..5574867 100644
+--- a/src/Gargantua.Core/Junk/Detectors/Giants.cs
++++ b/src/Gargantua.Core/Junk/Detectors/Giants.cs
+@@ -9,20 +9,21 @@ public sealed class ColdGiants : IDetector
+     public string Label => "Остывшие гиганты";
+ 
+     public IEnumerable<Finding> Detect(ScanContext x)
+     {
+         foreach (var ix in x.Volumes.Values)
+         {
+             var stack = new Stack<Node>([new Node(ix, ix.Root)]);
+             while (stack.Count > 0)
+                 foreach (var n in stack.Pop().Children)
+                 {
++                    x.Stop.ThrowIfCancellationRequested();
+                     if (n.Alloc < MinBytes || x.IsForeign(n.Path)) continue;
+                     var idle = Math.Min(x.Days(n.Touched), x.Days(n.Accessed));
+                     if (idle < QuietDays) { if (n.IsDir) stack.Push(n); continue; }
+                     if (ScanContext.Reclaim([n]) < MinBytes) continue; // ещё одно имя уже показанного файла
+                     yield return x.Make("cold-giant", Family.Giants, $"«{Say.Place(n.Path)}» остыл",
+                         $"{Say.Size(n.Alloc)} без единого обращения {Say.Days(idle)}. Если жалко удалять, место этому на внешнем диске.",
+                         "Сам не трогаю, могу открыть в проводнике.",
+                         [n.Path, $"Последнее чтение {Say.Date(n.Accessed)}", $"Последняя запись {Say.Date(n.Modified)}", n.IsDir ? Say.Files(n.Files) : "Один файл"],
+                         Tier.Distant, 0.3, [n], selected: false);
+                 }
+@@ -59,75 +60,80 @@ public sealed class Squeeze : IDetector
+ 
+     public IEnumerable<Finding> Detect(ScanContext x)
+     {
+         foreach (var ix in x.Volumes.Values)
+         {
+             var loose = LooseBytes(x, ix);
+             var stack = new Stack<(Node Dir, int Depth)>([(new Node(ix, ix.Root), 0)]);
+             while (stack.Count > 0)
+             {
+                 var (dir, depth) = stack.Pop();
+-                if (!dir.IsRoot && !IsContainer(dir) && !HoldsTemp(x, dir) && Offer(x, dir) is { } f) { yield return f; continue; }
++                x.Stop.ThrowIfCancellationRequested();
++                if (!dir.IsRoot && !IsContainer(x, dir) && !HoldsTemp(x, dir) && Offer(x, dir) is { } f) { yield return f; continue; }
+                 // Сюда попадаем из простой папки-полки или когда целиком сжимать невыгодно: ищем выгодное глубже.
+                 if (depth < MaxDepth)
+-                    foreach (var c in dir.Children)
++                    foreach (var c in x.Watching(dir.Children))
+                         if (c.IsDir && loose.GetValueOrDefault(c.Id) >= MinData && !x.IsForeign(c.Path) && !IsTemp(x, c)) stack.Push((c, depth + 1));
+             }
+         }
+     }
+ 
+     /// Полка с папками, а не самостоятельная вещь: файлов прямо в ней почти нет.
+-    static bool IsContainer(Node dir)
++    static bool IsContainer(ScanContext x, Node dir)
+     {
+         var (files, folders) = (0, 0);
+-        foreach (var c in dir.Children) { if (c.IsDir) folders++; else files++; }
++        foreach (var c in x.Watching(dir.Children)) { if (c.IsDir) folders++; else files++; }
+         return folders > 0 && files <= 3;
+     }
+ 
+     /// Временная папка живёт своей жизнью: там рабочие файлы программ, а старое найдёт детектор мусора.
+     static bool IsTemp(ScanContext x, Node dir) => x.Facts.TempDirs.Any(t => ScanContext.IsUnder(dir.Path, t));
+     static bool HoldsTemp(ScanContext x, Node dir) => x.Facts.TempDirs.Any(t => ScanContext.IsUnder(t, dir.Path));
+ 
+     static Finding? Offer(ScanContext x, Node dir)
+     {
+         if (x.IsRunning(dir.Path)) return null;
+         var files = x.FreeFiles(dir).Where(n => Fits(x, n.Ix, n.Id)).ToArray();
+         var bytes = ScanContext.Reclaim(files);
+-        if (bytes < MinData || x.Facts.PredictRatio(Sample(files)) is not { } ratio) return null;
++        if (bytes < MinData) return null;
++        var samples = Sample(files, x.Stop);
++        x.Stop.ThrowIfCancellationRequested();
++        if (x.Facts.PredictRatio(samples) is not { } ratio) return null;
+         var after = (long)(bytes * ratio);
+         if (bytes - after < MinGain || ratio > 0.85) return null;
+         return x.Make("squeeze", Family.Squeeze, $"Сжать «{Say.Place(dir.Path)}» без удаления",
+             "Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.",
+             $"Файлы останутся на месте и будут открываться как раньше. {Say.Size(bytes)} превратятся примерно в {Say.Size(after)}.",
+             [dir.Path, $"Прогноз снят сжатием живых образцов: {Say.Size(bytes)} → {Say.Size(after)}", Say.Files(files.Length), $"Последняя запись {Say.Date(files.Max(f => f.Modified))}"],
+             Tier.Orbit, 0.9, [dir], selected: false, Method.Squeeze) with
+         {
+             Bytes = bytes, BytesAfter = after, Files = files.Length,
+             Targets = [x.Target(dir) with { Compressible = files.Select(f => f.Ix.Reference(f.Id)).ToHashSet() }],
+         };
+     }
+ 
+     static bool Fits(ScanContext x, Volume.VolumeIndex ix, int id) =>
+         !ix.IsDir(id) && (ix.Flags(id) & (Volume.NodeFlags.NamedData | Volume.NodeFlags.Wof | Volume.NodeFlags.NtfsCompressed | Volume.NodeFlags.Sparse | Volume.NodeFlags.Encrypted | Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) == 0 &&
+         ix.Links(id) == 1 && ix.Size(id) >= MinFile && x.Days(ix.Modified(id)) >= QuietDays &&
+         x.Days(ix.Created(id)) >= QuietDays && Suits(ix.Name(id), ix.Size(id)) && !x.IsForeign(ix.PathOf(id));
+ 
+     /// Образцы берём равномерно по объёму: большой файл попадёт в выборку чаще мелкого.
+-    static string[] Sample(Node[] files)
++    static string[] Sample(Node[] files, CancellationToken stop)
+     {
+         const int count = 12;
+         var sorted = files.OrderByDescending(f => f.Size).ToArray();
+         var total = sorted.Sum(f => f.Size);
+         var picked = new List<string>();
+         long seen = 0;
+         foreach (var f in sorted)
+         {
++            stop.ThrowIfCancellationRequested();
+             var before = seen * count / total;
+             seen += f.Size;
+             for (var i = before; i < seen * count / total; i++) picked.Add(f.Path);
+         }
+         return [.. picked];
+     }
+ 
+     static Dictionary<int, long> LooseBytes(ScanContext x, Volume.VolumeIndex ix)
+     {
+         var sum = new Dictionary<int, long>();
+diff --git a/src/Gargantua.Core/Junk/Detectors/MirrorTrees.cs b/src/Gargantua.Core/Junk/Detectors/MirrorTrees.cs
+index 47fbd90..0012bd5 100644
+--- a/src/Gargantua.Core/Junk/Detectors/MirrorTrees.cs
++++ b/src/Gargantua.Core/Junk/Detectors/MirrorTrees.cs
+@@ -11,71 +11,76 @@ public sealed class MirrorTrees : IDetector
+ 
+     static readonly HashSet<string> Rebuildable = new(StringComparer.OrdinalIgnoreCase)
+         { "node_modules", "site-packages", ".git", "__pycache__", "target", ".venv", "venv", "obj" };
+ 
+     public string Label => "Папки-двойники";
+ 
+     readonly record struct Pair(Node A, Node B);
+ 
+     public IEnumerable<Finding> Detect(ScanContext x)
+     {
+-        foreach (var family in Copies(x).ToArray().GroupBy(f => f.Live))
++        foreach (var family in x.Watching(Copies(x)).GroupBy(f => f.Live))
+         {
+             var copies = family.Select(f => f.Finding).OrderByDescending(f => f.Bytes).ToArray();
+             if (copies.Length < 3) { foreach (var f in copies) yield return f; continue; }
+             var sure = copies.All(f => f.Selected);
+             yield return copies[0] with
+             {
+                 Anchor = family.Key,
+                 Title = $"{Say.Count(copies.Length, "копия", "копии", "копий")} «{Say.Place(family.Key)}»",
+                 Why = "Одна и та же папка размножилась: так остаются прошлые сборки, публикации и пробы. Общие файлы хранятся в каждой копии заново.",
+                 Facts = [$"Живая: {family.Key}", .. copies.Take(4).Select(f => $"{f.Anchor}: {Say.Size(f.Bytes)}"), .. copies.Length > 4 ? new[] { $"и ещё {copies.Length - 4}" } : []],
+                 Targets = [.. copies.SelectMany(f => f.Targets)], Bytes = copies.Sum(f => f.Bytes), Files = copies.Sum(f => f.Files),
+                 Selected = sure, Confidence = copies.Min(f => f.Confidence), Touched = copies.Max(f => f.Touched),
+             };
+         }
+     }
+ 
+     static IEnumerable<(string Live, Finding Finding)> Copies(ScanContext x)
+     {
+-        var prints = x.Volumes.Values.ToDictionary(ix => ix, Fingerprints);
++        var prints = x.Volumes.Values.ToDictionary(ix => ix, ix => Fingerprints(ix, x.Stop));
+         var weight = new Dictionary<Pair, long>();
+ 
+         foreach (var twins in Twins(x, prints))
+         {
+             // Связываем все копии с самой свежей: число пар остаётся линейным.
+-            var hub = twins.MaxBy(n => n.Parent.Modified);
+-            foreach (var n in twins)
+-                if (n != hub) weight[Climb(hub, n)] = weight.GetValueOrDefault(Climb(hub, n)) + n.Alloc;
++            var hub = x.Watching(twins).MaxBy(n => n.Parent.Modified);
++            foreach (var n in x.Watching(twins))
++            {
++                if (n == hub) continue;
++                var pair = Climb(hub, n);
++                weight[pair] = weight.GetValueOrDefault(pair) + n.Alloc;
++            }
+         }
+ 
+         var gone = new List<Node>();
+         var kept = new List<Node>();
+-        foreach (var ((a, b), _) in weight.Where(w => w.Value >= MinBytes / 2).OrderByDescending(w => w.Value))
++        foreach (var ((a, b), _) in x.Watching(weight).Where(w => w.Value >= MinBytes / 2).OrderByDescending(w => w.Value))
+         {
++            x.Stop.ThrowIfCancellationRequested();
+             var (stale, live) = IsStaler(a, b) ? (a, b) : (b, a);
+             // Ни одна копия не может быть одновременно и лишней, и единственной оставшейся.
+             if (gone.Any(g => Overlap(g, live) || Overlap(g, stale)) || kept.Any(k => Overlap(k, stale))) continue;
+ 
+             // Повторы внутри одной программы так и задуманы её авторами.
+             var (home, other) = (x.ProgramOf(stale), x.ProgramOf(live));
+             if (home is not null && home == other) continue;
+ 
+             var matched = new List<(Node Stale, Node Live)>();
+-            Match(stale, live, prints, matched);
++            Match(x, stale, live, prints, matched);
+             var nodes = matched.Select(m => m.Stale).ToArray();
+             var bytes = ScanContext.Reclaim(nodes);
+             if (bytes < MinBytes) continue;
+             gone.Add(stale);
+             kept.Add(live);
+ 
+-            var (from, to) = Narrow(stale, live, matched);
++            var (from, to) = Narrow(x, stale, live, matched);
+             var files = nodes.Sum(n => n.Files);
+             var sameDisk = stale.Ix == live.Ix;
+             var unique = from.Files - files;
+             var backup = new[] { from.Path, to.Path }.Any(path => path.Split('\\').Any(p =>
+                 p.Contains("backup", StringComparison.OrdinalIgnoreCase) || p.Contains("резерв", StringComparison.OrdinalIgnoreCase)));
+             var (staleName, liveName) = Say.Pair(from.Path, to.Path);
+             yield return (to.Path, x.Make("mirror", Family.Twins, $"«{staleName}» повторяет «{liveName}»",
+                 backup ? "Одна из папок похожа на резервную копию. Сохраните её, если она нужна для восстановления."
+                 : !sameDisk ? "Одно и то же лежит на двух дисках. Похоже на резервную копию, поэтому решать вам."
+                 : home is not null ? "Две копии одной программы на одном диске. Может, так и задумано, поэтому решать вам."
+@@ -91,29 +96,29 @@ public sealed class MirrorTrees : IDetector
+             });
+         }
+     }
+ 
+     /// Группы одинаковых папок и крупных файлов: улики, от которых поднимаемся к корням копий.
+     static IEnumerable<Node[]> Twins(ScanContext x, Dictionary<VolumeIndex, ulong[]> prints)
+     {
+         var groups = new Dictionary<ulong, List<Node>>();
+         foreach (var (ix, print) in prints)
+         {
+-            foreach (var id in ix.Dirs())
++            foreach (var id in x.Watching(ix.Dirs()))
+                 if (id != ix.Root && ix.Alloc(id) >= Evidence && print[id] != print[ix.Parent(id)]) Put(print[id], new(ix, id));
+-            foreach (var id in ix.AllFiles())
++            foreach (var id in x.Watching(ix.AllFiles()))
+                 if (ix.Alloc(id) >= Evidence) Put(~FilePrint(ix, id), new(ix, id));
+         }
+-        foreach (var g in groups.Values)
++        foreach (var g in x.Watching(groups.Values))
+         {
+             if (g.Count < 2) continue;
+-            var fit = g.Where(n => Fits(x, n)).ToArray();
++            var fit = x.Watching(g).Where(n => Fits(x, n)).ToArray();
+             if (fit.Length < 2) continue;
+             // Если совпали и родители, улика учтётся на их уровне.
+             if (fit.Select(n => prints[n.Ix][n.Parent.Id]).Distinct().Count() == 1 && fit.All(n => !n.Parent.IsRoot)) continue;
+             yield return fit;
+         }
+ 
+         void Put(ulong key, Node n)
+         {
+             if (!groups.TryGetValue(key, out var list)) groups[key] = list = [];
+             list.Add(n);
+@@ -131,42 +136,42 @@ public sealed class MirrorTrees : IDetector
+     /// Поднимаемся, пока имена совпадают: a\x\y и b\x\y приводят к паре (a, b).
+     static Pair Climb(Node a, Node b)
+     {
+         while (a.Name.Equals(b.Name, StringComparison.OrdinalIgnoreCase) && !a.Parent.IsRoot && !b.Parent.IsRoot && a.Parent != b.Parent)
+             (a, b) = (a.Parent, b.Parent);
+         // У файлов сравниваем содержащие их папки.
+         if (!a.IsDir) (a, b) = (a.Parent, b.Parent);
+         return string.CompareOrdinal(a.Path, b.Path) <= 0 ? new(a, b) : new(b, a);
+     }
+ 
+-    static void Match(Node stale, Node live, Dictionary<VolumeIndex, ulong[]> prints, List<(Node, Node)> matched)
++    static void Match(ScanContext x, Node stale, Node live, Dictionary<VolumeIndex, ulong[]> prints, List<(Node, Node)> matched)
+     {
+         if (stale == live) return;
+         if (prints[stale.Ix][stale.Id] == prints[live.Ix][live.Id] && stale.Files > 0) { matched.Add((stale, live)); return; }
+         var twins = new Dictionary<string, Node>(StringComparer.OrdinalIgnoreCase);
+-        foreach (var n in live.Children) twins.TryAdd(n.Name, n);
+-        foreach (var n in stale.Children)
++        foreach (var n in x.Watching(live.Children)) twins.TryAdd(n.Name, n);
++        foreach (var n in x.Watching(stale.Children))
+         {
+             if (!twins.TryGetValue(n.Name, out var twin) || twin.IsDir != n.IsDir || n.Ix.IsLink(n.Id) || twin.Ix.IsLink(twin.Id)) continue;
+-            if (n.IsDir) Match(n, twin, prints, matched);
++            if (n.IsDir) Match(x, n, twin, prints, matched);
+             else if (n.Size > 0 && n.Size == twin.Size && n.Modified == twin.Modified && !SameRecord(n, twin)) matched.Add((n, twin));
+         }
+     }
+ 
+     /// Самая глубокая пара папок, в которой лежит почти всё совпавшее: её имя говорит больше, чем корень.
+-    static (Node, Node) Narrow(Node stale, Node live, List<(Node Stale, Node Live)> matched)
++    static (Node, Node) Narrow(ScanContext x, Node stale, Node live, List<(Node Stale, Node Live)> matched)
+     {
+         var total = matched.Sum(m => m.Stale.Alloc);
+         while (true)
+         {
+-            var next = stale.Children.FirstOrDefault(c => c.IsDir &&
+-                matched.Where(m => m.Stale.Ix.IsInside(m.Stale.Id, c.Id)).Sum(m => m.Stale.Alloc) >= total * 0.95);
++            var next = x.Watching(stale.Children).FirstOrDefault(c => c.IsDir &&
++                x.Watching(matched).Where(m => m.Stale.Ix.IsInside(m.Stale.Id, c.Id)).Sum(m => m.Stale.Alloc) >= total * 0.95);
+             if (next.Ix is null || live.Child(next.Name) is not { IsDir: true } twin) return (stale, live);
+             (stale, live) = (next, twin);
+         }
+     }
+ 
+     static bool IsStaler(Node a, Node b)
+     {
+         if (a.Modified != b.Modified) return a.Modified < b.Modified;
+         if (a.Files != b.Files) return a.Files < b.Files;
+         if (LooksLikeCopy(a.Path) != LooksLikeCopy(b.Path)) return LooksLikeCopy(a.Path);
+@@ -175,33 +180,44 @@ public sealed class MirrorTrees : IDetector
+     }
+ 
+     internal static bool LooksLikeCopy(string path) =>
+         new[] { "copy", "копия", "backup", "бэкап", "old", "archive", "архив", "downloads", "загрузки", "temp" }
+             .Any(w => path.Contains(w, StringComparison.OrdinalIgnoreCase));
+ 
+     static bool SameRecord(Node a, Node b) => a.Ix == b.Ix && a.Ix.Target(a.Id) == b.Ix.Target(b.Id);
+ 
+     static bool Overlap(Node a, Node b) => a.Ix == b.Ix && (a.Ix.IsInside(a.Id, b.Id) || a.Ix.IsInside(b.Id, a.Id));
+ 
+-    static ulong[] Fingerprints(VolumeIndex ix)
++    static ulong[] Fingerprints(VolumeIndex ix, CancellationToken stop)
+     {
++        stop.ThrowIfCancellationRequested();
+         var print = new ulong[ix.Limit];
+         var order = new List<int> { ix.Root };
+         for (var i = 0; i < order.Count; i++)
++        {
++            stop.ThrowIfCancellationRequested();
+             foreach (var c in ix.Children(order[i]))
++            {
++                stop.ThrowIfCancellationRequested();
+                 if (ix.IsDir(c)) order.Add(c);
++            }
++        }
+         for (var i = order.Count - 1; i >= 0; i--)
+         {
++            stop.ThrowIfCancellationRequested();
+             // Сумма перемешанных отпечатков не зависит от порядка детей.
+             var sum = 0x9E3779B97F4A7C15UL;
+             foreach (var c in ix.Children(order[i]))
++            {
++                stop.ThrowIfCancellationRequested();
+                 sum += Mix(ix.IsDir(c) ? print[c] ^ Mix(XxHash3.HashToUInt64(ix.NameUtf8(c))) : FilePrint(ix, c));
++            }
+             print[order[i]] = Mix(sum);
+         }
+         return print;
+     }
+ 
+     static ulong FilePrint(VolumeIndex ix, int id) =>
+         Mix(XxHash3.HashToUInt64(ix.NameUtf8(id)) ^ Mix((ulong)ix.Size(id)) ^ Mix(ix.ModifiedUnix(id) * 0x100000001B3UL + 1));
+ 
+     static ulong Mix(ulong v)
+     {
+diff --git a/src/Gargantua.Core/Junk/Detectors/Twins.cs b/src/Gargantua.Core/Junk/Detectors/Twins.cs
+index bdb717c..a078a4d 100644
+--- a/src/Gargantua.Core/Junk/Detectors/Twins.cs
++++ b/src/Gargantua.Core/Junk/Detectors/Twins.cs
+@@ -40,31 +40,32 @@ public sealed class DuplicateFiles : IDetector
+                 };
+         }
+     }
+ 
+     static IEnumerable<Repeat> Find(ScanContext x)
+     {
+         var bySize = new Dictionary<long, List<Node>>();
+         foreach (var ix in x.Volumes.Values)
+             foreach (var id in ix.AllFiles())
+             {
++                x.Stop.ThrowIfCancellationRequested();
+                 if (ix.Alloc(id) < MinBytes) continue;
+                 if (!bySize.TryGetValue(ix.Size(id), out var list)) bySize[ix.Size(id)] = list = [];
+                 list.Add(new(ix, id));
+             }
+ 
+         var budget = MaxFiles;
+-        foreach (var (_, group) in bySize.Where(g => g.Value.Count > 1).OrderByDescending(g => g.Key))
++        foreach (var (_, group) in x.Watching(bySize).Where(g => g.Value.Count > 1).OrderByDescending(g => g.Key))
+         {
+-            var files = group.Where(n => Fits(x, n)).ToArray();
++            var files = x.Watching(group).Where(n => Fits(x, n)).ToArray();
+             if (files.Length < 2 || (budget -= files.Length) < 0) continue;
+-            foreach (var same in files.Select(n => (Node: n, Print: x.Facts.Fingerprint(n.Path)))
++            foreach (var same in x.Watching(files).Select(n => (Node: n, Print: x.Facts.Fingerprint(n.Path)))
+                          .Where(p => p.Print is not null).GroupBy(p => p.Print).Where(g => g.Count() > 1))
+             {
+                 // Меньше баллов = место поприличнее, такую копию и оставляем.
+                 var ranked = same.Select(p => p.Node).OrderBy(n => Untidiness(x, n)).ThenByDescending(n => n.Accessed).ThenBy(n => n.Path.Length).ToArray();
+                 foreach (var extra in ranked[1..])
+                     yield return new(extra, ranked[0], extra.Parent.Path.Equals(Path.Combine(x.Facts.UserProfile, "Downloads"), StringComparison.OrdinalIgnoreCase) &&
+                         Untidiness(x, extra) > Untidiness(x, ranked[0]) && !MirrorTrees.LooksLikeCopy(ranked[0].Path));
+             }
+         }
+     }
+@@ -104,30 +105,32 @@ public sealed class UnpackedArchives : IDetector
+     const long MinBytes = 20 << 20, OwnCard = 300 << 20;
+     static readonly string[] Extensions = [".zip", ".7z", ".rar", ".tgz", ".tar.gz", ".tar"];
+ 
+     public string Label => "Распакованные архивы";
+ 
+     public IEnumerable<Finding> Detect(ScanContext x)
+     {
+         foreach (var ix in x.Volumes.Values)
+             foreach (var id in ix.AllFiles())
+             {
++                x.Stop.ThrowIfCancellationRequested();
+                 if (ix.Alloc(id) < MinBytes || ix.Links(id) > 1 || (ix.Flags(id) & (Volume.NodeFlags.Cloud | Volume.NodeFlags.Reparse)) != 0) continue;
+                 var file = new Node(ix, id);
+                 var ext = Extensions.FirstOrDefault(e => file.Name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+                 if (ext is null || x.Days(file.Touched) < 3 || x.IsForeign(file.Path) || x.IsInstalled(file.Path)) continue;
+                 var stem = file.Name[..^ext.Length].TrimEnd();
+                 var folder = file.Parent.Child(stem) is { IsDir: true } d ? d : (Node?)null;
+ 
++                x.Stop.ThrowIfCancellationRequested();
+                 if (ext == ".zip" && x.Facts.ListZip(file.Path) is { Count: > 0 } entries)
+                 {
+-                    if (entries.Count(e => !e.Name.EndsWith('/')) > Devour.TwinCheck.MaxUnpacked)
++                    if (x.Watching(entries).Count(e => !e.Name.EndsWith('/')) > Devour.TwinCheck.MaxUnpacked)
+                     {
+                         if (folder is { } many && many.Created >= file.Created.AddMinutes(-10))
+                             yield return Report(x, file, many, "Слишком много файлов для одновременной проверки всех копий.", 0.5, false);
+                         continue;
+                     }
+                     if (Unpacked(entries, file, folder) is not { } home) continue;
+                     var keep = entries.Where(e => !e.Name.EndsWith('/')).Select(e => Path.Combine(home.Path, e.Name.Replace('/', '\\'))).ToArray();
+                     if (keep.Length == 0 || keep.Any(p => !Devour.PathGuard.Local(p) || p.Equals(file.Path, StringComparison.OrdinalIgnoreCase))) continue;
+                     yield return Report(x, file, home, $"Все {Say.Files(keep.Length)} из архива лежат рядом, размеры совпадают", 0.94, true) with
+                         { Targets = [x.Target(file) with { Twin = home.Path, Unpacked = keep }] };
+diff --git a/src/Gargantua.Core/Junk/FactsCollector.cs b/src/Gargantua.Core/Junk/FactsCollector.cs
+index 2c07fba..16cc2f2 100644
+--- a/src/Gargantua.Core/Junk/FactsCollector.cs
++++ b/src/Gargantua.Core/Junk/FactsCollector.cs
+@@ -13,21 +13,21 @@ using Microsoft.Win32;
+ namespace Gargantua.Core.Junk;
+ 
+ /// Собирает SystemFacts с этого компьютера. Только чтение.
+ public static unsafe partial class FactsCollector
+ {
+     [GeneratedRegex(@"[A-Za-z]:\\[^""|<>*?\r\n]+?\.(?:exe|dll|sys|ocx|com|bat|cmd|ps1|vbs|jar|ico|lnk)", RegexOptions.IgnoreCase)]
+     private static partial Regex AnyPath();
+ 
+     static FactsCollector() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+ 
+-    public static SystemFacts Collect(string scratch)
++    public static SystemFacts Collect(string scratch, CancellationToken stop = default)
+     {
+         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+         var running = ProcessList.Snapshot(paths: true);
+         var apps = Apps();
+         var games = GameLibrary.Find();
+         var (references, names) = References();
+         names.UnionWith(apps.Select(a => a.Name));
+         names.UnionWith(apps.Select(a => a.Publisher).OfType<string>());
+         names.UnionWith(running.Select(p => p.ShortName));
+         names.UnionWith(games.Select(g => g.Name));
+@@ -49,22 +49,22 @@ public static unsafe partial class FactsCollector
+             Running = [.. running.Select(p => p.Path).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)],
+             References = [.. references],
+             KnownNames = [.. names],
+             CacheRoots = CacheRoots(profile),
+             GpuDriver = GpuDriver(),
+             Games = [.. games.Select(g => new GameFolder(g.Name, g.Folder))],
+             StuckMounts = StuckMounts(),
+             ReadText = ReadText,
+             Identify = Identify,
+             ListZip = ListZip,
+-            Fingerprint = Fingerprint,
+-            PredictRatio = samples => samples.Count == 0 ? null : Squeezer.Predict(samples, scratch),
++            Fingerprint = path => Fingerprint(path, stop),
++            PredictRatio = samples => samples.Count == 0 ? null : Squeezer.Predict(samples, scratch, stop),
+         };
+     }
+ 
+     /// Переменная из настроек пользователя: у запущенного процесса они могли устареть.
+     static string? Env(string name)
+     {
+         var value = Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) ?? Environment.GetEnvironmentVariable(name);
+         return string.IsNullOrWhiteSpace(value) ? null : Environment.ExpandEnvironmentVariables(value);
+     }
+ 
+@@ -239,27 +239,30 @@ public static unsafe partial class FactsCollector
+     {
+         try
+         {
+             // Старые архивы с русскими именами пишут их в кодировке DOS.
+             using var zip = ZipFile.Open(path, ZipArchiveMode.Read, Encoding.GetEncoding(866));
+             return zip.Entries.Count > 200_000 ? null : [.. zip.Entries.Select(e => new ArchiveEntry(e.FullName, e.Length))];
+         }
+         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException) { return null; }
+     }
+ 
+-    static ulong? Fingerprint(string path)
++    static ulong? Fingerprint(string path, CancellationToken stop)
+     {
+         const int piece = 64 << 10;
+         try
+         {
+             using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+             var length = RandomAccess.GetLength(file);
+             var hash = new XxHash3();
+             var buffer = new byte[piece];
+             foreach (var at in new[] { 0, length / 2, length - piece })
++            {
++                stop.ThrowIfCancellationRequested();
+                 hash.Append(buffer.AsSpan(0, RandomAccess.Read(file, buffer, Math.Max(0, at))));
++            }
+             hash.Append(BitConverter.GetBytes(length));
+             return hash.GetCurrentHashAsUInt64();
+         }
+         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+     }
+ }
+diff --git a/src/Gargantua.Core/Junk/ScanContext.cs b/src/Gargantua.Core/Junk/ScanContext.cs
+index 6a546ad..363dd83 100644
+--- a/src/Gargantua.Core/Junk/ScanContext.cs
++++ b/src/Gargantua.Core/Junk/ScanContext.cs
+@@ -40,22 +40,36 @@ public readonly record struct Node(VolumeIndex Ix, int Id)
+         var c = Ix.Child(Id, name);
+         return c < 0 ? null : new(Ix, c);
+     }
+ 
+     public bool Has(string child) => Ix.Child(Id, child) >= 0;
+     public bool Is(string name) => Ix.NameIs(Id, name);
+ }
+ 
+ public sealed class ScanContext
+ {
+-    public ScanContext(IReadOnlyDictionary<char, VolumeIndex> volumes, SystemFacts facts)
++    public CancellationToken Stop { get; }
++
++    internal IEnumerable<T> Watching<T>(IEnumerable<T> source)
++    {
++        Stop.ThrowIfCancellationRequested();
++        foreach (var item in source)
++        {
++            Stop.ThrowIfCancellationRequested();
++            yield return item;
++        }
++        Stop.ThrowIfCancellationRequested();
++    }
++
++    public ScanContext(IReadOnlyDictionary<char, VolumeIndex> volumes, SystemFacts facts, CancellationToken stop = default)
+     {
++        Stop = stop;
+         Volumes = volumes;
+         Facts = facts;
+         _installed = new(Installed);
+         _gameDirs = new(() => [.. facts.Games.Select(g => Find(g.Folder)).OfType<Node>()]);
+     }
+ 
+     public IReadOnlyDictionary<char, VolumeIndex> Volumes { get; }
+     public SystemFacts Facts { get; }
+     public DateTime Now => Facts.Now;
+ 
+@@ -109,31 +123,32 @@ public sealed class ScanContext
+     }
+ 
+     readonly System.Collections.Concurrent.ConcurrentDictionary<Node, bool> _hasExe = new();
+ 
+     readonly HashSet<Node> _claimed = [];
+     readonly PathSet _claimedPaths = new();
+ 
+     /// Эти места уже забирает другая находка: следующие детекторы считают, что их нет.
+     public void Claim(IEnumerable<string> paths)
+     {
+-        foreach (var p in paths)
++        foreach (var p in Watching(paths))
+             if (Find(p) is { } n) { _claimed.Add(n); _claimedPaths.Add(p, 0); }
+     }
+ 
+     /// Файлы папки без игр, ссылок и того, что уже забирают другие находки.
+     public IEnumerable<Node> FreeFiles(Node dir)
+     {
+         var stack = new Stack<Node>([dir]);
+         while (stack.Count > 0)
+             foreach (var n in stack.Pop().Children)
+             {
++                Stop.ThrowIfCancellationRequested();
+                 if (_claimed.Contains(n)) continue;
+                 if (!n.IsDir) yield return n;
+                 else if (!n.Ix.IsLink(n.Id) && !n.Is("steamapps") && !_gameDirs.Value.Contains(n)) stack.Push(n);
+             }
+     }
+ 
+     readonly Lazy<HashSet<Node>> _gameDirs;
+ 
+     /// Чужая территория: система, программы, игры, служебные папки инструментов. Искать там личный хлам и дубликаты бессмысленно и опасно.
+     public bool IsForeign(string path) => Devour.PathGuard.PrivateArea(path, Facts.UserProfile) || _claimedPaths.Covers(path) ||
+diff --git a/src/Gargantua.Core/Junk/ScanEngine.cs b/src/Gargantua.Core/Junk/ScanEngine.cs
+index e63f109..94d6f9d 100644
+--- a/src/Gargantua.Core/Junk/ScanEngine.cs
++++ b/src/Gargantua.Core/Junk/ScanEngine.cs
+@@ -46,36 +46,36 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored =
+         const double reading = 0.7; // доля шкалы, отведённая чтению $MFT
+         var gate = new Lock();
+         void Tick(string stage, double extra = 0, Finding? found = null)
+         {
+             lock (gate) report?.Invoke(new(share.Values.Average() * reading + extra * (1 - reading), stage, seen.Values.Sum(), new Dictionary<char, double>(share), found));
+         }
+ 
+         var last = 0L;
+         Parallel.Invoke(new ParallelOptions { CancellationToken = stop },
+         [
+-            () => facts = FactsCollector.Collect(scratch),
++            () => facts = FactsCollector.Collect(scratch, stop),
+             .. letters.Select(letter => (Action)(() =>
+             {
+                 var ix = volumes[letter] = MftReader.Read(letter, (part, files) =>
+                 {
+                     (share[letter], seen[letter]) = (part, files);
+                     if (Environment.TickCount64 - Interlocked.Read(ref last) < 40) return;
+                     Interlocked.Exchange(ref last, Environment.TickCount64);
+                     Tick($"Читаю оглавление диска {letter}");
+                 }, stop);
+                 (share[letter], seen[letter]) = (1, ix.Files(ix.Root));
+                 Tick($"Диск {letter} прочитан");
+             })),
+         ]);
+ 
+-        var context = new ScanContext(volumes, facts!);
++        var context = new ScanContext(volumes, facts!, stop);
+         var found = new ConcurrentBag<Finding>();
+         var done = 0;
+         var total = 1 + Detectors.Count + Afterthoughts.Count;
+         void Hunt(IDetector detector)
+         {
+             Tick(detector.Label, (double)Volatile.Read(ref done) / total);
+             var spent = Stopwatch.StartNew();
+             foreach (var f in Guarded(detector, context))
+             {
+                 stop.ThrowIfCancellationRequested();
+@@ -85,77 +85,88 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored =
+                 Tick(detector.Label, (double)Volatile.Read(ref done) / total, f);
+             }
+             Interlocked.Increment(ref done);
+             Log.Write($"{detector.GetType().Name}: {spent.Elapsed.TotalSeconds:0.0} с");
+         }
+ 
+         var parallel = new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = stop };
+         Hunt(Vanguard);
+         context.Claim(found.Where(f => f.Selected || isIgnored?.Invoke(f) == true).SelectMany(f => f.Targets).Select(t => t.Path));
+         Parallel.ForEach(Detectors, parallel, Hunt);
+-        context.Claim(Untangle(found, isIgnored).Where(f => f.Selected).SelectMany(f => f.Targets).Select(t => t.Path));
++        context.Claim(Untangle(found, isIgnored, stop).Where(f => f.Selected).SelectMany(f => f.Targets).Select(t => t.Path));
+         Parallel.ForEach(Afterthoughts, parallel, Hunt);
+ 
+         Target Remember(Target t)
+         {
+             stop.ThrowIfCancellationRequested();
+             return context.Find(t.Path) is { } n ? t with { Snapshot = FileTree.FromIndex(n, t.Compressible, stop) } : t;
+         }
+-        var clean = Untangle(found, isIgnored).Select(f => f.Method == Method.Advice ? f :
++        var clean = Untangle(found, isIgnored, stop).Select(f => f.Method == Method.Advice ? f :
+             f with { Targets = [.. f.Targets.Select(Remember)] }).ToArray();
++        stop.ThrowIfCancellationRequested();
+         Tick("Готово", 1);
+         return new(started, clock.Elapsed.TotalSeconds, seen.Values.Sum(), volumes.Values.Sum(v => (long)v.DirCount),
+             [.. volumes.Values.OrderBy(v => v.Drive).Select(v => new DriveState(v.Drive, v.TotalBytes, v.FreeBytes, v.Files(v.Root)))],
+             clean);
+     }
+ 
+     /// Сломанный детектор не должен отменять находки остальных.
+     static IEnumerable<Finding> Guarded(IDetector detector, ScanContext context)
+     {
+         using var e = detector.Detect(context).GetEnumerator();
+         while (true)
+         {
+             Finding f;
++            context.Stop.ThrowIfCancellationRequested();
+             try { if (!e.MoveNext()) yield break; f = e.Current; }
+             catch (Exception x) when (x is not OperationCanceledException) { Log.Write($"Детектор {detector.GetType().Name}: {x}"); yield break; }
+             yield return f;
+         }
+     }
+ 
+     /// Убирает пересечения: ничто не считается дважды, и ни одна оставляемая копия не попадает под удаление в соседней находке.
+-    public static IReadOnlyList<Finding> Untangle(IEnumerable<Finding> all, Func<Finding, bool>? isIgnored = null)
++    public static IReadOnlyList<Finding> Untangle(IEnumerable<Finding> all, Func<Finding, bool>? isIgnored = null) =>
++        Untangle(all, isIgnored, default);
++
++    static IReadOnlyList<Finding> Untangle(IEnumerable<Finding> all, Func<Finding, bool>? isIgnored, CancellationToken stop)
+     {
+         var taken = new PathSet();
+         var guarded = new PathSet();
+         var result = new List<Finding>();
+         var ids = new HashSet<string>();
+         var ordered = all.OrderBy(Rank).ThenByDescending(f => f.Confidence).ThenByDescending(f => f.Bytes).ThenBy(f => f.Id, StringComparer.Ordinal).ToArray();
+         // Исключение действует и внутри других находок, даже если у них выше приоритет.
+         if (isIgnored is not null)
+-            foreach (var t in ordered.Where(isIgnored).SelectMany(f => f.Targets)) guarded.Add(t.Path, 0);
++            foreach (var t in ordered.Where(isIgnored).SelectMany(f => f.Targets))
++            {
++                stop.ThrowIfCancellationRequested();
++                guarded.Add(t.Path, 0);
++            }
+         foreach (var f in ordered)
+         {
++            stop.ThrowIfCancellationRequested();
+             if (isIgnored?.Invoke(f) == true) continue;
+             var keep = new PathSet();
+             foreach (var path in f.Targets.SelectMany(t => t.Keep)) keep.Add(path, 0);
+             var left = f.Targets.Where(t => !taken.Touches(t.Path) && !guarded.Touches(t.Path) &&
+                 !keep.Touches(t.Path) && !t.Keep.Any(taken.Touches)).ToArray();
+             if (left.Length == 0 || !ids.Add(f.Id)) continue;
+             var bytes = Math.Min(f.Bytes, left.Sum(t => t.Bytes));
+             result.Add(left.Length == f.Targets.Count ? f : f with
+             {
+                 Targets = left, Bytes = bytes, Files = left.Sum(t => t.Files),
+                 BytesAfter = f.BytesAfter is { } after && f.Bytes > 0 ? (long)(after * (bytes / (double)f.Bytes)) : null,
+             });
+             if (f.Method == Method.Advice) continue;
+             foreach (var t in left)
+             {
++                stop.ThrowIfCancellationRequested();
+                 taken.Add(t.Path, t.Bytes);
+                 foreach (var twin in t.Keep) guarded.Add(twin, 0);
+             }
+         }
+         return [.. result.OrderBy(f => f.Tier).ThenByDescending(ScanResult.Gain)];
+     }
+ 
+     /// Порядок разбора и порядок поглощения. Копии первыми: их содержимое сверяется с живым двойником, пока тот цел.
+     public static int Rank(Finding f) => f switch
+     {
+diff --git a/src/Gargantua.Core/Platform/MachineOwner.cs b/src/Gargantua.Core/Platform/MachineOwner.cs
+new file mode 100644
+index 0000000..0a28096
+--- /dev/null
++++ b/src/Gargantua.Core/Platform/MachineOwner.cs
+@@ -0,0 +1,19 @@
++namespace Gargantua.Core.Platform;
++
++/// Журналы принадлежат пользователям, оборудование общее для всех сеансов.
++public static class MachineOwner
++{
++    public static IDisposable? TryEnter() => TryEnter("Gargantua-Owner");
++
++    internal static IDisposable? TryEnter(string name)
++    {
++        try
++        {
++            var handle = new EventWaitHandle(false, EventResetMode.ManualReset, @"Global\" + name, out var acquired);
++            if (acquired) return handle;
++            handle.Dispose();
++        }
++        catch (Exception e) when (e is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException) { }
++        return null;
++    }
++}
+diff --git a/src/Gargantua.Core/Quasar/GameLibrary.cs b/src/Gargantua.Core/Quasar/GameLibrary.cs
+index 3dfa2f7..b5ccf9d 100644
+--- a/src/Gargantua.Core/Quasar/GameLibrary.cs
++++ b/src/Gargantua.Core/Quasar/GameLibrary.cs
+@@ -1,19 +1,22 @@
+ using System.Text.Json;
+ using System.Text.RegularExpressions;
+ using Gargantua.Core.Devour;
+ using Microsoft.Win32;
+ 
+ namespace Gargantua.Core.Quasar;
+ 
+ /// Id: устойчивое имя игры в настройках. Processes: имена процессов, по которым узнаём запуск.
+-public sealed record Game(string Id, string Name, string Folder, string[] Processes, string Source);
++public sealed record Game(string Id, string Name, string Folder, string[] Processes, string Source)
++{
++    internal string? LaunchExecutable { get; init; }
++}
+ 
+ /// Находит установленные игры по следам лаунчеров.
+ public static partial class GameLibrary
+ {
+     [GeneratedRegex("\"(?<k>appid|name|installdir|path)\"\\s+\"(?<v>[^\"]*)\"", RegexOptions.IgnoreCase)]
+     private static partial Regex Vdf();
+ 
+     /// Игры HoYoverse: ключ реестра HoYoPlay, имя, процессы.
+     static readonly (string Key, string Id, string Name, string[] Exe)[] Hoyo =
+     [
+@@ -147,21 +150,21 @@ public static partial class GameLibrary
+             using var json = JsonDocument.Parse(text, new() { AllowDuplicateProperties = false });
+             var r = json.RootElement;
+             if (r.ValueKind != JsonValueKind.Object) return null;
+             string Text(string name) => r.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+             var id = Text("AppName");
+             var name = Text("DisplayName");
+             var exe = Text("LaunchExecutable").Replace('/', '\\');
+             if (!Component(id) || string.IsNullOrWhiteSpace(name) || LocalFolder(Text("InstallLocation")) is not { } folder
+                 || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !exe.Split('\\').All(Component)
+                 || !File.Exists(Path.Combine(folder, exe))) return null;
+-            return new($"epic-{id}", name, folder, [Path.GetFileName(exe)], "Epic");
++            return new($"epic-{id}", name, folder, [Path.GetFileName(exe)], "Epic") { LaunchExecutable = exe };
+         }
+         catch (JsonException) { return null; }
+     }
+ 
+     static IEnumerable<Game> FromRoblox()
+     {
+         using var k = Registry.ClassesRoot.OpenSubKey(@"roblox-player\shell\open\command");
+         if (k?.GetValue("") is string command && Regex.Match(command, "\"([^\"]+)\"") is { Success: true } m && File.Exists(m.Groups[1].Value))
+             yield return new("roblox", "Roblox", Path.GetDirectoryName(m.Groups[1].Value)!, ["RobloxPlayerBeta.exe"], "Roblox");
+     }
+diff --git a/src/Gargantua.Core/Quasar/GameWatcher.cs b/src/Gargantua.Core/Quasar/GameWatcher.cs
+index 55a7b05..3bab7b2 100644
+--- a/src/Gargantua.Core/Quasar/GameWatcher.cs
++++ b/src/Gargantua.Core/Quasar/GameWatcher.cs
+@@ -36,21 +36,23 @@ public sealed unsafe partial class GameWatcher : IDisposable
+     }
+ 
+     public void Start() { _poll.Start(); _hook.Start(); }
+ 
+     /// Чистый поиск игры в списке процессов.
+     public static Running? Match(IReadOnlyList<ProcessInfo> all, IReadOnlyList<Game> games, Func<ProcessInfo, string?> pathOf, int session)
+     {
+         if (session <= 0) return null;
+         foreach (var g in games.Where(g => g.Processes.Length > 0))
+             foreach (var p in all.Where(p => p.Session == session && g.Processes.Contains(p.Name, StringComparer.OrdinalIgnoreCase)))
+-                if (pathOf(p) is { } path && ScanContext.IsUnder(path, g.Folder)) return new(g, p.Id, p.StartTicks);
++                if (pathOf(p) is { } path && (g.Source == "Riot" ? ScanContext.IsUnder(path, g.Folder) :
++                    path.Equals(Path.Combine(g.Folder, g.LaunchExecutable ?? p.Name), StringComparison.OrdinalIgnoreCase)))
++                    return new(g, p.Id, p.StartTicks);
+ 
+         foreach (var p in all.Where(p => p.PrivateBytes >= Grown && p.Session == session).OrderByDescending(p => p.PrivateBytes))
+             if (!Helpers.Any(h => p.Name.Contains(h, StringComparison.OrdinalIgnoreCase)) && pathOf(p) is { } path &&
+                 games.FirstOrDefault(g => g.Processes.Length == 0 && ScanContext.IsUnder(path, g.Folder)) is { } game) return new(game, p.Id, p.StartTicks);
+         return null;
+     }
+ 
+     string? PathOf(ProcessInfo p)
+     {
+         lock (_paths)
+diff --git a/src/Gargantua.Core/Quasar/QuasarController.cs b/src/Gargantua.Core/Quasar/QuasarController.cs
+index f5b2b3d..386825e 100644
+--- a/src/Gargantua.Core/Quasar/QuasarController.cs
++++ b/src/Gargantua.Core/Quasar/QuasarController.cs
+@@ -9,20 +9,21 @@ public sealed class QuasarController : IDisposable
+ {
+     static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(6);
+ 
+     readonly QuasarEngine _engine;
+     readonly GameWatcher _watcher;
+     readonly SessionRecorder _recorder;
+     readonly Func<QuasarSettings> _settings;
+     readonly Lock _gate = new();
+     long _lastTick;
+     Running? _retry;
++    CancellationTokenSource? _measurement;
+     bool _repairing;
+     bool _closing;
+ 
+     public QuasarMood Mood { get; private set; }
+     /// Зажжён рукой, поэтому с выходом из игры сам не погаснет.
+     public bool ByHand { get; private set; }
+     public DateTime? Since { get; private set; }
+     public Running? Game => _watcher.Now;
+     public IReadOnlyList<StageReport> Report => _engine.Last;
+     public QuasarEngine Engine => _engine;
+@@ -63,60 +64,97 @@ public sealed class QuasarController : IDisposable
+     {
+         if (!ByHand) Extinguish();
+         if (_recorder.Stop() is { } session) Recorded?.Invoke(session);
+         Changed?.Invoke();
+     }
+ 
+     void OnBeat()
+     {
+         lock (_gate)
+         {
+-            if (_closing || _repairing || Mood != QuasarMood.Off || _lastTick != 0 && Environment.TickCount64 - _lastTick < TickEvery.TotalMilliseconds) return;
++            if (_closing || _repairing || _measurement != null || Mood != QuasarMood.Off || _lastTick != 0 && Environment.TickCount64 - _lastTick < TickEvery.TotalMilliseconds) return;
+             if (_engine.Tick()) _lastTick = Environment.TickCount64;
+             else if (_retry is null) return;
+             if (_retry is { } pending && !_engine.HasLeftovers)
+             {
+                 _retry = null;
+                 if (_watcher.Now == pending && _settings().Auto.Contains(pending.Game.Id)) Ignite(pending, byHand: false);
+             }
+         }
+         Changed?.Invoke();
+     }
+ 
+     public void IgniteByHand() => Ignite(_watcher.Now, byHand: true);
+ 
+     // Наблюдатель продолжает видеть выход и смену игры, пока драйвер завершает запись.
+-    public void Repair(Action work)
++    public void Repair(Action work) => Configure(() => { work(); return true; });
++
++    public T Calibrate<T>(string stage, Func<string> capture, Func<T> work) =>
++        Configure(() => _engine.Temporary(stage, capture, work));
++
++    T Configure<T>(Func<T> work)
+     {
+         lock (_gate)
+         {
+-            if (_closing || _repairing || Mood != QuasarMood.Off || _engine.HasLeftovers)
++            if (_closing || _repairing || _measurement != null || Mood != QuasarMood.Off || _engine.HasLeftovers)
+                 throw new InvalidOperationException("Сначала погасите квазар и дождитесь возврата настроек");
+             if (_watcher.Now is not null) throw new InvalidOperationException("Перед настройкой железа закройте игру");
+             if (_engine.JournalError is { } error) throw new InvalidOperationException(error);
+             _repairing = true;
+         }
+-        try { work(); }
++        try { return work(); }
+         finally { lock (_gate) _repairing = false; }
+     }
+ 
++    public T Measure<T>(CancellationToken stop, Func<bool, CancellationToken, T> run, Action<T> commit)
++    {
++        using var load = CancellationTokenSource.CreateLinkedTokenSource(stop);
++        const string busy = "Дождитесь завершения переключения квазара и возврата настроек";
++        if (!_gate.TryEnter()) throw new InvalidOperationException(busy);
++        bool on;
++        try
++        {
++            if (_closing || _repairing || _measurement != null || Mood is not (QuasarMood.On or QuasarMood.Off)
++                || _engine.HasLeftovers || _engine.JournalError != null) throw new InvalidOperationException(busy);
++            if (_watcher.Now != null) throw new InvalidOperationException("Перед замером закройте игру");
++            on = Mood == QuasarMood.On;
++            _measurement = load;
++        }
++        finally { _gate.Exit(); }
++        try
++        {
++            var result = run(on, load.Token);
++            // Смена режима отменяет именно этот замер, даже если режим успел вернуться.
++            lock (_gate)
++            {
++                load.Token.ThrowIfCancellationRequested();
++                if (_closing || _watcher.Now != null || _engine.HasLeftovers || _engine.JournalError != null)
++                    throw new InvalidOperationException(busy);
++                commit(result);
++            }
++            return result;
++        }
++        finally { lock (_gate) _measurement = null; }
++    }
++
+     void Ignite(Running? game, bool byHand)
+     {
+         lock (_gate)
+         {
+             if (_closing || Mood == QuasarMood.On) return;
+             if (_repairing)
+             {
+                 if (!byHand) { _retry = game; _lastTick = 0; }
+                 return;
+             }
+             _retry = null;
++            _measurement?.Cancel();
+             Mood = QuasarMood.Igniting;
+             ByHand = byHand;
+             Changed?.Invoke();
+             _engine.Ignite(new(game?.Game, game?.Pid ?? 0, _settings()));
+             if (_engine.IsOn) (Mood, Since) = (QuasarMood.On, DateTime.UtcNow);
+             else
+             {
+                 (Mood, Since, ByHand) = (QuasarMood.Off, null, false);
+                 if (!byHand && _engine.HasLeftovers) _retry = game;
+             }
+@@ -124,20 +162,21 @@ public sealed class QuasarController : IDisposable
+         _recorder.MarkQuasar(Mood == QuasarMood.On);
+         Changed?.Invoke();
+     }
+ 
+     public void Extinguish()
+     {
+         lock (_gate)
+         {
+             _retry = null;
+             if (Mood == QuasarMood.Off) return;
++            _measurement?.Cancel();
+             Mood = QuasarMood.Extinguishing;
+             Changed?.Invoke();
+             _engine.Extinguish();
+             (Mood, Since, ByHand) = (QuasarMood.Off, null, false);
+             if (!_closing && _watcher.Now is not null) _recorder.MarkQuasar(false);
+         }
+         Changed?.Invoke();
+     }
+ 
+     public void Dispose()
+diff --git a/src/Gargantua.Core/Quasar/QuasarEngine.cs b/src/Gargantua.Core/Quasar/QuasarEngine.cs
+index ddc4fca..73cd77b 100644
+--- a/src/Gargantua.Core/Quasar/QuasarEngine.cs
++++ b/src/Gargantua.Core/Quasar/QuasarEngine.cs
+@@ -420,28 +420,34 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
+     public T Temporary<T>(string stage, Func<string> capture, Func<T> work)
+     {
+         lock (_gate)
+         {
+             if (_now is not null || journal.Entries.Count != 0)
+                 throw new InvalidOperationException("Сначала нужно завершить игровой режим и вернуть настройки");
+             if (journal.Check() is { } error) throw new InvalidOperationException(error);
+             var s = stages.Single(item => item.Id == stage);
+             var snapshot = capture();
+             journal.Put(stage, snapshot);
++            Exception? failure = null;
+             try { return work(); }
++            catch (Exception e) { failure = e; throw; }
+             finally
+             {
+                 var result = Undo(s, snapshot);
+                 if (result.Status == StageStatus.Failed)
+                 {
+                     Last = [result];
+-                    throw new InvalidOperationException($"Не удалось вернуть настройки: {result.Detail}");
++                    var undo = new InvalidOperationException($"Не удалось вернуть настройки: {result.Detail}");
++                    if (failure is null) throw undo;
++                    var combined = new AggregateException("Сбой калибровки и возврата настроек", failure, undo);
++                    Log.Write(combined.ToString());
++                    throw combined;
+                 }
+             }
+         }
+     }
+ 
+     /// Наблюдатель должен замечать игру даже во время долгой калибровки.
+     public bool Tick()
+     {
+         if (!_gate.TryEnter()) return false;
+         try
+diff --git a/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs b/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs
+index e90ccab..d1516df 100644
+--- a/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs
++++ b/src/Gargantua.Core/Quasar/Stages/HardwareStages.cs
+@@ -1,12 +1,13 @@
+ using System.ComponentModel;
+ using System.Text.Json;
++using System.Text.Json.Serialization;
+ using Gargantua.Core.Platform;
+ 
+ namespace Gargantua.Core.Quasar.Stages;
+ 
+ /// Собственная схема питания: процессор не сбрасывает частоту между кадрами. После игры схема удаляется без следа.
+ public sealed class PowerStage : IStage
+ {
+     static readonly Guid Ours = new("b1ac4010-1e00-4b1d-9a4e-0051a5a20001");
+     const string Temporary = "Гаргантюа: квазар";
+     static readonly Guid Cpu = new("54533251-82be-4824-96c1-47b60b740d00"), Pcie = new("501a4d13-42af-4429-9fd1-a8218c268e20"),
+@@ -79,21 +80,25 @@ public sealed class PowerStage : IStage
+     }
+ 
+     static void CheckName()
+     {
+         if (PowerPlans.Name(Ours) != Temporary) throw new InvalidOperationException("Временный план питания переименован или недоступен");
+     }
+ }
+ 
+ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
+ {
+-    sealed record Power(int Before, int Target);
++    sealed record Power(int Before, int Target)
++    {
++        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
++        public bool Unverified { get; init; }
++    }
+     public string Id => "gpu-power";
+     public string Title => "Лимит видеокарты";
+     public string About => "Разрешает карте брать максимум ватт, заложенный производителем. Держит частоту там, где раньше упиралась в лимит.";
+ 
+     public Plan Prepare(Ignition x)
+     {
+         if (gpu is null) return Plan.Skip("нет карты NVIDIA");
+         var p = Current(gpu);
+         var goal = Goal(p, x);
+         return p.CurrentWatts == goal ? Plan.Skip($"уже {p.CurrentWatts} Вт") : Plan.With(JsonSerializer.Serialize(new Power(p.CurrentWatts, goal)), p.CurrentWatts.ToString());
+@@ -120,21 +125,25 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
+         var now = gpu.Power().CurrentWatts;
+         return now == goal ? $"{before} → {now} Вт" : throw new InvalidOperationException($"карта осталась на {now} Вт");
+     }
+ 
+     public void Revert(string snapshot)
+     {
+         if (gpu is null) throw new InvalidOperationException("Нет связи с видеокартой");
+         var range = gpu.Power();
+         var now = range.CurrentWatts;
+         if (!range.Contains(now)) throw new InvalidOperationException("Карта не сообщила текущий лимит мощности");
+-        var (before, target) = int.TryParse(snapshot, out var old) ? new Power(old, now) : Journal.ReadSnapshot<Power>(snapshot);
++        var legacy = int.TryParse(snapshot, out var old);
++        var saved = legacy ? new Power(old, now) : Journal.ReadSnapshot<Power>(snapshot);
++        var (before, target) = saved;
++        var check = $"Проверьте лимит: верните {before} Вт и дождитесь повторной проверки или перезапустите программу.";
++        if (saved.Unverified && now != before && now != target) throw new InvalidOperationException(check);
+         if (!range.Contains(before) || !range.Contains(target))
+             throw new InvalidDataException("Лимит мощности из quasar.json вне диапазона карты.");
+         if (now != target || now == before) return;
+         Exception? failure = null;
+         try { gpu.SetPower(before); }
+         catch (Exception e) { failure = e; }
+ 
+         // Даже при отказе драйвер мог изменить лимит. Повторяем только недостоверное чтение.
+         for (var attempt = 0; attempt < 2; attempt++)
+         {
+@@ -143,30 +152,36 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
+             {
+                 after = gpu.Power();
+                 if (!after.Contains(after.CurrentWatts) || !after.Contains(before) || !range.Contains(after.CurrentWatts))
+                     throw new InvalidOperationException("Карта не сообщила текущий лимит мощности");
+             }
+             catch (Exception e) { failure ??= e; continue; }
+             if (after.CurrentWatts == before && failure is null) return;
+             if (after.CurrentWatts != now)
+                 throw new StageRetryException(failure?.Message ?? "Карта не вернула прежний лимит",
+                     JsonSerializer.Serialize(new Power(before, after.CurrentWatts)));
+-            break;
++            throw failure ?? new InvalidOperationException("Карта не вернула прежний лимит");
+         }
+-        throw failure ?? new InvalidOperationException("Карта не вернула прежний лимит");
++        // Без подтверждённой цели прежней версии допустимо только наблюдать возврат.
++        throw new StageRetryException($"{failure!.Message}. {check}",
++            JsonSerializer.Serialize(new Power(before, legacy ? before : target) { Unverified = true }));
+     }
+ }
+ 
+ /// Разгон смещением частоты. Выключен, пока человек сам его не включит.
+ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
+ {
+-    sealed record Was(int Core, int Memory, int? AppliedCore = null, int? AppliedMemory = null);
++    sealed record Was(int Core, int Memory, int? AppliedCore = null, int? AppliedMemory = null)
++    {
++        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
++        public bool Unverified { get; init; }
++    }
+ 
+     public string Id => "gpu-clocks";
+     public string Title => "Разгон видеокарты";
+     public string About => "Применяет выбранную прибавку к частотам ядра и памяти. Разгон может вызвать сбой драйвера. При нестабильности выключите эту ступень.";
+ 
+     public Plan Prepare(Ignition x)
+     {
+         if (gpu is null) return Plan.Skip("нет карты NVIDIA");
+         if (x.Settings is { CoreOffset: 0, MemoryOffset: 0 }) return Plan.Skip("прибавка не подобрана");
+         GpuPowerStage.Current(gpu);
+@@ -220,20 +235,28 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
+     public void Revert(string snapshot)
+     {
+         var was = Journal.ReadSnapshot<Was>(snapshot);
+         if (gpu is null) throw new InvalidOperationException("Нет связи с видеокартой");
+         // Сначала проверяем обе частоты, чтобы неполный снимок не изменил только одну.
+         var (core, memory) = Current(gpu);
+         if (was.AppliedCore.HasValue != was.AppliedMemory.HasValue || Outside(was.Core, core) || Outside(was.Memory, memory)
+             || was.AppliedCore is int c && Outside(c, core) || was.AppliedMemory is int m && Outside(m, memory))
+             throw new InvalidDataException("Проверьте смещения частот в quasar.json: неполная пара или значение вне диапазона карты.");
+         // Запись памяти может сбросить ядро. Сохраняем и ручную правку, замеченную до начала возврата.
++        static string Check(int core, int memory) =>
++            $"Проверьте смещения: верните ядро {core} МГц, память {memory} МГц и дождитесь повторной проверки или перезапустите программу.";
++        if (was.Unverified)
++        {
++            if (core.Mhz == was.Core && memory.Mhz == was.Memory) return;
++            if (core.Mhz != was.AppliedCore || memory.Mhz != was.AppliedMemory)
++                throw new InvalidOperationException(Check(was.Core, was.Memory));
++        }
+         var targetCore = was.AppliedCore is null || core.Mhz == was.AppliedCore ? was.Core : core.Mhz;
+         var targetMemory = was.AppliedMemory is null || memory.Mhz == was.AppliedMemory ? was.Memory : memory.Mhz;
+         Exception? failure = null;
+         var started = false;
+         void Restore(bool isMemory, int target)
+         {
+             var current = gpu.Offset(isMemory);
+             if (Outside(current.Mhz, current) || Outside(target, current))
+                 throw new InvalidOperationException("Частота вне диапазона карты");
+             if (current.Mhz == target) return;
+@@ -255,23 +278,27 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
+                 actual = Current(gpu);
+                 if (Outside(targetCore, actual.Core) || Outside(targetMemory, actual.Memory)
+                     || Outside(actual.Core.Mhz, core) || Outside(actual.Memory.Mhz, memory))
+                     throw new InvalidOperationException("Частота вне диапазона карты");
+             }
+             catch (Exception e) when (started) { failure ??= e; continue; }
+             if (actual.Core.Mhz == targetCore && actual.Memory.Mhz == targetMemory && failure is null) return;
+             if (actual.Core.Mhz != core.Mhz || actual.Memory.Mhz != memory.Mhz)
+                 throw new StageRetryException(failure?.Message ?? "Карта не вернула обе частоты",
+                     JsonSerializer.Serialize(new Was(targetCore, targetMemory, actual.Core.Mhz, actual.Memory.Mhz)));
+-            break;
++            throw failure ?? new InvalidOperationException("Карта не вернула обе частоты");
+         }
+-        throw failure ?? new InvalidOperationException("Карта не вернула обе частоты");
++        // Если пользователь уже изменил одно из смещений, прежняя пара больше не подтверждает наш профиль.
++        var retry = core.Mhz == was.AppliedCore && memory.Mhz == was.AppliedMemory
++            ? was : new Was(targetCore, targetMemory);
++        throw new StageRetryException($"{failure!.Message}. {Check(targetCore, targetMemory)}",
++            JsonSerializer.Serialize(retry with { Unverified = true }));
+     }
+ 
+     void Set(bool memory, int offset)
+     {
+         var now = gpu!.Offset(memory);
+         if (now.Mhz == offset) return;
+         if (Outside(offset, now)) throw new InvalidOperationException("Частота вне диапазона карты");
+         gpu.SetOffset(memory, offset);
+     }
+ }
+diff --git a/src/Gargantua/Agent.cs b/src/Gargantua/Agent.cs
+index 7fc81f1..a01d930 100644
+--- a/src/Gargantua/Agent.cs
++++ b/src/Gargantua/Agent.cs
+@@ -190,53 +190,52 @@ public sealed class Agent : IDisposable
+     public void NoteRest()
+     {
+         _quiet = null;
+         try { if (Gpu?.Read() is { Load: < MachineReader.Resting } calm) _quiet = calm; }
+         catch (NvmlException e) { Log.Write($"Замер покоя: {e.Message}"); }
+     }
+ 
+     // Предварительный замер относится только к первому осмотру. Дальше режим питания и экран могут измениться.
+     public MachineFacts Facts() => MachineReader.Read(Gpu, Library(), Interlocked.Exchange(ref _quiet, null));
+ 
+-    public Measurement Measure(Action<string, double> report) => Alone("замеры", stop =>
++    internal Func<bool, Action<string, double>, CancellationToken, Measurement> RunBench { get; init; } = Bench.Run;
++
++    public IReadOnlyList<Measurement> Measure(Action<string, double> report, bool preview = false) => Alone("замеры", stop =>
+     {
+-        if (Watcher.Now is not null) throw new InvalidOperationException("Перед замером закройте игру");
+-        var m = Bench.Run(Quasar.Mood == QuasarMood.On, report, stop);
+-        stop.ThrowIfCancellationRequested();
+-        Measurements.Add(m);
+-        return m;
++        var save = !preview && _standIn is null && Settings.Error is null;
++        var result = Quasar.Measure(stop, (on, token) => RunBench(on, report, token), m =>
++        {
++            save = save && Settings.Error is null;
++            if (save) Measurements.Add(m);
++            else BenchStore.Validate(m);
++        });
++        return save ? Measurements.List() : (IReadOnlyList<Measurement>)[result, .. Measurements.List()];
+     });
+ 
+     public LatencyReport Xray(int seconds, Action<LatencyReport> report) => Alone("рентген задержек", stop => LatencyXray.Run(seconds, report, stop));
+ 
+     /// Калибровка помнит о себе на диске: если компьютер на ней повиснет, следующая попытка обойдёт опасную точку.
+     public TuneResult Tune(Action<TuneStep> report) => Alone("калибровка видеокарты", stop =>
+     {
+         RequireSettings();
+         if (Quasar.Engine.JournalError is { } error) throw new InvalidOperationException(error);
+         if (Gpu is null) throw new InvalidOperationException("Видеокарта NVIDIA не найдена");
+         if (Quasar.Mood != QuasarMood.Off) throw new InvalidOperationException("Сначала погасите квазар: он держит частоты под собой");
+         if (Watcher.Now is not null) throw new InvalidOperationException("Перед калибровкой закройте игру");
+         var memory = new TuneMemory(Home.At("tuning.txt"));
+         using var rig = new GpuRig(Gpu);
+-        var result = Quasar.Engine.Temporary("gpu-clocks", () => GpuClocksStage.Capture(Gpu), () =>
+-        {
+-            try
++        var result = Quasar.Calibrate("gpu-clocks", () => GpuClocksStage.Capture(Gpu), () =>
++            memory.Run(() => new Tuner(rig, memory.Limits).Run(s =>
+             {
+-                return new Tuner(rig, memory.Limits).Run(s =>
+-                {
+-                    if (s.Ok is null) memory.Trying(s.Core, s.Memory);
+-                    report(s);
+-                }, stop);
+-            }
+-            finally { memory.Survived(); }
+-        });
++                if (s.Ok is null) memory.Trying(s.Core, s.Memory);
++                report(s);
++            }, stop)));
+         Change(s =>
+         {
+             stop.ThrowIfCancellationRequested();
+             return s with { Quasar = s.Quasar with { CoreOffset = result.Core, MemoryOffset = result.Memory } };
+         });
+         Log.Write($"Калибровка: ядро +{result.Core}, память +{result.Memory}, вычисления {result.ComputeGain:P1}, полоса {result.BandwidthGain:P1}, перезапусков {result.Resets}");
+         return result;
+     });
+ 
+     public void Dispose()
+diff --git a/src/Gargantua/Bridge.cs b/src/Gargantua/Bridge.cs
+index e8a3c38..3003c75 100644
+--- a/src/Gargantua/Bridge.cs
++++ b/src/Gargantua/Bridge.cs
+@@ -86,21 +86,21 @@ public sealed class Bridge : IDisposable
+             },
+             ["ignite"] = _ => { agent.Ignite(); return Quasar(); },
+             ["extinguish"] = _ => { agent.Quasar.Extinguish(); return Quasar(); },
+             ["settings"] = x => { agent.Change(s => Merge(s, x)); return agent.Settings; },
+             ["autostart"] = x => { Autostart.Set(x.GetProperty("on").GetBoolean()); return Autostart.IsOn; },
+             ["games"] = _ => Games(),
+             ["background"] = _ => BackgroundScout.Look(agent.Watcher.Now?.Pid ?? 0),
+             ["machine"] = _ => Machine(),
+             ["repair"] = x => { agent.Repair(Text(x, "id"), false); return Machine(); },
+             ["unrepair"] = x => { agent.Repair(Text(x, "id"), true); return Machine(); },
+-            ["bench"] = _ => { agent.Measure((stage, fraction) => Event("bench", new { stage, fraction })); return agent.Measurements.List(); },
++            ["bench"] = _ => agent.Measure((stage, fraction) => Event("bench", new { stage, fraction }), _preview),
+             ["tune"] = _ => { var r = agent.Tune(s => Event("tune", s)); return new { Result = r, agent.Settings }; },
+             ["xray"] = x => agent.Xray(x.GetProperty("seconds").GetInt32(), r => Event("xray", Show(r))) is var r ? Show(r) : null,
+             ["sessions"] = _ => agent.Sessions.List(),
+             ["session"] = x => agent.Sessions.Load(Text(x, "id"), out var revision) is { } s ? new { Session = s, Verdict = Verdict.Of(s), Revision = revision } : null,
+             ["forget"] = x => { agent.Sessions.Delete(Text(x, "id"), Revision(x)); return agent.Sessions.List(); },
+             ["open"] = x => { Open(Text(x, "what")); return null; },
+             ["window"] = x => { _window(Text(x, "action")); return null; },
+         };
+         agent.Quasar.Changed += OnQuasar;
+         agent.Quasar.Recorded += OnRecorded;
+diff --git a/src/Gargantua/Program.cs b/src/Gargantua/Program.cs
+index c899c2a..ca7333d 100644
+--- a/src/Gargantua/Program.cs
++++ b/src/Gargantua/Program.cs
+@@ -33,22 +33,22 @@ static partial class Program
+     [return: MarshalAs(UnmanagedType.Bool)]
+     private static partial bool AllowSetForegroundWindow(int process);
+ 
+     [STAThread]
+     static void Main(string[] args)
+     {
+         if (args.Contains("--quit")) { Knock(QuitSignal); return; }
+         if (Knock(ShowSignal)) return; // уже работаем: просто показать окно
+         if (!Environment.IsPrivilegedProcess) { Elevate(args); return; }
+ 
+-        using var once = new Mutex(true, @"Local\Gargantua", out var first);
+-        if (!first) return;
++        using var owner = MachineOwner.TryEnter();
++        if (owner is null) return;
+         using EventWaitHandle show = Doorbell(ShowSignal), quit = Doorbell(QuitSignal);
+ 
+         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Необработанная ошибка: {e.ExceptionObject}");
+         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write($"Ошибка в фоне: {e.Exception}"); e.SetObserved(); };
+         Application.ThreadException += (_, e) => Log.Write($"Ошибка окна: {e.Exception}");
+         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+         ApplicationConfiguration.Initialize();
+         // Если упадём с зажжённым квазаром, Windows поднимет нас заново, и журнал вернёт всё на место.
+         RegisterApplicationRestart("--tray", 0);
+         Seal(Home.Folder);
+diff --git a/tests/Gargantua.Tests/Devour/DevourTests.cs b/tests/Gargantua.Tests/Devour/DevourTests.cs
+index c204043..bb75a60 100644
+--- a/tests/Gargantua.Tests/Devour/DevourTests.cs
++++ b/tests/Gargantua.Tests/Devour/DevourTests.cs
+@@ -473,43 +473,70 @@ public class QuarantineTests : OnDisk
+         Assert.Equal("уникальное", File.ReadAllText(At(@"old\q\only-here.txt")));
+         Assert.Single(r.Skipped);
+     }
+ 
+     static string Fingerprint(string dir) => string.Join('\n', Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+         .Select(f => $"{Path.GetRelativePath(dir, f)} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))} {File.GetLastWriteTimeUtc(f):O}"));
+ }
+ 
+ public class SqueezerTests : OnDisk
+ {
++    sealed class Samples(string file, CancellationTokenSource stop) : IReadOnlyList<string>
++    {
++        public int Reads;
++        public int Count => 12;
++        public string this[int i]
++        {
++            get
++            {
++                if (Interlocked.Increment(ref Reads) == 2) stop.Cancel();
++                return file;
++            }
++        }
++        public IEnumerator<string> GetEnumerator() => Enumerable.Range(0, Count).Select(i => this[i]).GetEnumerator();
++        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
++    }
++
++    [Fact]
++    public void Cancellation_during_sampling_stops_new_probes_and_closes_existing_ones()
++    {
++        using var stop = new CancellationTokenSource();
++        var samples = new Samples(Put("sample.raw", new string('x', 1 << 20)), stop);
++        var scratch = Directory.CreateDirectory(At("scratch"));
++        Assert.ThrowsAny<OperationCanceledException>(() => Squeezer.Predict(samples, scratch.FullName, stop.Token));
++        Assert.InRange(samples.Reads, 2, 5);
++        Assert.Empty(scratch.GetFiles());
++    }
++
+     [Theory]
+     [InlineData(false, 1)]
+     [InlineData(true, 1)]
+     [InlineData(false, 11)]
+     public void Unavailable_shares_save_nothing(bool locked, int unavailable)
+     {
+         var good = Put("a.bgra", new string('x', 1 << 20));
+         var other = locked ? Put("busy.bgra", new string('y', 1 << 20)) : At("missing.bgra");
+         using var held = locked ? File.OpenHandle(other, FileMode.Open, FileAccess.Read, FileShare.None) : null;
+         var scratch = At("scratch");
+-        Assert.Null(Squeezer.Predict([], scratch));
+-        Assert.Null(Squeezer.Predict([other], scratch));
+-        var ratio = Squeezer.Predict([good, .. Enumerable.Repeat(other, unavailable)], scratch)!.Value;
++        Assert.Null(Squeezer.Predict([], scratch, Stop));
++        Assert.Null(Squeezer.Predict([other], scratch, Stop));
++        var ratio = Squeezer.Predict([good, .. Enumerable.Repeat(other, unavailable)], scratch, Stop)!.Value;
+         Assert.InRange(ratio, unavailable / (unavailable + 1.0), (unavailable + 0.5) / (unavailable + 1));
+     }
+ 
+     [Fact]
+     public void Short_and_long_samples_represent_equal_shares()
+     {
+         var loose = Put("long.bgra", new string('x', 1 << 20));
+         var dense = At("short.bgra");
+         File.WriteAllBytes(dense, RandomNumberGenerator.GetBytes(64 << 10));
+-        var ratio = Squeezer.Predict([loose, dense], At("scratch"))!.Value;
++        var ratio = Squeezer.Predict([loose, dense], At("scratch"), Stop)!.Value;
+         Assert.InRange(ratio, 0.5, 0.55);
+     }
+ 
+     [Fact]
+     public void Squeezed_file_reads_the_same_and_takes_less_space()
+     {
+         var path = Put("frames.bgra", string.Concat(Enumerable.Repeat("пиксель за пикселем ", 60_000)));
+         var before = SHA256.HashData(File.ReadAllBytes(path));
+         var size = Squeezer.SizeOnDisk(path);
+ 
+@@ -531,21 +558,21 @@ public class SqueezerTests : OnDisk
+         Assert.Equal(SqueezeOutcome.NotWorth, Squeezer.Squeeze(path));
+     }
+ 
+     [Fact]
+     public void Forecast_matches_the_real_result()
+     {
+         var random = new Random(7);
+         var text = string.Concat(Enumerable.Range(0, 200_000).Select(_ => (char)('a' + random.Next(4))));
+         string[] files = [Put("a.txt", text), Put("b.txt", text), Put("c.txt", text)];
+ 
+-        var forecast = Squeezer.Predict(files, At("scratch"))!.Value;
++        var forecast = Squeezer.Predict(files, At("scratch"), Stop)!.Value;
+         Assert.Empty(Directory.GetFileSystemEntries(At("scratch")));
+         Assert.All(files, f => Assert.Equal(text, File.ReadAllText(f)));
+         Assert.True(forecast < 0.5);
+         var real = files.Sum(f => { Squeezer.Squeeze(f); return Squeezer.SizeOnDisk(f); }) / (double)files.Sum(f => new FileInfo(f).Length);
+ 
+         Assert.Equal(real, forecast, 0.03);
+     }
+ }
+ 
+ public class DevourEngineTests : OnDisk
+diff --git a/tests/Gargantua.Tests/Devour/ManifestTests.cs b/tests/Gargantua.Tests/Devour/ManifestTests.cs
+index 375a1fd..0866ffd 100644
+--- a/tests/Gargantua.Tests/Devour/ManifestTests.cs
++++ b/tests/Gargantua.Tests/Devour/ManifestTests.cs
+@@ -272,20 +272,86 @@ public class ManifestTests : OnDisk
+             callbacks.Clear();
+             var done = Q.Purge(b.Id, (path, bytes) => callbacks.Add((path, bytes)), Stop, saved.Revision);
+             Assert.Equal((partial, 1, 1L, 0), (saved.Partial, done.Files, done.Bytes, done.SkippedCount));
+             Assert.Equal((held, 1L), Assert.Single(callbacks));
+         }
+         Assert.False(Directory.Exists(root));
+         Assert.Empty(Q.List());
+         Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
+     }
+ 
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public void Repeated_partial_purge_invalidates_both_commands_before_logging(bool interrupt)
++    {
++        Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
++        foreach (var name in new[] { "one", "two", "three" }) Put(@"tree\" + name, name);
++        var b = Q.Swallow(Of(Method.Quarantine, Aim("tree")), out _, stop: Stop);
++        var root = Assert.Single(b.Items).At;
++        using var last = File.Open(Path.Combine(root, "three"), FileMode.Open, FileAccess.Read, FileShare.Read);
++        using (File.Open(Path.Combine(root, "two"), FileMode.Open, FileAccess.Read, FileShare.Read))
++            Assert.Equal(1, Q.Purge(b.Id, stop: Stop).Files);
++        var first = Assert.Single(Q.List());
++        Assert.True(first.Partial);
++        if (interrupt)
++            Assert.Throws<OperationCanceledException>(() => Q.Purge(b.Id, (_, _) => throw new OperationCanceledException(Stop), Stop, first.Revision));
++        else Assert.Equal(1, Q.Purge(b.Id, stop: Stop, revision: first.Revision).Files);
++        last.Dispose();
++        var second = Assert.Single(Q.List());
++        Assert.True(second.Partial);
++        Assert.Single(Directory.GetFiles(root));
++        var data = File.ReadAllBytes(Record(b));
++        int Starts() => File.ReadAllLines(Gargantua.Core.Home.At("log.txt")).Count(s => s.Contains(b.Id));
++        var starts = Starts();
++        Assert.True(starts >= 3);
++        Assert.Contains("изменилась", Assert.Single(Q.Purge(b.Id, stop: Stop, revision: first.Revision).Skipped).Reason);
++        Assert.Contains("изменилась", Assert.Single(Q.Restore(b.Id, first.Revision).Failed).Reason);
++        Assert.Equal(starts, Starts());
++        Assert.NotEqual(first.Revision, second.Revision);
++        Assert.Equal(data, File.ReadAllBytes(Record(b)));
++        Assert.Equal(data, File.ReadAllBytes(Record(b) + ".bak"));
++        Assert.Equal(1, Q.Purge(b.Id, stop: Stop, revision: second.Revision).Files);
++        Assert.Empty(Q.List());
++    }
++
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public void Long_alternatives_survive_conflicts_and_replay(bool extension)
++    {
++        var name = extension ? "я." + new string('ю', 253) : new string('я', 235) + "\U00010400" + new string('б', 14) + ".bin";
++        Put(name, "draft");
++        Put("other", "x");
++        var b = Q.Swallow(Of(Method.Quarantine, Aim(name), Aim("other")), out _, stop: Stop);
++        File.Move(Record(b), Record(b) + ".new");
++        Put(name, "keep");
++        using (File.Open(b.Items[1].At, FileMode.Open, FileAccess.Read, FileShare.None))
++        {
++            for (var i = 1; i <= 3; i++)
++            {
++                var result = Q.Restore(b.Id);
++                Assert.Equal(1, result.Renamed);
++                var path = result.FirstRename!;
++                Assert.InRange(Path.GetFileName(path).Length, 1, 255);
++                Assert.DoesNotContain('\uFFFD', path);
++                Assert.Equal("draft", File.ReadAllText(path));
++                if (i == 3) break;
++                File.Move(path, b.Items[0].At);
++                File.WriteAllText(path, "keep");
++            }
++        }
++        Assert.Empty(Q.Restore(b.Id).Failed);
++        Assert.Empty(Q.List());
++        Assert.Equal(3, Directory.GetFiles(Path.GetDirectoryName(At(name))!).Count(p => File.ReadAllText(p) == "keep"));
++    }
++
+     (Batch Batch, string Folder, string[] Left) InterruptTree()
+     {
+         Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
+         foreach (var name in new[] { "one", "two", "three" }) Put(@"tree\sub\" + name, name);
+         var b = Q.Swallow(Of(Method.Quarantine, Aim("tree")), out _, stop: Stop);
+         Assert.Throws<OperationCanceledException>(() =>
+             Q.Purge(b.Id, (_, _) => throw new OperationCanceledException(Stop), Stop));
+         var saved = Assert.Single(Q.List());
+         Assert.True(saved.Partial);
+         var folder = Path.Combine(Assert.Single(saved.Items).At, "sub");
+diff --git a/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs b/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs
+index e8f64cc..5b696c4 100644
+--- a/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs
++++ b/tests/Gargantua.Tests/Host/SettingsBridgeTests.cs
+@@ -11,28 +11,30 @@ using Gargantua.Tests.Devour;
+ 
+ namespace Gargantua.Tests.Host;
+ 
+ [CollectionDefinition("Изолированный агент", DisableParallelization = true)]
+ public sealed class AgentCollection;
+ 
+ [Collection("Изолированный агент")]
+ public class SettingsBridgeTests : OnDisk
+ {
+     // У агента собственный каталог и пустая библиотека. Наблюдатель игр не запускаем.
+-    async Task Isolated(Func<Agent, Task> test, MonitorFake? monitor = null)
++    async Task Isolated(Func<Agent, Task> test, MonitorFake? monitor = null,
++        Func<bool, CancellationToken, Measurement>? bench = null, bool standIn = true)
+     {
+         var saved = Home.Folder;
+         try
+         {
+             Home.Folder = At("state");
+-            using var agent = new Agent(At("Game.exe"), monitor is null ? null : [monitor], monitor is null ? null : [monitor])
+-                { Quarantine = new(At("state"), Scanned, At("vault")) };
++            using var agent = new Agent(standIn ? At("Game.exe") : null, monitor is null ? null : [monitor], monitor is null ? null : [monitor])
++                { Quarantine = new(At("state"), Scanned, At("vault")),
++                    RunBench = (on, _, stop) => (bench ?? throw new InvalidOperationException())(on, stop) };
+             await test(agent);
+         }
+         finally { Home.Folder = saved; }
+     }
+ 
+     static async Task<JsonElement> Ask(Agent agent, string command, bool preview = false, object? args = null)
+     {
+         var reply = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+         using var bridge = new Bridge(agent, json =>
+         {
+@@ -308,20 +310,108 @@ public class SettingsBridgeTests : OnDisk
+             Calls.Add("начало");
+             if (writing) pause();
+             Calls.Add("конец");
+         }
+         public void Undo(string was, CancellationToken stop = default) => throw new NotSupportedException();
+         public Plan Prepare(Ignition x) => Plan.With("60");
+         public string Apply(Ignition x, string snapshot) { Calls.Add("игра"); return "120"; }
+         public void Revert(string snapshot) { }
+     }
+ 
++    static Measurement Sample(bool on) => new(DateTime.UtcNow, new(1, 2, 3, 4, 5), new(1, 2, 3, 4), [], on);
++
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public async Task Emergency_stop_interrupts_measurement_without_mixing_history(bool bridge)
++    {
++        using ManualResetEventSlim arrived = new(), resume = new();
++        CancellationToken load = default;
++        await Isolated(async agent =>
++        {
++            agent.Ignite();
++            Assert.Equal(QuasarMood.On, agent.Quasar.Mood);
++            agent.Measurements.Add(Sample(false));
++            var before = File.ReadAllBytes(Home.At("bench.json"));
++            var task = Ask(agent, "bench");
++            try
++            {
++                Assert.True(arrived.Wait(TimeSpan.FromSeconds(3), Stop));
++                if (bridge) Assert.Null((await Ask(agent, "extinguish")).GetProperty("error").GetString());
++                else await Task.Run(agent.Quasar.Extinguish, Stop).WaitAsync(TimeSpan.FromSeconds(2), Stop);
++                Assert.True(load.IsCancellationRequested);
++            }
++            finally { resume.Set(); await task; }
++            Assert.NotNull((await task).GetProperty("error").GetString());
++            Assert.Equal(before, File.ReadAllBytes(Home.At("bench.json")));
++        }, new(true, () => { }), (on, token) =>
++        {
++            load = token;
++            arrived.Set();
++            if (!resume.Wait(TimeSpan.FromSeconds(6), Stop)) throw new TimeoutException();
++            return Sample(on);
++        }, false);
++    }
++
++    [Theory]
++    [InlineData("preview")]
++    [InlineData("standIn")]
++    [InlineData("lost")]
++    [InlineData("normal")]
++    [InlineData("on")]
++    public async Task Diagnostic_measurements_never_evict_saved_history(string mode)
++    {
++        new AppSettings().Save(At(@"state\settings.json"));
++        await Isolated(async agent =>
++        {
++            if (mode == "on") agent.Ignite();
++            for (int i = 0; i < 20; i++) agent.Measurements.Add(Sample(false) with { At = DateTime.UtcNow.AddDays(-1) });
++            var before = File.ReadAllBytes(Home.At("bench.json"));
++            var reply = await Ask(agent, "bench", mode == "preview");
++            Assert.Null(reply.GetProperty("error").GetString());
++            var rows = reply.GetProperty("data");
++            Assert.Equal(mode == "on", rows[0].GetProperty("quasar").GetBoolean());
++            Assert.True(rows[0].GetProperty("at").GetDateTime() > DateTime.UtcNow.AddMinutes(-1));
++            Assert.Equal(20, agent.Measurements.List().Count);
++            Assert.Equal(mode is "normal" or "on", !before.SequenceEqual(File.ReadAllBytes(Home.At("bench.json"))));
++        }, new(true, () => { }), (on, _) =>
++        {
++            if (mode == "lost") File.Delete(Home.At("settings.json"));
++            return Sample(on);
++        }, mode == "standIn");
++    }
++
++    [Fact]
++    public async Task Game_copy_cannot_start_profile_and_manual_mode_survives_exit()
++    {
++        new AppSettings { Quasar = new() { Auto = ["genshin"], Record = false } }.Save(At(@"state\settings.json"));
++        var fake = new MonitorFake(true, () => { });
++        await Isolated(agent =>
++        {
++            var game = new ProcessInfo(123, 1, "Game.exe", 0, 0, 0, 1, 1, WindowsSession.Id, At("Game.exe"));
++            agent.Watcher.Observe([game with { Path = At(@"backup\Game.exe") }]);
++            agent.Watcher.Observe([game with { Session = WindowsSession.Id + 1 }]);
++            Assert.Empty(fake.Calls);
++            agent.Watcher.Observe([game]);
++            Assert.Single(fake.Calls);
++            agent.Watcher.Observe([]);
++            Assert.Equal(QuasarMood.Off, agent.Quasar.Mood);
++            agent.Ignite();
++            agent.Watcher.Observe([game]);
++            agent.Watcher.Observe([]);
++            Assert.True(agent.Quasar.ByHand);
++            Assert.Equal(QuasarMood.On, agent.Quasar.Mood);
++            Assert.Equal(2, fake.Calls.Count);
++            return Task.CompletedTask;
++        }, fake);
++    }
++
+     async Task Race(bool writing)
+     {
+         new AppSettings { Quasar = new() { Auto = ["genshin"], Record = false,
+             Off = ["power", "gpu-power", "gpu-clocks", "screen"] } }.Save(At(@"state\settings.json"));
+         using ManualResetEventSlim arrived = new(), resume = new();
+         var fake = new MonitorFake(writing, () =>
+         {
+             arrived.Set();
+             if (!resume.Wait(TimeSpan.FromSeconds(5), Stop)) throw new TimeoutException();
+         });
+diff --git a/tests/Gargantua.Tests/Junk/TwinTests.cs b/tests/Gargantua.Tests/Junk/TwinTests.cs
+index 96c777d..84e9f8f 100644
+--- a/tests/Gargantua.Tests/Junk/TwinTests.cs
++++ b/tests/Gargantua.Tests/Junk/TwinTests.cs
+@@ -1,18 +1,34 @@
+ using Gargantua.Core.Junk;
+ using Gargantua.Core.Junk.Detectors;
+ using static Gargantua.Tests.Junk.FindingAsserts;
+ 
+ namespace Gargantua.Tests.Junk;
+ 
+ public class MirrorTreesTests
+ {
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public void Cancellation_is_observed_even_when_no_files_match(bool trees)
++    {
++        var scene = new Scene();
++        for (int i = 0; i < 2048; i++) scene.File($@"D:\files\{i}.txt", i + 1);
++        var x = scene.Build();
++        using var stop = new CancellationTokenSource();
++        var context = new ScanContext(x.Volumes, x.Facts, stop.Token);
++        IDetector detector = trees ? new MirrorTrees() : new DuplicateFiles();
++        using var it = detector.Detect(context).GetEnumerator();
++        stop.Cancel();
++        Assert.Throws<OperationCanceledException>(() => it.MoveNext());
++    }
++
+     static Scene Pair() => new Scene()
+         .File(@"D:\live\p1\a.bin", 300 * MB, days: 50).File(@"D:\live\p1\b.bin", 200 * MB, days: 51)
+         .File(@"D:\live\p2\fresh.bin", 10 * MB, days: 1)
+         .File(@"D:\old\p1\a.bin", 300 * MB, days: 50).File(@"D:\old\p1\b.bin", 200 * MB, days: 51);
+ 
+     [Fact]
+     public void Stale_copy_is_offered_and_points_to_the_living_twin()
+     {
+         var f = Assert.Single(Pair().Run(new MirrorTrees()));
+ 
+@@ -76,20 +92,34 @@ public class MirrorTreesTests
+     [Fact]
+     public void Program_folders_are_none_of_our_business() =>
+         Assert.Empty(new Scene()
+             .File(@"C:\Program Files\A\p\a.bin", 300 * MB).File(@"C:\Program Files\A\p\b.bin", 300 * MB)
+             .File(@"C:\Program Files\B\p\a.bin", 300 * MB).File(@"C:\Program Files\B\p\b.bin", 300 * MB)
+             .Run(new MirrorTrees()));
+ }
+ 
+ public class DuplicateFilesTests
+ {
++    [Fact]
++    public void Cancellation_during_fingerprinting_skips_the_remaining_files()
++    {
++        using var stop = new CancellationTokenSource();
++        int reads = 0;
++        var x = Same(@"D:\a\one.zip", @"D:\b\two.zip").File(@"D:\c\three.zip", 3 * GB).Build();
++        var context = new ScanContext(x.Volumes, x.Facts with
++        {
++            Fingerprint = _ => { reads++; stop.Cancel(); return null; }
++        }, stop.Token);
++        Assert.Throws<OperationCanceledException>(() => new DuplicateFiles().Detect(context).ToArray());
++        Assert.Equal(1, reads);
++    }
++
+     static Scene Same(string a, string b) => new Scene()
+         .With(x => x with { Fingerprint = p => p.Contains("other") ? 2UL : 1UL })
+         .File(a, 3 * GB, days: 20).File(b, 3 * GB, days: 18);
+ 
+     [Fact]
+     public void Copy_in_downloads_goes_the_sorted_one_stays()
+     {
+         var f = Assert.Single(Same(@"C:\Users\me\Downloads\lab.zip", @"D:\uni\sem5\lab.zip").Run(new DuplicateFiles()));
+ 
+         Assert.Equal([@"C:\Users\me\Downloads\lab.zip"], f.Paths());
+diff --git a/tests/Gargantua.Tests/Quasar/GameLibraryTests.cs b/tests/Gargantua.Tests/Quasar/GameLibraryTests.cs
+index f870412..373b054 100644
+--- a/tests/Gargantua.Tests/Quasar/GameLibraryTests.cs
++++ b/tests/Gargantua.Tests/Quasar/GameLibraryTests.cs
+@@ -78,20 +78,32 @@ public class GameLibraryTests : OnDisk
+     [Fact]
+     public void A_locked_manifest_does_not_discard_nearby_games()
+     {
+         Put(@"one\steamapps\libraryfolders.vdf");
+         var path = Put(@"one\steamapps\appmanifest_110.acf");
+         using var locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+         Steam("one", "570", "Игра");
+         Assert.Equal("steam-570", Assert.Single(GameLibrary.SteamGames(At("one"))).Id);
+     }
+ 
++    [Fact]
++    public void Epic_matches_only_the_manifest_executable()
++    {
++        Put(@"Epic\game.item", Epic("one"));
++        var game = Assert.Single(GameLibrary.EpicGames(At("Epic")));
++        Assert.Equal("Game.exe", Assert.Single(game.Processes));
++        Running? Match(string path) => GameWatcher.Match([new(1, 1, "Game.exe", 0, 0, 0, 1, 40, 1, At(path))], [game], p => p.Path, 1);
++        Assert.NotNull(Match(@"Epic\Игра\bin\Game.exe"));
++        Assert.Null(Match(@"Epic\Игра\Game.exe"));
++        Assert.Null(Match(@"Epic\Игра\other\Game.exe"));
++    }
++
+     string Epic(string name, string exe = "bin/Game.exe")
+     {
+         Put(@"Epic\Игра\bin\Game.exe");
+         return JsonSerializer.Serialize(new { InstallLocation = At(@"Epic\Игра"), AppName = name, DisplayName = "Игра", LaunchExecutable = exe });
+     }
+ 
+     [Theory]
+     [InlineData("{")]
+     [InlineData("null")]
+     [InlineData("[]")]
+diff --git a/tests/Gargantua.Tests/Quasar/GameWatcherTests.cs b/tests/Gargantua.Tests/Quasar/GameWatcherTests.cs
+index a0815ed..835cd57 100644
+--- a/tests/Gargantua.Tests/Quasar/GameWatcherTests.cs
++++ b/tests/Gargantua.Tests/Quasar/GameWatcherTests.cs
+@@ -5,20 +5,39 @@ namespace Gargantua.Tests.Quasar;
+ 
+ public class GameWatcherTests
+ {
+     static readonly Game Genshin = new("genshin", "Genshin Impact", @"E:\Genshin Impact game", ["GenshinImpact.exe"], "HoYoPlay");
+     static readonly Game Dota = new("steam-570", "Dota 2", @"E:\steam\steamapps\common\dota 2 beta", [], "Steam");
+ 
+     static ProcessInfo P(int id, string path, long mb = 2000) => new(id, 1, Path.GetFileName(path), mb << 20, mb << 20, 0, id, 40, 1, path);
+ 
+     static Running? Find(params ProcessInfo[] all) => GameWatcher.Match(all, [Genshin, Dota], p => p.Path, 1);
+ 
++    [Theory]
++    [InlineData("HoYoPlay")]
++    [InlineData("проверка")]
++    public void Known_launch_path_excludes_backups_for_both_installs(string source)
++    {
++        var first = Genshin with { Source = source };
++        var second = first with { Folder = @"D:\Games" };
++        var copies = new[] { first, second };
++        foreach (var game in copies)
++        {
++            var backup = P(10, game.Folder + @"\backup\GenshinImpact.exe");
++            var actual = P(11, game.Folder + @"\GENSHINIMPACT.EXE");
++            Assert.Null(GameWatcher.Match([backup], copies, p => p.Path, 1));
++            Assert.Equal(game, GameWatcher.Match([backup, actual], copies, p => p.Path, 1)?.Game);
++        }
++        Assert.NotNull(GameWatcher.Match([P(5, @"D:\Riot\Game\lol.exe")],
++            [new("lol", "League", @"D:\Riot", ["lol.exe"], "Riot")], p => p.Path, 1));
++    }
++
+     [Fact]
+     public void Game_with_a_known_process_is_recognised_at_once_even_while_it_is_small() =>
+         Assert.Equal(10, Find(P(5, @"C:\Windows\explorer.exe"), P(10, @"E:\Genshin Impact game\GenshinImpact.exe", 20))?.Pid);
+ 
+     [Fact]
+     public void Unknown_path_and_system_session_do_not_trigger_automatic_hardware_changes()
+     {
+         var p = P(10, @"E:\Genshin Impact game\GenshinImpact.exe");
+         Assert.Null(Find(p with { Path = null }));
+         Assert.Null(Find(p with { Session = 0 }));
+diff --git a/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs b/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
+index 025a155..ab140f6 100644
+--- a/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
++++ b/tests/Gargantua.Tests/Quasar/HardwareStageTests.cs
+@@ -408,20 +408,123 @@ public sealed class HardwareStageTests
+             if (manual) (card.Watts, card.Memory) = (125, 150);
+             card.RoundReturn = false;
+             var restarted = Start();
+             Assert.Equal(StageStatus.Reverted, Assert.Single(restarted.Recover()).Status);
+             Assert.Equal(manual ? (125, -30, 150) : (130, -30, 75), (card.Watts, card.Core, card.Memory));
+             Assert.False(restarted.HasLeftovers);
+         }
+         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+     }
+ 
++    [Theory]
++    [InlineData("power", false)]
++    [InlineData("power", true)]
++    [InlineData("core", false)]
++    [InlineData("core", true)]
++    [InlineData("memory", false)]
++    [InlineData("memory", true)]
++    public void Unknown_return_requires_confirmation_after_restart(string part, bool legacy)
++    {
++        var card = new Card();
++        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
++        var path = Path.Combine(folder, "quasar.json");
++        var power = part == "power";
++        QuasarEngine Start() => new([power ? new GpuPowerStage(card) : new GpuClocksStage(card)], new(path));
++        try
++        {
++            if (legacy)
++                new Journal(path).Put(power ? "gpu-power" : "gpu-clocks", power ? "130" : """{"Core":-30,"Memory":75}""");
++            var engine = Start();
++            if (!legacy) Assert.Equal(StageStatus.Applied, Assert.Single(engine.Ignite(Game)).Status);
++            card.Watts = 140;
++            card.Core = part == "memory" && !legacy ? 45 : 105;
++            card.Memory = part == "core" && !legacy ? 150 : 600;
++            card.Writes = 0;
++            int reads = 0;
++            void Lost() { reads++; throw new IOException("датчик"); }
++            card.OnPowerWrite = () => { card.Watts = 128; card.OnPowerRead = Lost; throw new IOException("драйвер"); };
++            card.OnOffsetWrite = memory =>
++            {
++                if (memory != (part == "memory")) return;
++                if (memory) card.Memory = 0; else card.Core = 0;
++                card.OnOffsetRead = m => { if (m) Lost(); };
++                throw new IOException("драйвер");
++            };
++            using (legacy ? null : File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
++            {
++                var failed = Assert.Single(legacy ? engine.Recover() : engine.Extinguish());
++                Assert.Equal(StageStatus.Failed, failed.Status);
++                Assert.Contains("драйвер", failed.Detail);
++            }
++            Assert.Equal(2, reads);
++            card.OnPowerRead = card.OnPowerWrite = null;
++            card.OnOffsetRead = card.OnOffsetWrite = null;
++            card.Writes = 0;
++            foreach (var retry in new[] { Start(), Start() })
++            {
++                var report = Assert.Single(retry.Recover());
++                Assert.Equal(StageStatus.Failed, report.Status);
++                Assert.Contains(power ? "130" : part == "memory" && !legacy ? "45" : "-30", report.Detail);
++                Assert.True(retry.HasLeftovers);
++                Assert.Equal(0, card.Writes);
++                card.Watts = 125;
++                card.Core = 15;
++            }
++            card.Watts = 130;
++            card.Core = part == "memory" && !legacy ? 45 : -30;
++            card.Memory = part == "core" && !legacy ? 150 : 75;
++            Assert.Equal(StageStatus.Reverted, Assert.Single(Start().Recover()).Status);
++            Assert.Equal(0, card.Writes);
++            Assert.Empty(Directory.GetFiles(folder));
++        }
++        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
++    }
++
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public void Reached_goal_with_driver_error_is_confirmed_without_a_second_write(bool power)
++    {
++        Replay(power, card =>
++        {
++            card.OnPowerWrite = () => throw new IOException("драйвер");
++            card.OnOffsetWrite = memory => { if (!memory) throw new IOException("драйвер"); };
++        }, card => Assert.Equal((130, -30, 75), (card.Watts, card.Core, card.Memory)),
++            card => Assert.Equal(0, card.Writes), "драйвер");
++    }
++
++    [Fact]
++    public void Unverified_clock_return_cannot_reapply_a_superseded_pair_after_a_manual_edit()
++    {
++        var card = new Card();
++        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
++        QuasarEngine Start() => new([new GpuPowerStage(card), new GpuClocksStage(card)], new(Path.Combine(folder, "quasar.json")));
++        try
++        {
++            var engine = Start();
++            engine.Ignite(Game);
++            card.Core = 45;
++            card.OnOffsetWrite = _ => card.OnOffsetRead = memory => { if (memory) throw new IOException("датчик"); };
++            engine.Extinguish();
++            Assert.Equal(130, card.Watts);
++            Assert.True(engine.HasLeftovers);
++            card.OnOffsetRead = card.OnOffsetWrite = null;
++            (card.Core, card.Memory, card.Writes) = (105, 600, 0);
++            Assert.Equal(StageStatus.Failed, Assert.Single(Start().Recover()).Status);
++            Assert.Equal(0, card.Writes);
++            (card.Core, card.Memory) = (45, 75);
++            Assert.Equal(StageStatus.Reverted, Assert.Single(Start().Recover()).Status);
++            Assert.Equal(0, card.Writes);
++        }
++        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
++    }
++
+     static void Replay(bool power, Action<Card> fail, Action<Card> beforeRestart, Action<Card> recovered,
+         string diagnostic = "", bool locked = false)
+     {
+         var card = new Card();
+         var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+         var path = Path.Combine(folder, "quasar.json");
+         QuasarEngine Start() => new([power ? new GpuPowerStage(card) : new GpuClocksStage(card)], new(path));
+         try
+         {
+             var engine = Start();
+diff --git a/tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs b/tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs
+index 74e86af..6ea8e20 100644
+--- a/tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs
++++ b/tests/Gargantua.Tests/Quasar/QuasarEngineTests.cs
+@@ -48,20 +48,47 @@ public sealed class QuasarEngineTests : IDisposable
+         var stages = typeof(IStage).Assembly.GetTypes().Where(t => !t.IsAbstract && t.IsAssignableTo(typeof(IStage)));
+         Assert.Equal([typeof(GpuClocksStage), typeof(GpuPowerStage), typeof(PowerStage), typeof(ScreenStage)], stages.OrderBy(t => t.Name));
+         var settings = new QuasarSettings();
+         Assert.Contains("gpu-clocks", settings.Off);
+         Assert.Contains("genshin", settings.Auto);
+     }
+ 
+     QuasarEngine Engine(params IStage[] stages) => new(stages, new Journal(Path.Combine(_folder, "quasar.json")));
+     static Ignition On(params string[] off) => new(Genshin, 1, new QuasarSettings { Off = [.. off] });
+ 
++    [Theory]
++    [InlineData(true)]
++    [InlineData(false)]
++    public void Only_the_machine_owner_can_open_a_journal_and_act(bool sameUser)
++    {
++        var name = "Gargantua-Test-" + Guid.NewGuid().ToString("N");
++        var stage = new Knob("a", this);
++        using (var first = MachineOwner.TryEnter(name))
++        {
++            Assert.NotNull(first);
++            Engine(stage).Ignite(On());
++            using var second = MachineOwner.TryEnter(name);
++            if (second != null)
++            {
++                if (sameUser) Engine(stage).Recover();
++                else new QuasarEngine([stage], new(Path.Combine(_folder, "other", "quasar.json"))).Ignite(On());
++            }
++            Assert.Equal(["+a"], _log);
++            Assert.False(Directory.Exists(Path.Combine(_folder, "other")));
++        }
++        using var next = MachineOwner.TryEnter(name);
++        Assert.NotNull(next);
++        Engine(stage).Recover();
++        Engine(stage).Recover();
++        Assert.Equal(["+a", "-a"], _log);
++    }
++
+     [Fact]
+     public void Automatic_ignition_resumes_once_after_an_old_journal_was_recovered()
+     {
+         using var sensors = new SensorHub(null);
+         var watcher = new GameWatcher(() => [Genshin]);
+         var knob = new Knob("a", this) { Stuck = true };
+         var engine = Engine(knob);
+         engine.Ignite(On());
+         engine.Extinguish();
+         using var controller = new QuasarController(engine, watcher, new(sensors, new(_folder), null), () => new() { Record = false });
+@@ -70,20 +97,106 @@ public sealed class QuasarEngineTests : IDisposable
+         Assert.Equal(QuasarMood.Off, controller.Mood);
+         knob.Stuck = false;
+         watcher.Observe(game);
+         Assert.Equal(QuasarMood.On, controller.Mood);
+         controller.Extinguish();
+         watcher.Observe(game);
+         Assert.Equal(QuasarMood.Off, controller.Mood);
+         Assert.Equal(["+a", "-a", "+a", "-a"], _log);
+     }
+ 
++    [Theory]
++    [InlineData("exit")]
++    [InlineData("stay")]
++    [InlineData("disabled")]
++    [InlineData("reused")]
++    [InlineData("dismiss")]
++    [InlineData("close")]
++    public async Task Calibration_defers_game_until_another_observation(string mode)
++    {
++        using var sensors = new SensorHub(null);
++        var watcher = new GameWatcher(() => [Genshin]);
++        var settings = new QuasarSettings { Record = false };
++        var engine = Engine(new Knob("a", this));
++        using var controller = new QuasarController(engine, watcher, new(sensors, new(_folder), null), () => settings);
++        using ManualResetEventSlim busy = new(), finish = new();
++        var stop = TestContext.Current.CancellationToken;
++        var tune = Task.Run(() => controller.Calibrate("a", () => "было-a", () =>
++        {
++            busy.Set();
++            if (!finish.Wait(TimeSpan.FromSeconds(6), stop)) throw new TimeoutException();
++            return 0;
++        }), stop);
++        Assert.True(busy.Wait(TimeSpan.FromSeconds(2), stop));
++        int started = 0, beats = 0;
++        watcher.Started += _ => started++;
++        watcher.Beat += () => beats++;
++        ProcessInfo game = new(123, 1, "GenshinImpact.exe", 0, 0, 0, 1, 1, WindowsSession.Id, @"E:\Genshin\GenshinImpact.exe");
++        var poll = Task.Run(() => { watcher.Observe([game]); watcher.Observe([game]); }, stop);
++        try
++        {
++            await poll.WaitAsync(TimeSpan.FromSeconds(1), stop);
++            Assert.Equal((1, 1), (started, beats));
++            Assert.Throws<InvalidOperationException>(() => controller.Repair(() => Assert.Fail()));
++            if (mode == "dismiss") controller.Extinguish();
++            if (mode == "close") controller.Dispose();
++            if (mode == "exit") watcher.Observe([]);
++            if (mode == "disabled") settings = settings with { Auto = [] };
++            if (mode == "reused") watcher.Observe([game with { StartTicks = 99, Name = "other.exe" }]);
++        }
++        finally { finish.Set(); await tune; await poll; }
++        Assert.Equal(["-a"], _log);
++        watcher.Observe(mode is "exit" or "reused" ? [] : [game]);
++        Assert.Equal(mode == "stay" ? QuasarMood.On : QuasarMood.Off, controller.Mood);
++    }
++
++    [Fact]
++    public void Measurement_refuses_transitions_and_pending_rollback_without_running_the_load()
++    {
++        using var sensors = new SensorHub(null);
++        var knob = new Knob("a", this) { Stuck = true };
++        var engine = Engine(knob);
++        using var controller = new QuasarController(engine, new(() => []), new(sensors, new(_folder), null), () => new());
++        var attempts = 0;
++        var runs = 0;
++        void Check()
++        {
++            if (controller.Mood == QuasarMood.On) return;
++            attempts++;
++            Assert.Throws<InvalidOperationException>(() => controller.Measure(TestContext.Current.CancellationToken,
++                (_, _) => ++runs, _ => Assert.Fail()));
++        }
++        controller.Changed += Check;
++        controller.IgniteByHand();
++        controller.Extinguish();
++        controller.Changed -= Check;
++        Assert.True(engine.HasLeftovers);
++        Assert.True(attempts >= 3);
++        Assert.Equal(0, runs);
++        knob.Stuck = false;
++        engine.Recover();
++    }
++
++    [Fact]
++    public void Calibration_reports_probe_memory_and_rollback_failures_together()
++    {
++        var engine = Engine(new Knob("a", this) { Stuck = true });
++        var path = Path.Combine(_folder, "tuning.txt");
++        var memory = new Gargantua.Core.Audit.TuneMemory(path);
++        var error = Assert.Throws<AggregateException>(() => engine.Temporary("a", () => "было-a", () =>
++            memory.Run<int>(() => { File.WriteAllText(path, "changed"); throw new IOException("температура"); })));
++        Assert.Contains("температура", error.ToString());
++        Assert.Contains("tuning.txt", error.ToString());
++        Assert.Contains("не отдаёт", error.ToString());
++        Assert.True(engine.HasLeftovers);
++    }
++
+     [Fact]
+     public void A_late_tray_action_cannot_turn_hardware_back_on_after_shutdown()
+     {
+         using var sensors = new SensorHub(null);
+         var engine = Engine(new Knob("a", this));
+         var controller = new QuasarController(engine, new(() => []), new(sensors, new(_folder), null), () => new());
+         controller.Dispose();
+         controller.IgniteByHand();
+         Assert.Empty(_log);
+         Assert.False(engine.IsOn);
+diff --git a/tools/install.ps1 b/tools/install.ps1
+index 7891e51..bcee286 100644
+--- a/tools/install.ps1
++++ b/tools/install.ps1
+@@ -28,35 +28,50 @@ function Stop-Gargantua {
+     }
+     & $exe --quit
+     # Квазар перед выходом возвращает всё на место, поэтому ждём, а не убиваем.
+     for ($i = 0; $i -lt 60; $i++) {
+         if (-not (Get-Process Gargantua -ErrorAction SilentlyContinue)) { return }
+         Start-Sleep -Milliseconds 250
+     }
+     throw 'Гаргантюа ещё работает. Закройте её через значок у часов и повторите.'
+ }
+ 
+-if ($Remove) {
++function Enter-GargantuaMaintenance {
+     Stop-Gargantua
+-    $scheduler = New-Object -ComObject 'Schedule.Service'
+-    $scheduler.Connect()
+-    Remove-GargantuaFiles $state $target $links ($scheduler.GetFolder('\'))
++    $created = $false
++    $handle = [System.Threading.EventWaitHandle]::new($false, [System.Threading.EventResetMode]::ManualReset,
++        'Global\Gargantua-Owner', [ref]$created)
++    if (-not $created) {
++        $handle.Dispose()
++        throw 'Гаргантюа снова запущена или уже идёт установка.'
++    }
++    return $handle
++}
++
++if ($Remove) {
++    $owner = Enter-GargantuaMaintenance
++    try {
++        $scheduler = New-Object -ComObject 'Schedule.Service'
++        $scheduler.Connect()
++        Remove-GargantuaFiles $state $target $links ($scheduler.GetFolder('\'))
++    } finally { $owner.Dispose() }
+     Write-Host "Удалено. Записи полётов и настройки остались в $state"
+     return
+ }
+ 
+ Push-Location (Join-Path $root 'ui')
+ try {
+     Install-UiPackages
+     Invoke-Step 'Собираю интерфейс' { cmd /d /c 'npm run build' }
+ }
+ finally { Pop-Location }
+ 
+ $out = Join-Path (Join-Path $root 'src\Gargantua\bin') "publish-$([guid]::NewGuid().ToString('N'))"
+ try {
+     Invoke-Step 'Собираю программу' { dotnet publish (Join-Path $root 'src\Gargantua') -c Release -o $out --nologo }
+-    Stop-Gargantua
+-    Install-GargantuaFiles $out $target $links
++    $owner = Enter-GargantuaMaintenance
++    try { Install-GargantuaFiles $out $target $links }
++    finally { $owner.Dispose() }
+ } finally {
+     if (Test-InstallPath $out -Directory) { Remove-Item -LiteralPath $out -Recurse }
+ }
+ Write-Host "Готово: $exe"

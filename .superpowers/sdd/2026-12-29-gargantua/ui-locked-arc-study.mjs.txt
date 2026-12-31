@@ -1,0 +1,220 @@
+import {execFileSync} from 'node:child_process'
+import assert from 'node:assert/strict'
+import {mkdirSync,readFileSync} from 'node:fs'
+
+const name=process.argv[2]
+assert.match(name,/^[a-z0-9-]+$/)
+const lab='D:/AppCaches-user/Temp/opencode/live7f246/'
+const folder=lab+'contrast-study/'+name
+const idle=()=>execFileSync(lab+'ReadState/bin/Release/net10.0-windows/ReadState.exe',['idle'],{timeout:10000})
+const run=steps=>execFileSync(process.execPath,['tools/shot.mjs','9333','-',folder],{input:JSON.stringify(steps),encoding:'utf8',timeout:45000,maxBuffer:1024*1024}).trim()
+idle()
+const tabs=(await (await fetch('http://127.0.0.1:9333/json')).json()).filter(p=>p.type==='page')
+assert.equal(tabs.length,1)
+assert.equal(tabs[0].url,'about:blank')
+assert.equal(new URL(tabs[0].webSocketDebuggerUrl).host,'127.0.0.1:9333')
+mkdirSync(folder)
+
+async function prepare(kind,view,at,keys){
+  if(location.origin!=='http://localhost:5199'||window.chrome?.webview)throw Error('Mock only')
+  const load=n=>import(performance.getEntriesByType('resource').find(e=>e.name.includes('/src/lib/'+n+'.ts')).name)
+  const [{app},{director},{eat,light}]=await Promise.all([load('state.svelte'),load('director'),load('holds')])
+  const wait=n=>new Promise(r=>setTimeout(r,n))
+  const game=kind==='on'||kind==='off'
+  if(!app.ready||app.job||!app.calm||!app.scan||app.meal||app.quasar.mood!=='off')throw Error('Wrong fixture')
+  window.__pinPulse=true
+  app.preview=false
+  app.picked.clear()
+  app.cancelReview()
+  app.go(game?'quasar':'accretion')
+  if(!game) {
+    app.toggle(app.scan.findings.find(f=>f.method===(kind==='transfer'?'quarantine':'delete')),true)
+    if(kind==='confirm')app.review()
+  }
+  if(kind==='off')app.quasar={...app.quasar,mood:'on',byHand:true,since:new Date(Date.now()-43883000).toISOString()}
+  await wait(400)
+  const st=director.stage
+  if((view==='flat')!==!!document.querySelector('canvas.flat'))throw Error('Wrong mode')
+  if(st){
+    if(!st.calm)throw Error('Motion enabled')
+    const zoom=view==='far'?1.6:view==='near'?.55:1
+    st.rig.zoom(zoom)
+    if(view==='turn'){st.rig.grab();st.rig.drag(225,160,.25);st.rig.release()}
+    st.wake(3)
+    const deadline=performance.now()+12000
+    while(![st.heat,st.jets].every(s=>s.goal===Number(kind==='off')&&Math.abs(s.x-s.goal)<=.005)||Math.abs(st.rig.spin.zoom.x-zoom)>.001){
+      if(performance.now()>deadline)throw Error('Unsettled camera')
+      await wait(80)
+    }
+  }
+  await document.fonts.ready
+  await wait(550)
+  const button=document.querySelector('.hole .face:not([inert]) button:enabled')
+  if(!button||!button.contains(document.elementFromPoint(...at)))throw Error('Cannot reach button')
+  const hold=game?light:eat
+  const expected={confirm:/удалить/i,transfer:/поглотить/i,on:/зажечь/i,off:/погасить/i}
+  const label=button.getAttribute('aria-label')
+  if(!expected[kind].test(label)||hold.held||hold.share!==0)throw Error('Unexpected dial action '+label)
+  // Only delay the next tick of the pressed control in this isolated page. All progress through 74% is real.
+  const frame=window.requestAnimationFrame
+  const state=window.__dialStudy={frame,app,button,hold,wait,keys,st,mood:app.quasar.mood}
+  if(keys){
+    const list=[...document.querySelectorAll('button:enabled,input:enabled,[tabindex="0"],a[href]')].filter(e=>e.tabIndex>=0&&e.getBoundingClientRect().width>0&&!e.closest('[inert]'))
+    const i=list.indexOf(button)
+    if(i<=0)throw Error('Missing keyboard path')
+    list[i-1].focus()
+  }
+  window.requestAnimationFrame=function(fn){
+    const token=frame.call(window,t=>{
+      if(token===hold.frame&&hold.held&&hold.share>=.74){
+        state.resume=()=>frame.call(window,fn)
+        return
+      }
+      fn(t)
+    })
+    return token
+  }
+  return {kind,view,label,keys,zoom:st?.rig.spin.zoom.x??null}
+}
+
+async function checkArc(){
+  const state=window.__dialStudy
+  const {button,hold,wait,app,keys,st}=state
+  if(keys){
+    if(document.activeElement!==button||!button.matches(':focus-visible')||getComputedStyle(button).outlineStyle==='none')throw Error('Missing focus')
+    button.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}))
+  }
+  const deadline=performance.now()+4500
+  while(!state.resume&&performance.now()<deadline)await wait(30)
+  await wait(380)
+  if(!state.resume||!hold.held||hold.share<.74||hold.share>.78||!button.matches(keys?':focus-visible':':hover')||app.job||app.meal)throw Error('Missing pressed state: '+hold.share)
+  if(st){
+    if(!st.running)throw Error('Not rendering')
+    st.stop()
+    state.fixed=st.frame
+  }
+  const b=button.getBoundingClientRect(),c=document.querySelector('.hole .arc circle')
+  const a=c.getBoundingClientRect(), share=parseFloat(c.style.strokeDasharray)
+  if(Math.abs(share-hold.share)>.0001)throw Error('Rendered arc disagrees with interaction')
+  const x=b.left+b.width/2,y=b.top+b.height/2,r=a.width/2
+  if(Math.hypot(a.left+r-x,a.top+r-y)>.2)throw Error('Different centres')
+  const range=document.createRange(), walker=document.createTreeWalker(button,NodeFilter.SHOW_TEXT)
+  let max=0, lines=0
+  for(let n=walker.nextNode();n;n=walker.nextNode()){
+    if(!n.data.trim())continue
+    range.selectNodeContents(n)
+    for(const t of range.getClientRects()){
+      if(t.width<=0||t.height<=0)continue
+      max=Math.max(max,Math.hypot(Math.max(t.right-x,x-t.left),Math.max(t.bottom-y,y-t.top)))
+      lines++
+    }
+  }
+  const text=button.innerText.split('\n').join(' / ')
+  if(!lines||!text)throw Error('No text')
+  const focusR=keys?b.width/2+parseFloat(getComputedStyle(button).outlineOffset):null
+  return {text,share:+share.toFixed(3),x,y,r:+r.toFixed(2),buttonR:+(b.width/2).toFixed(2),maxTextR:+max.toFixed(2),clearance:+(r-max).toFixed(2),focusR}
+}
+async function release(){
+  const state=window.__dialStudy
+  const {app,wait,hold,frame,button,st,keys}=state
+  button.style.removeProperty('opacity')
+  if(keys){
+    if(!hold.held||document.activeElement!==button)throw Error('Lost key before release')
+    button.dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}))
+  }
+  document.querySelector('.hole .arc').style.removeProperty('visibility')
+  window.requestAnimationFrame=frame
+  if(hold.held)throw Error('Release did not cancel')
+  if(st){
+    if(st.running||st.frame!==state.fixed)throw Error('Scene changed during captures')
+    st.start()
+  }
+  state.resume()
+  await wait(850)
+  if(app.job||app.meal||app.quasar.mood!==state.mood||hold.share||hold.held||document.querySelector('.hole .arc'))throw Error('Hold did not end safely')
+  return {cancelled:true}
+}
+
+async function compare(images,metrics,clip){
+  if(location.origin!=='http://localhost:5199'||window.chrome?.webview)throw Error('Mock only')
+  const pixels=await Promise.all(images.map(async source=>{
+    const im=new Image()
+    im.src='data:image/png;base64,'+source
+    await im.decode()
+    const el=document.createElement('canvas')
+    el.width=im.width;el.height=im.height
+    const ctx=el.getContext('2d')
+    ctx.drawImage(im,0,0)
+    return ctx.getImageData(0,0,im.width,im.height).data
+  }))
+  const [normal,hidden,empty,alone,letters]=pixels
+  const {x,y,r,share,focusR}=metrics
+  const [left,top,w,h]=clip
+  const diff=(a,b,i)=>Math.max(...[0,1,2].map(n=>Math.abs(a[i+n]-b[i+n])))
+  const out=[]
+  let ink=0,outer=0
+  for(let ix=0;ix<w;ix++)for(let iy=0;iy<h;iy++){
+    const d=Math.hypot(ix+left+.5-x,iy+top+.5-y)
+    if(d>metrics.buttonR+24||diff(normal,letters,4*(iy*w+ix))<28)continue
+    ink++
+    outer=Math.max(outer,d)
+  }
+  if(ink<40)throw Error('No glyphs')
+  for(let j=1;j<Math.floor(360*share);j+=2){
+    const t=j*Math.PI/180
+    let active=0,uncovered=0
+    for(let d=-2;d<=2;d+=.25){
+      const ox=Math.floor(x-left+(r+d)*Math.sin(t)),oy=Math.floor(y-top-(r+d)*Math.cos(t))
+      if(ox<0||ox>=w||oy<0||oy>=h)throw Error('Bad capture')
+      const i=4*(oy*w+ox)
+      active=Math.max(active,diff(normal,hidden,i))
+      uncovered=Math.max(uncovered,diff(alone,empty,i))
+    }
+    out.push({active,uncovered})
+  }
+  const clear=out.filter(x=>x.uncovered>=48)
+  const lost=clear.filter(x=>x.active<.5*x.uncovered)
+  const faint=out.filter(x=>x.active<26)
+  return {ink,inkClearance:+(r-outer).toFixed(2),focusClearance:focusR?+(focusR-outer).toFixed(2):null,angles:out.length,measurable:clear.length,dampedByFace:lost.length,faint:faint.length}
+}
+
+const quick=process.argv.includes('--quick')
+const keys=process.argv.includes('--keys')
+const media=[{name:'prefers-reduced-motion',value:'reduce'}]
+const cases=quick?[['confirm','far'],['transfer','far'],['off','far'],['off','regular']]:['far','regular','near','turn','flat'].flatMap(view=>['confirm','transfer','on','off'].map(kind=>[kind,view]))
+const reports=[]
+for(const [kind,view] of cases){
+  idle()
+  const key=kind+'-'+view
+  const flat=view==='flat',game=['on','off'].includes(kind)
+  const before=`const original=window.setInterval;window.setInterval=function(fn,n,...args){return original(n===1000&&typeof fn==='function'?function(...p){if(!window.__pinPulse)return fn.apply(this,p)}:fn,n,...args)};`+(flat?`const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,...a){return t.startsWith('webgl')?null:get.call(this,t,...a)}`:'')
+  const at=[292,game&&!flat?339:346]
+  const clip=[at[0]-244,at[1]-244,488,488,1]
+  const props=['pressed','hidden','empty','alone','letters']
+  const shots=props.map(p=>key+'-'+p+'.png')
+  const go=`http://localhost:5199/?with=scan&speed=40&k=${Date.now()}#accretion`
+  const hide=(selector,on,index)=>({eval:`void (document.querySelector('${selector}').style.visibility='${on?'hidden':'visible'}')`,wait:70,shot:shots[index],clip})
+  try{
+    const text=run([{size:[1084,692],media,go,before,wait:1800},
+      {move:[6,6],eval:`(${prepare})('${kind}','${view}',${JSON.stringify(at)},${keys})`},
+      {...(keys?{key:'Tab',vk:9}:{move:at}),wait:680,shot:key+(keys?'-focus.png':'-hover.png'),clip},
+      {press:keys?null:at,eval:`(${checkArc})()`,shot:shots[0],clip},
+      {eval:`void (__dialStudy.button.style.webkitTextFillColor='transparent')`,wait:70,shot:shots[4],clip},
+      {eval:`void __dialStudy.button.style.removeProperty('-webkit-text-fill-color')`},
+      hide('.hole .arc',true,1),
+      {eval:`void (__dialStudy.button.style.opacity='0')`,wait:70,shot:shots[2],clip},
+      hide('.hole .arc',false,3),
+      {release:keys?null:at,eval:`(${release})()`}])
+    assert.doesNotMatch(text,/\[(исключение|ошибка eval|error|warning)\]|снимок не удался/)
+    const [set,geometry,cancel]=text.split('\n').map(s=>JSON.parse(s))
+    assert.equal(cancel.cancelled,true)
+    const images=shots.map(file=>readFileSync(folder+'/'+file).toString('base64'))
+    const pixels=JSON.parse(run([{eval:`(${compare})(...${JSON.stringify([images,geometry,clip])})`}]))
+    const report={...set,...geometry,...pixels,...cancel}
+    console.log(JSON.stringify(report))
+    reports.push(report)
+  }finally{run([{media:[],go:'about:blank'}])}
+}
+const suspect=reports.filter(x=>x.inkClearance<1||keys&&x.focusClearance<1||x.dampedByFace>x.measurable*.10||x.faint>x.angles*.25)
+console.log(`Checked ${reports.length} holds, ${suspect.length} for inspection.`)
+if(suspect.length)process.exitCode=1

@@ -1,0 +1,5 @@
+﻿Games: 9, in session: none, pending hardware change: False, running Gargantua: 1.
+{"variant":"normal","samples":445,"stroke":"rgb(244, 239, 230)","focus":"rgb(255, 154, 60)","checks":61,"issues":[],"passed":true}
+{"variant":"arc","samples":444,"stroke":"rgba(205, 157, 12, 0)","focus":"rgb(255, 154, 60)","checks":61,"issues":["Удалить, far=false: нет видимого промежуточного прогресса","Таймер, far=false: нет видимого промежуточного прогресса","Удалить, far=true: нет видимого промежуточного прогресса","Таймер, far=true: нет видимого промежуточного прогресса"],"passed":true}
+{"variant":"focus","samples":446,"stroke":"rgb(244, 239, 230)","focus":"rgba(205, 157, 12, 0)","checks":61,"issues":["Удалить, far=false: фокус rgba(205, 157, 12, 0), 44.0 px, знаки до 24.2 px","Таймер, far=false: фокус rgba(205, 157, 12, 0), 89.6 px, знаки до 73.0 px","Удалить, far=true: фокус rgba(205, 157, 12, 0), 44.0 px, знаки до 23.6 px","Таймер, far=true: фокус rgba(205, 157, 12, 0), 56.6 px, знаки до 47.4 px"],"passed":true}
+Passed 3/3, with each invisible stroke expected to fail in all four holds.

@@ -1,0 +1,110 @@
+using System.Reflection;
+using Gargantua.Core;
+using Gargantua.Core.Devour;
+using Gargantua.Core.Junk;
+using Gargantua.Core.Platform;
+
+const string parent = @"D:\AppCaches-user\Temp\gargantua-tests";
+const string bin = @"D:\AppCaches-user\Temp\opencode\live7f246\DirectoryProgress\bin\Release\net10.0-windows\";
+if (AppContext.BaseDirectory != bin || Path.Combine(Path.GetTempPath(), "gargantua-tests") != parent) return 3;
+foreach (var location in new[] { parent, bin })
+    for (var dir = new DirectoryInfo(location); dir != null; dir = dir.Parent)
+        if (!dir.Exists || dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return 4;
+var version = typeof(Quarantine).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+if (args.Length != 1 || args[0].Length != 40 || version != "1.0.0+" + args[0]) return 5;
+Console.WriteLine($"Core {version}");
+var failed = 0;
+var count = 0;
+foreach (var extra in new[] { "none", "folders", "zero" })
+foreach (var restore in new[] { false, true })
+{
+    var root = Path.Combine(parent, "progress-" + Guid.NewGuid().ToString("N"));
+    Require(!Directory.Exists(root) && !File.Exists(root), "test directory exists");
+    FolderRights.Seal(root);
+    Home.Folder = Path.Combine(root, "state");
+    var vault = Path.Combine(root, "vault");
+    var source = Path.Combine(root, "Папка");
+    Directory.CreateDirectory(source);
+    var original = Path.Combine(source, "held.bin");
+    using (var file = new FileStream(original, FileMode.CreateNew, FileAccess.Write, FileShare.None)) file.WriteByte(47);
+    if (extra == "folders") Directory.CreateDirectory(Path.Combine(source, "empty", "child"));
+    if (extra == "zero") new FileStream(Path.Combine(source, "zero.bin"), FileMode.CreateNew, FileAccess.Write, FileShare.None).Dispose();
+    int files = extra == "zero" ? 2 : 1;
+    var shot = FileTree.Inspect(source, default, verifyStreams: true);
+    Require(PathGuard.Allows(source) && shot.Count == (extra == "folders" ? 4 : files + 1), "initial snapshot");
+    var target = new Target(source, true, 1, files, 1, 0) { Snapshot = shot };
+    var q = new Quarantine(Home.Folder, DateTime.UtcNow, vault);
+    var finding = new Finding {
+        Kind = "test", Title = "Проверка подкаталогов", Family = Family.Drafts, Tier = Tier.Orbit,
+        Why = "", After = "", Facts = [], Method = Method.Quarantine, Anchor = source, Targets = [target], Confidence = 1, Files = files, Bytes = 1
+    };
+    var batch = q.Swallow(finding, out var saved);
+    Require(saved.Files == files && saved.SkippedCount == 0 && !batch.Pending && !Directory.Exists(source), "transfer");
+    var location = batch.Items.Single().At;
+    Require(location.StartsWith(vault + "\\", StringComparison.Ordinal) && Directory.Exists(location), "wrong destination");
+    var held = Path.Combine(location, "held.bin");
+    var id = shot["held.bin"].Id;
+    CheckFile(held, id);
+    var calls = 0;
+    Tally first;
+    using (var handle = new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.Read))
+    {
+        first = q.Purge(batch.Id, (_, _) => ++calls, revision: batch.Revision);
+        Require(handle.Length == 1 && handle.ReadByte() == 47 && first.SkippedCount == 1 && first.Skipped.Single().Path == held, "isolation of sharing violation");
+    }
+    CheckFile(held, id);
+    var records = Path.Combine(Home.Folder, "quarantine");
+    var current = FileTree.Inspect(location, default, verifyStreams: true);
+    Require(current.Count == 2 && current[""].Id == shot[""].Id && current["held.bin"].Id == id, "unexpected residue");
+    Require(Directory.GetFiles(records).Length == 2 && first.Bytes == 0 && first.Files == files - 1 && calls == first.Files, "counts or record copies");
+    var next = new Quarantine(Home.Folder, vault: vault);
+    var again = next.List(() => throw new InvalidDataException("manifest mismatch")).Single();
+    Require(again.Id == batch.Id && again.Revision.Length > 0, "missing record");
+    var partial = extra != "none";
+    var ok = again.Partial == partial;
+    Console.Write($"extra={extra} firstFiles={first.Files} bytes={first.Bytes} firstSkips={first.SkippedCount} remaining={current.Count - 1} partial={again.Partial} expected={partial}");
+    if (restore)
+    {
+        var back = next.Restore(again.Id, again.Revision);
+        Console.WriteLine($" returned={back.Returned} warnings={back.Failed.Count}");
+        ok &= back.Returned == 1 && back.Failed.Count == (partial ? 1 : 0) && !Directory.Exists(location);
+        CheckFile(original, id);
+    }
+    else
+    {
+        var result = next.Purge(again.Id, revision: again.Revision);
+        Console.WriteLine($" retryFiles={result.Files} retryBytes={result.Bytes} retrySkips={result.SkippedCount}");
+        ok &= result.Files == 1 && result.Bytes == 1 && result.SkippedCount == 0 && !Directory.Exists(location);
+        if (next.List().SingleOrDefault() is { } left)
+        {
+            CheckFile(held, id);
+            Require(next.Restore(left.Id, left.Revision).Returned == 1, "could not restore after failed retry");
+        }
+    }
+    if (Directory.Exists(source))
+    {
+        CheckFile(original, id);
+        File.Delete(original);
+        Directory.Delete(source);
+    }
+    Require(next.List().Count == 0 && !Directory.Exists(location), "records retained");
+    var log = Path.Combine(Home.Folder, "log.txt");
+    Require(!FileTree.Inspect(log, default)[""].Link && File.ReadAllText(log).Contains(batch.Id), "sample log");
+    File.Delete(log);
+    Directory.Delete(records);
+    Directory.Delete(Home.Folder);
+    Directory.Delete(vault);
+    Directory.Delete(root);
+    Require(!Directory.Exists(root), "sample remained");
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {Path.GetFileName(root)} cleaned");
+    if (!ok) failed++;
+    count++;
+}
+Console.WriteLine($"Passed {count - failed}/{count}, no sample directories retained.");
+return failed == 0 ? 0 : 1;
+
+static void Require(bool ok, string error) { if (!ok) throw new InvalidDataException(error); }
+static void CheckFile(string path, ulong id) {
+    var stamp = FileTree.Inspect(path, default, verifyStreams: true)[""];
+    Require(stamp.Id == id && stamp is { Link: false, Size: 1 } && File.ReadAllBytes(path)[0] == 47, "unexpected survivor");
+}

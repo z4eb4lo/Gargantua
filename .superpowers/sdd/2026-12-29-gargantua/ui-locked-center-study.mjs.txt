@@ -1,0 +1,80 @@
+import {execFileSync} from 'node:child_process'
+import assert from 'node:assert/strict'
+
+const idle=()=>execFileSync('D:\\AppCaches-user\\Temp\\opencode\\live7f246\\ReadState\\bin\\Release\\net10.0-windows\\ReadState.exe',['idle'],{timeout:10000})
+idle()
+const tabs=(await (await fetch('http://127.0.0.1:9333/json')).json()).filter(p=>p.type==='page')
+assert.equal(tabs.length,1)
+assert.equal(tabs[0].url,'about:blank')
+const runName=process.argv[2]
+assert.match(runName,/^[a-z0-9-]+$/)
+const folder='D:\\AppCaches-user\\Temp\\opencode\\live7f246\\contrast-study\\'+runName
+const run=steps=>execFileSync(process.execPath,['tools/shot.mjs','9333','-',folder],{input:JSON.stringify(steps),encoding:'utf8',timeout:42000}).trim()
+async function examine(state) {
+  if(location.origin!=='http://localhost:5199'||window.chrome?.webview)throw Error('Mock only')
+  const {app}=await import(performance.getEntriesByType('resource').find(e=>e.name.includes('/src/lib/state.svelte.ts')).name)
+  if(!app.ready||app.job||!app.scan||app.section!=='accretion'||!app.calm)throw Error('Missing fixture')
+  app.preview=false
+  app.quarantineIncomplete=state==='unreadable'
+  app.cancelReview()
+  app.picked.clear()
+  const item=k=>app.scan.findings.find(f=>f.method===k)
+  if (state==='preview')app.preview=true
+  if (state==='transfer')app.toggle(item('quarantine'),true)
+  if (state==='review'||state==='confirm')app.toggle(item('delete'),true)
+  if (state==='confirm')app.review()
+  await new Promise(resolve=>setTimeout(resolve,300))
+  const e=document.querySelector('.hole .face:not([inert])')
+  const box=e.getBoundingClientRect()
+  const x=box.left+box.width/2,y=box.top+box.height/2,r=box.width/2
+  const rows=[],range=document.createRange(),walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT)
+  let worst=0,overflow=0
+  for(let n=walker.nextNode();n;n=walker.nextNode()){
+    if(!n.data.trim())continue
+    range.selectNodeContents(n)
+    for(const rect of range.getClientRects()){
+      if(rect.width<=0||rect.height<=0)continue
+      const dx=Math.max(x-rect.left,rect.right-x),dy=Math.max(y-rect.top,rect.bottom-y)
+      const extent=Math.hypot(dx,dy)/r
+      worst=Math.max(worst,extent)
+      overflow=Math.max(overflow,dx-r)
+      rows.push(Math.round(rect.top))
+    }
+  }
+  const lines=new Set(rows).size
+  const text=e.innerText.split('\n').join(' / ')
+  const btn=e.querySelector('button')
+  const expected=['review','confirm','unreadable','transfer'].includes(state)
+  const issues=[]
+  if(!text||!lines)issues.push('missing text')
+  if(!!btn!==expected||btn?.disabled)issues.push('unexpected control')
+  if(overflow>1)issues.push('horizontal overflow')
+  if(worst>1.06)issues.push('outside circle')
+  if(state==='empty'&&lines>2)issues.push('three lines')
+  return {size:[innerWidth,innerHeight],state,text,lines,r:+r.toFixed(1),worst:+worst.toFixed(2),overflow:+overflow.toFixed(2),issues}
+}
+let cases=0,failures=0
+const flat=process.argv.includes('--flat'),short=process.argv.includes('--short')
+const before=flat?`const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,...a){return t.startsWith('webgl')?null:get.call(this,t,...a)}`:undefined
+const sizes=[[1084,692],[1100,700],[1084,1300],[1260,768],[1401,820],[1704,1032],[2560,1440]]
+for(const size of short?sizes.slice(0,2):sizes){
+  idle()
+  const [w,h]=size
+  const steps=[{size,media:[{name:'prefers-reduced-motion',value:'reduce'}],go:`http://localhost:5199/?with=scan&speed=40&k=${Date.now()}#accretion`,before,wait:1650}]
+  const cx=(w-Math.min(720,Math.max(500,w*.37)))/2
+  const states=['empty','transfer','review','confirm','unreadable','preview']
+  for(const name of states)steps.push({eval:`(${examine})('${name}')`,shot:`${w}x${h}-${name}.png`,clip:[Math.round(cx)-170,h/2-160,340,320,1]})
+  try{
+    const text=run([...steps,{media:[],go:'about:blank'}])
+    assert.doesNotMatch(text,/\[(исключение|ошибка eval|error|warning)\]|снимок не удался/)
+    const rows=text.split('\n').map(s=>JSON.parse(s))
+    assert.equal(rows.length,states.length)
+    for(const row of rows){
+      cases++
+      if(row.issues.length)failures++
+      console.log(JSON.stringify(row))
+    }
+  }finally{run([{media:[],go:'about:blank'}])}
+}
+console.log(`Mode ${flat?'flat':'3d'}, ${cases} checks, ${failures} for inspection.`)
+if(failures)process.exitCode=1
