@@ -1,0 +1,5 @@
+448ca87ca696699ab076caf899dcc0d7618d1b70
+UTC: 2026-12-31T07:08:11.1722023Z
+Root: C:\Users\user\Gargantua
+Base: 34b199385887fc240e812a9cffacb128ae02a45b
+Destination: C:\Users\user\Gargantua\bin\release-a01f93f
