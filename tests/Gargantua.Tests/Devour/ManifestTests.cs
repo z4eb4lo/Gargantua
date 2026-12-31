@@ -279,6 +279,72 @@ public class ManifestTests : OnDisk
         Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Repeated_partial_purge_invalidates_both_commands_before_logging(bool interrupt)
+    {
+        Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");
+        foreach (var name in new[] { "one", "two", "three" }) Put(@"tree\" + name, name);
+        var b = Q.Swallow(Of(Method.Quarantine, Aim("tree")), out _, stop: Stop);
+        var root = Assert.Single(b.Items).At;
+        using var last = File.Open(Path.Combine(root, "three"), FileMode.Open, FileAccess.Read, FileShare.Read);
+        using (File.Open(Path.Combine(root, "two"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Equal(1, Q.Purge(b.Id, stop: Stop).Files);
+        var first = Assert.Single(Q.List());
+        Assert.True(first.Partial);
+        if (interrupt)
+            Assert.Throws<OperationCanceledException>(() => Q.Purge(b.Id, (_, _) => throw new OperationCanceledException(Stop), Stop, first.Revision));
+        else Assert.Equal(1, Q.Purge(b.Id, stop: Stop, revision: first.Revision).Files);
+        last.Dispose();
+        var second = Assert.Single(Q.List());
+        Assert.True(second.Partial);
+        Assert.Single(Directory.GetFiles(root));
+        var data = File.ReadAllBytes(Record(b));
+        int Starts() => File.ReadAllLines(Gargantua.Core.Home.At("log.txt")).Count(s => s.Contains(b.Id));
+        var starts = Starts();
+        Assert.True(starts >= 3);
+        Assert.Contains("изменилась", Assert.Single(Q.Purge(b.Id, stop: Stop, revision: first.Revision).Skipped).Reason);
+        Assert.Contains("изменилась", Assert.Single(Q.Restore(b.Id, first.Revision).Failed).Reason);
+        Assert.Equal(starts, Starts());
+        Assert.NotEqual(first.Revision, second.Revision);
+        Assert.Equal(data, File.ReadAllBytes(Record(b)));
+        Assert.Equal(data, File.ReadAllBytes(Record(b) + ".bak"));
+        Assert.Equal(1, Q.Purge(b.Id, stop: Stop, revision: second.Revision).Files);
+        Assert.Empty(Q.List());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Long_alternatives_survive_conflicts_and_replay(bool extension)
+    {
+        var name = extension ? "я." + new string('ю', 253) : new string('я', 235) + "\U00010400" + new string('б', 14) + ".bin";
+        Put(name, "draft");
+        Put("other", "x");
+        var b = Q.Swallow(Of(Method.Quarantine, Aim(name), Aim("other")), out _, stop: Stop);
+        File.Move(Record(b), Record(b) + ".new");
+        Put(name, "keep");
+        using (File.Open(b.Items[1].At, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            for (var i = 1; i <= 3; i++)
+            {
+                var result = Q.Restore(b.Id);
+                Assert.Equal(1, result.Renamed);
+                var path = result.FirstRename!;
+                Assert.InRange(Path.GetFileName(path).Length, 1, 255);
+                Assert.DoesNotContain('\uFFFD', path);
+                Assert.Equal("draft", File.ReadAllText(path));
+                if (i == 3) break;
+                File.Move(path, b.Items[0].At);
+                File.WriteAllText(path, "keep");
+            }
+        }
+        Assert.Empty(Q.Restore(b.Id).Failed);
+        Assert.Empty(Q.List());
+        Assert.Equal(3, Directory.GetFiles(Path.GetDirectoryName(At(name))!).Count(p => File.ReadAllText(p) == "keep"));
+    }
+
     (Batch Batch, string Folder, string[] Left) InterruptTree()
     {
         Assert.SkipUnless(Environment.IsPrivilegedProcess, "нужны права администратора для проверки записи NTFS");

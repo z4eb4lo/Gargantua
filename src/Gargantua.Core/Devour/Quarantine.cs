@@ -19,6 +19,8 @@ public sealed record Batch(string Id, string Kind, string Title, DateTime At, Da
 {
     public bool Pending { get; init; }
     public bool Partial { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal Guid PurgeAttempt { get; init; }
     [JsonIgnore] public string Revision { get; internal init; } = "";
 }
 
@@ -315,10 +317,21 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         }
         if (Exists(item.From) && Returned(item.From)) return true;
         // При занятом исходном имени возврат мог завершиться под соседним именем до записи новой описи.
-        var (dir, prefix, ext) = Alternate(item.From);
-        return Directory.EnumerateFileSystemEntries(dir, "*", FileTree.Everything).Any(path =>
-            Path.GetFileName(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
-            path.EndsWith(")" + ext, StringComparison.OrdinalIgnoreCase) && Returned(path));
+        foreach (var path in Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(item.From)!, "*", FileTree.Everything))
+        {
+            var name = Path.GetFileName(path);
+            for (var start = 0; (start = name.IndexOf(Marker, start, StringComparison.OrdinalIgnoreCase)) >= 0;)
+            {
+                start += Marker.Length;
+                var end = name.IndexOf(')', start);
+                if (end < 0) break;
+                var number = 1;
+                if (end != start && !int.TryParse(name[start..end], out number)) continue;
+                if (number > 0 && name.Equals(Alternate(item.From, number), StringComparison.OrdinalIgnoreCase) && Returned(path))
+                    return true;
+            }
+        }
+        return false;
     }
 
     static bool SameObject(FileStamp was, FileStamp now) => was.Volume == now.Volume && was.Id == now.Id && was.Link == now.Link;
@@ -366,7 +379,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             var gone = new HashSet<string>();
             var remover = new Remover(default, onGone, stop);
             // Если питание пропало между двумя файлами, восстановление не обещает вернуть всё.
-            var marked = Save(batch with { Partial = true });
+            var marked = Save(batch with { Partial = true, PurgeAttempt = Guid.NewGuid() });
             try
             {
                 foreach (var item in batch.Items)
@@ -396,7 +409,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             {
                 var left = batch.Items.Where(i => !gone.Contains(i.At)).ToArray();
                 var partial = batch.Partial || total.Files > 0 || remover.RemovedDirectory;
-                if (Finish(marked, Remaining(batch, left) with { Partial = partial }) is null) total.Skip(id, Changed);
+                if (Finish(marked, Remaining(marked, left) with { Partial = partial }) is null) total.Skip(id, Changed);
             }
             return total;
         }
@@ -497,15 +510,25 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
 
     static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
 
-    static (string Dir, string Prefix, string Ext) Alternate(string path) =>
-        (Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + " (из карантина", Path.GetExtension(path));
+    const string Marker = " (из карантина";
+
+    static string Alternate(string path, int number)
+    {
+        static string Fit(string text, int limit) => text.Length <= limit ? text :
+            text[..(char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit)];
+
+        var suffix = number == 1 ? Marker + ")" : $"{Marker} {number})";
+        var available = 255 - suffix.Length;
+        var ext = Fit(Path.GetExtension(path), available - 2);
+        return Fit(Path.GetFileNameWithoutExtension(path), available - ext.Length) + suffix + ext;
+    }
 
     static string FreeName(string path)
     {
-        var (dir, prefix, ext) = Alternate(path);
+        var dir = Path.GetDirectoryName(path)!;
         for (var i = 1; ; i++)
         {
-            var next = Path.Combine(dir, $"{prefix}{(i > 1 ? $" {i}" : "")}){ext}");
+            var next = Path.Combine(dir, Alternate(path, i));
             if (!Exists(next)) return next;
         }
     }
