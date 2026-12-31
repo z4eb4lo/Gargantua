@@ -197,13 +197,18 @@ public sealed class Agent : IDisposable
     // Предварительный замер относится только к первому осмотру. Дальше режим питания и экран могут измениться.
     public MachineFacts Facts() => MachineReader.Read(Gpu, Library(), Interlocked.Exchange(ref _quiet, null));
 
-    public Measurement Measure(Action<string, double> report) => Alone("замеры", stop =>
+    internal Func<bool, Action<string, double>, CancellationToken, Measurement> RunBench { get; init; } = Bench.Run;
+
+    public IReadOnlyList<Measurement> Measure(Action<string, double> report, bool preview = false) => Alone("замеры", stop =>
     {
-        if (Watcher.Now is not null) throw new InvalidOperationException("Перед замером закройте игру");
-        var m = Bench.Run(Quasar.Mood == QuasarMood.On, report, stop);
-        stop.ThrowIfCancellationRequested();
-        Measurements.Add(m);
-        return m;
+        var save = !preview && _standIn is null && Settings.Error is null;
+        var result = Quasar.Measure(stop, (on, token) => RunBench(on, report, token), m =>
+        {
+            save = save && Settings.Error is null;
+            if (save) Measurements.Add(m);
+            else BenchStore.Validate(m);
+        });
+        return save ? Measurements.List() : (IReadOnlyList<Measurement>)[result, .. Measurements.List()];
     });
 
     public LatencyReport Xray(int seconds, Action<LatencyReport> report) => Alone("рентген задержек", stop => LatencyXray.Run(seconds, report, stop));
@@ -218,18 +223,12 @@ public sealed class Agent : IDisposable
         if (Watcher.Now is not null) throw new InvalidOperationException("Перед калибровкой закройте игру");
         var memory = new TuneMemory(Home.At("tuning.txt"));
         using var rig = new GpuRig(Gpu);
-        var result = Quasar.Engine.Temporary("gpu-clocks", () => GpuClocksStage.Capture(Gpu), () =>
-        {
-            try
+        var result = Quasar.Calibrate("gpu-clocks", () => GpuClocksStage.Capture(Gpu), () =>
+            memory.Run(() => new Tuner(rig, memory.Limits).Run(s =>
             {
-                return new Tuner(rig, memory.Limits).Run(s =>
-                {
-                    if (s.Ok is null) memory.Trying(s.Core, s.Memory);
-                    report(s);
-                }, stop);
-            }
-            finally { memory.Survived(); }
-        });
+                if (s.Ok is null) memory.Trying(s.Core, s.Memory);
+                report(s);
+            }, stop)));
         Change(s =>
         {
             stop.ThrowIfCancellationRequested();

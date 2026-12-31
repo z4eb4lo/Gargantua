@@ -40,6 +40,23 @@ public sealed class TuneMemory
     public void Trying(int core, int memory) => Save($"{Previous} {core} {memory}");
     public void Survived() => Save(Limits is { FrozeAtCore: 0, FrozeAtMemory: 0 } ? null : Previous);
 
+    public T Run<T>(Func<T> probe)
+    {
+        Exception? failure = null;
+        try { return probe(); }
+        catch (Exception e) { failure = e; throw; }
+        finally
+        {
+            try { Survived(); }
+            catch (Exception e) when (failure != null)
+            {
+                var combined = new AggregateException("Сбой пробы и обновления tuning.txt", failure, e);
+                Log.Write(combined.ToString());
+                throw combined;
+            }
+        }
+    }
+
     void Save(string? note)
     {
         if (!StateFile.Matches(_path, _saved)) throw new InvalidOperationException("Файл tuning.txt изменился во время калибровки. Проверьте его перед повторной попыткой.");

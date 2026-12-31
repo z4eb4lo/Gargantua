@@ -93,7 +93,7 @@ public sealed class Bridge : IDisposable
             ["machine"] = _ => Machine(),
             ["repair"] = x => { agent.Repair(Text(x, "id"), false); return Machine(); },
             ["unrepair"] = x => { agent.Repair(Text(x, "id"), true); return Machine(); },
-            ["bench"] = _ => { agent.Measure((stage, fraction) => Event("bench", new { stage, fraction })); return agent.Measurements.List(); },
+            ["bench"] = _ => agent.Measure((stage, fraction) => Event("bench", new { stage, fraction }), _preview),
             ["tune"] = _ => { var r = agent.Tune(s => Event("tune", s)); return new { Result = r, agent.Settings }; },
             ["xray"] = x => agent.Xray(x.GetProperty("seconds").GetInt32(), r => Event("xray", Show(r))) is var r ? Show(r) : null,
             ["sessions"] = _ => agent.Sessions.List(),

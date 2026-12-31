@@ -16,6 +16,7 @@ public sealed class QuasarController : IDisposable
     readonly Lock _gate = new();
     long _lastTick;
     Running? _retry;
+    CancellationTokenSource? _measurement;
     bool _repairing;
     bool _closing;
 
@@ -70,7 +71,7 @@ public sealed class QuasarController : IDisposable
     {
         lock (_gate)
         {
-            if (_closing || _repairing || Mood != QuasarMood.Off || _lastTick != 0 && Environment.TickCount64 - _lastTick < TickEvery.TotalMilliseconds) return;
+            if (_closing || _repairing || _measurement != null || Mood != QuasarMood.Off || _lastTick != 0 && Environment.TickCount64 - _lastTick < TickEvery.TotalMilliseconds) return;
             if (_engine.Tick()) _lastTick = Environment.TickCount64;
             else if (_retry is null) return;
             if (_retry is { } pending && !_engine.HasLeftovers)
@@ -85,18 +86,54 @@ public sealed class QuasarController : IDisposable
     public void IgniteByHand() => Ignite(_watcher.Now, byHand: true);
 
     // Наблюдатель продолжает видеть выход и смену игры, пока драйвер завершает запись.
-    public void Repair(Action work)
+    public void Repair(Action work) => Configure(() => { work(); return true; });
+
+    public T Calibrate<T>(string stage, Func<string> capture, Func<T> work) =>
+        Configure(() => _engine.Temporary(stage, capture, work));
+
+    T Configure<T>(Func<T> work)
     {
         lock (_gate)
         {
-            if (_closing || _repairing || Mood != QuasarMood.Off || _engine.HasLeftovers)
+            if (_closing || _repairing || _measurement != null || Mood != QuasarMood.Off || _engine.HasLeftovers)
                 throw new InvalidOperationException("Сначала погасите квазар и дождитесь возврата настроек");
             if (_watcher.Now is not null) throw new InvalidOperationException("Перед настройкой железа закройте игру");
             if (_engine.JournalError is { } error) throw new InvalidOperationException(error);
             _repairing = true;
         }
-        try { work(); }
+        try { return work(); }
         finally { lock (_gate) _repairing = false; }
+    }
+
+    public T Measure<T>(CancellationToken stop, Func<bool, CancellationToken, T> run, Action<T> commit)
+    {
+        using var load = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        const string busy = "Дождитесь завершения переключения квазара и возврата настроек";
+        if (!_gate.TryEnter()) throw new InvalidOperationException(busy);
+        bool on;
+        try
+        {
+            if (_closing || _repairing || _measurement != null || Mood is not (QuasarMood.On or QuasarMood.Off)
+                || _engine.HasLeftovers || _engine.JournalError != null) throw new InvalidOperationException(busy);
+            if (_watcher.Now != null) throw new InvalidOperationException("Перед замером закройте игру");
+            on = Mood == QuasarMood.On;
+            _measurement = load;
+        }
+        finally { _gate.Exit(); }
+        try
+        {
+            var result = run(on, load.Token);
+            // Смена режима отменяет именно этот замер, даже если режим успел вернуться.
+            lock (_gate)
+            {
+                load.Token.ThrowIfCancellationRequested();
+                if (_closing || _watcher.Now != null || _engine.HasLeftovers || _engine.JournalError != null)
+                    throw new InvalidOperationException(busy);
+                commit(result);
+            }
+            return result;
+        }
+        finally { lock (_gate) _measurement = null; }
     }
 
     void Ignite(Running? game, bool byHand)
@@ -110,6 +147,7 @@ public sealed class QuasarController : IDisposable
                 return;
             }
             _retry = null;
+            _measurement?.Cancel();
             Mood = QuasarMood.Igniting;
             ByHand = byHand;
             Changed?.Invoke();
@@ -131,6 +169,7 @@ public sealed class QuasarController : IDisposable
         {
             _retry = null;
             if (Mood == QuasarMood.Off) return;
+            _measurement?.Cancel();
             Mood = QuasarMood.Extinguishing;
             Changed?.Invoke();
             _engine.Extinguish();

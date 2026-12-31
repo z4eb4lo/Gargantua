@@ -104,6 +104,92 @@ public sealed class QuasarEngineTests : IDisposable
         Assert.Equal(["+a", "-a", "+a", "-a"], _log);
     }
 
+    [Theory]
+    [InlineData("exit")]
+    [InlineData("stay")]
+    [InlineData("disabled")]
+    [InlineData("reused")]
+    [InlineData("dismiss")]
+    [InlineData("close")]
+    public async Task Calibration_defers_game_until_another_observation(string mode)
+    {
+        using var sensors = new SensorHub(null);
+        var watcher = new GameWatcher(() => [Genshin]);
+        var settings = new QuasarSettings { Record = false };
+        var engine = Engine(new Knob("a", this));
+        using var controller = new QuasarController(engine, watcher, new(sensors, new(_folder), null), () => settings);
+        using ManualResetEventSlim busy = new(), finish = new();
+        var stop = TestContext.Current.CancellationToken;
+        var tune = Task.Run(() => controller.Calibrate("a", () => "было-a", () =>
+        {
+            busy.Set();
+            if (!finish.Wait(TimeSpan.FromSeconds(6), stop)) throw new TimeoutException();
+            return 0;
+        }), stop);
+        Assert.True(busy.Wait(TimeSpan.FromSeconds(2), stop));
+        int started = 0, beats = 0;
+        watcher.Started += _ => started++;
+        watcher.Beat += () => beats++;
+        ProcessInfo game = new(123, 1, "GenshinImpact.exe", 0, 0, 0, 1, 1, WindowsSession.Id, @"E:\Genshin\GenshinImpact.exe");
+        var poll = Task.Run(() => { watcher.Observe([game]); watcher.Observe([game]); }, stop);
+        try
+        {
+            await poll.WaitAsync(TimeSpan.FromSeconds(1), stop);
+            Assert.Equal((1, 1), (started, beats));
+            Assert.Throws<InvalidOperationException>(() => controller.Repair(() => Assert.Fail()));
+            if (mode == "dismiss") controller.Extinguish();
+            if (mode == "close") controller.Dispose();
+            if (mode == "exit") watcher.Observe([]);
+            if (mode == "disabled") settings = settings with { Auto = [] };
+            if (mode == "reused") watcher.Observe([game with { StartTicks = 99, Name = "other.exe" }]);
+        }
+        finally { finish.Set(); await tune; await poll; }
+        Assert.Equal(["-a"], _log);
+        watcher.Observe(mode is "exit" or "reused" ? [] : [game]);
+        Assert.Equal(mode == "stay" ? QuasarMood.On : QuasarMood.Off, controller.Mood);
+    }
+
+    [Fact]
+    public void Measurement_refuses_transitions_and_pending_rollback_without_running_the_load()
+    {
+        using var sensors = new SensorHub(null);
+        var knob = new Knob("a", this) { Stuck = true };
+        var engine = Engine(knob);
+        using var controller = new QuasarController(engine, new(() => []), new(sensors, new(_folder), null), () => new());
+        var attempts = 0;
+        var runs = 0;
+        void Check()
+        {
+            if (controller.Mood == QuasarMood.On) return;
+            attempts++;
+            Assert.Throws<InvalidOperationException>(() => controller.Measure(TestContext.Current.CancellationToken,
+                (_, _) => ++runs, _ => Assert.Fail()));
+        }
+        controller.Changed += Check;
+        controller.IgniteByHand();
+        controller.Extinguish();
+        controller.Changed -= Check;
+        Assert.True(engine.HasLeftovers);
+        Assert.True(attempts >= 3);
+        Assert.Equal(0, runs);
+        knob.Stuck = false;
+        engine.Recover();
+    }
+
+    [Fact]
+    public void Calibration_reports_probe_memory_and_rollback_failures_together()
+    {
+        var engine = Engine(new Knob("a", this) { Stuck = true });
+        var path = Path.Combine(_folder, "tuning.txt");
+        var memory = new Gargantua.Core.Audit.TuneMemory(path);
+        var error = Assert.Throws<AggregateException>(() => engine.Temporary("a", () => "было-a", () =>
+            memory.Run<int>(() => { File.WriteAllText(path, "changed"); throw new IOException("температура"); })));
+        Assert.Contains("температура", error.ToString());
+        Assert.Contains("tuning.txt", error.ToString());
+        Assert.Contains("не отдаёт", error.ToString());
+        Assert.True(engine.HasLeftovers);
+    }
+
     [Fact]
     public void A_late_tray_action_cannot_turn_hardware_back_on_after_shutdown()
     {

@@ -299,9 +299,14 @@ public sealed class BenchStore(string path)
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { Log.Write($"История замеров не читается: {e.Message}"); return null; }
     }
 
-    public void Add(Measurement m)
+    public static void Validate(Measurement m)
     {
         if (!Valid(m)) throw new InvalidOperationException("Не удалось получить достоверные результаты. История замеров не изменена.");
+    }
+
+    public void Add(Measurement m)
+    {
+        Validate(m);
         var history = Read() ?? throw new InvalidOperationException("Не удалось прочитать историю замеров. Проверьте bench.json и bench.json.new. Файлы оставлены без изменений.");
         StateFile.Write(path, JsonSerializer.SerializeToUtf8Bytes(history.Prepend(m).Take(Keep)));
     }

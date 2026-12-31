@@ -18,14 +18,16 @@ public sealed class AgentCollection;
 public class SettingsBridgeTests : OnDisk
 {
     // У агента собственный каталог и пустая библиотека. Наблюдатель игр не запускаем.
-    async Task Isolated(Func<Agent, Task> test, MonitorFake? monitor = null)
+    async Task Isolated(Func<Agent, Task> test, MonitorFake? monitor = null,
+        Func<bool, CancellationToken, Measurement>? bench = null, bool standIn = true)
     {
         var saved = Home.Folder;
         try
         {
             Home.Folder = At("state");
-            using var agent = new Agent(At("Game.exe"), monitor is null ? null : [monitor], monitor is null ? null : [monitor])
-                { Quarantine = new(At("state"), Scanned, At("vault")) };
+            using var agent = new Agent(standIn ? At("Game.exe") : null, monitor is null ? null : [monitor], monitor is null ? null : [monitor])
+                { Quarantine = new(At("state"), Scanned, At("vault")),
+                    RunBench = (on, _, stop) => (bench ?? throw new InvalidOperationException())(on, stop) };
             await test(agent);
         }
         finally { Home.Folder = saved; }
@@ -313,6 +315,94 @@ public class SettingsBridgeTests : OnDisk
         public Plan Prepare(Ignition x) => Plan.With("60");
         public string Apply(Ignition x, string snapshot) { Calls.Add("игра"); return "120"; }
         public void Revert(string snapshot) { }
+    }
+
+    static Measurement Sample(bool on) => new(DateTime.UtcNow, new(1, 2, 3, 4, 5), new(1, 2, 3, 4), [], on);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Emergency_stop_interrupts_measurement_without_mixing_history(bool bridge)
+    {
+        using ManualResetEventSlim arrived = new(), resume = new();
+        CancellationToken load = default;
+        await Isolated(async agent =>
+        {
+            agent.Ignite();
+            Assert.Equal(QuasarMood.On, agent.Quasar.Mood);
+            agent.Measurements.Add(Sample(false));
+            var before = File.ReadAllBytes(Home.At("bench.json"));
+            var task = Ask(agent, "bench");
+            try
+            {
+                Assert.True(arrived.Wait(TimeSpan.FromSeconds(3), Stop));
+                if (bridge) Assert.Null((await Ask(agent, "extinguish")).GetProperty("error").GetString());
+                else await Task.Run(agent.Quasar.Extinguish, Stop).WaitAsync(TimeSpan.FromSeconds(2), Stop);
+                Assert.True(load.IsCancellationRequested);
+            }
+            finally { resume.Set(); await task; }
+            Assert.NotNull((await task).GetProperty("error").GetString());
+            Assert.Equal(before, File.ReadAllBytes(Home.At("bench.json")));
+        }, new(true, () => { }), (on, token) =>
+        {
+            load = token;
+            arrived.Set();
+            if (!resume.Wait(TimeSpan.FromSeconds(6), Stop)) throw new TimeoutException();
+            return Sample(on);
+        }, false);
+    }
+
+    [Theory]
+    [InlineData("preview")]
+    [InlineData("standIn")]
+    [InlineData("lost")]
+    [InlineData("normal")]
+    [InlineData("on")]
+    public async Task Diagnostic_measurements_never_evict_saved_history(string mode)
+    {
+        new AppSettings().Save(At(@"state\settings.json"));
+        await Isolated(async agent =>
+        {
+            if (mode == "on") agent.Ignite();
+            for (int i = 0; i < 20; i++) agent.Measurements.Add(Sample(false) with { At = DateTime.UtcNow.AddDays(-1) });
+            var before = File.ReadAllBytes(Home.At("bench.json"));
+            var reply = await Ask(agent, "bench", mode == "preview");
+            Assert.Null(reply.GetProperty("error").GetString());
+            var rows = reply.GetProperty("data");
+            Assert.Equal(mode == "on", rows[0].GetProperty("quasar").GetBoolean());
+            Assert.True(rows[0].GetProperty("at").GetDateTime() > DateTime.UtcNow.AddMinutes(-1));
+            Assert.Equal(20, agent.Measurements.List().Count);
+            Assert.Equal(mode is "normal" or "on", !before.SequenceEqual(File.ReadAllBytes(Home.At("bench.json"))));
+        }, new(true, () => { }), (on, _) =>
+        {
+            if (mode == "lost") File.Delete(Home.At("settings.json"));
+            return Sample(on);
+        }, mode == "standIn");
+    }
+
+    [Fact]
+    public async Task Game_copy_cannot_start_profile_and_manual_mode_survives_exit()
+    {
+        new AppSettings { Quasar = new() { Auto = ["genshin"], Record = false } }.Save(At(@"state\settings.json"));
+        var fake = new MonitorFake(true, () => { });
+        await Isolated(agent =>
+        {
+            var game = new ProcessInfo(123, 1, "Game.exe", 0, 0, 0, 1, 1, WindowsSession.Id, At("Game.exe"));
+            agent.Watcher.Observe([game with { Path = At(@"backup\Game.exe") }]);
+            agent.Watcher.Observe([game with { Session = WindowsSession.Id + 1 }]);
+            Assert.Empty(fake.Calls);
+            agent.Watcher.Observe([game]);
+            Assert.Single(fake.Calls);
+            agent.Watcher.Observe([]);
+            Assert.Equal(QuasarMood.Off, agent.Quasar.Mood);
+            agent.Ignite();
+            agent.Watcher.Observe([game]);
+            agent.Watcher.Observe([]);
+            Assert.True(agent.Quasar.ByHand);
+            Assert.Equal(QuasarMood.On, agent.Quasar.Mood);
+            Assert.Equal(2, fake.Calls.Count);
+            return Task.CompletedTask;
+        }, fake);
     }
 
     async Task Race(bool writing)

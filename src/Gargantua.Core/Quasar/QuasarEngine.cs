@@ -427,14 +427,20 @@ public sealed class QuasarEngine(IReadOnlyList<IStage> stages, Journal journal)
             var s = stages.Single(item => item.Id == stage);
             var snapshot = capture();
             journal.Put(stage, snapshot);
+            Exception? failure = null;
             try { return work(); }
+            catch (Exception e) { failure = e; throw; }
             finally
             {
                 var result = Undo(s, snapshot);
                 if (result.Status == StageStatus.Failed)
                 {
                     Last = [result];
-                    throw new InvalidOperationException($"Не удалось вернуть настройки: {result.Detail}");
+                    var undo = new InvalidOperationException($"Не удалось вернуть настройки: {result.Detail}");
+                    if (failure is null) throw undo;
+                    var combined = new AggregateException("Сбой калибровки и возврата настроек", failure, undo);
+                    Log.Write(combined.ToString());
+                    throw combined;
                 }
             }
         }
