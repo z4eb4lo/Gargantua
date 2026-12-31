@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Gargantua.Core.Platform;
 
 namespace Gargantua.Core.Quasar.Stages;
@@ -86,7 +87,11 @@ public sealed class PowerStage : IStage
 
 public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
 {
-    sealed record Power(int Before, int Target);
+    sealed record Power(int Before, int Target)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Unverified { get; init; }
+    }
     public string Id => "gpu-power";
     public string Title => "Лимит видеокарты";
     public string About => "Разрешает карте брать максимум ватт, заложенный производителем. Держит частоту там, где раньше упиралась в лимит.";
@@ -127,7 +132,11 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
         var range = gpu.Power();
         var now = range.CurrentWatts;
         if (!range.Contains(now)) throw new InvalidOperationException("Карта не сообщила текущий лимит мощности");
-        var (before, target) = int.TryParse(snapshot, out var old) ? new Power(old, now) : Journal.ReadSnapshot<Power>(snapshot);
+        var legacy = int.TryParse(snapshot, out var old);
+        var saved = legacy ? new Power(old, now) : Journal.ReadSnapshot<Power>(snapshot);
+        var (before, target) = saved;
+        var check = $"Проверьте лимит: верните {before} Вт и повторите гашение.";
+        if (saved.Unverified && now != before && now != target) throw new InvalidOperationException(check);
         if (!range.Contains(before) || !range.Contains(target))
             throw new InvalidDataException("Лимит мощности из quasar.json вне диапазона карты.");
         if (now != target || now == before) return;
@@ -150,16 +159,22 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
             if (after.CurrentWatts != now)
                 throw new StageRetryException(failure?.Message ?? "Карта не вернула прежний лимит",
                     JsonSerializer.Serialize(new Power(before, after.CurrentWatts)));
-            break;
+            throw failure ?? new InvalidOperationException("Карта не вернула прежний лимит");
         }
-        throw failure ?? new InvalidOperationException("Карта не вернула прежний лимит");
+        // Без подтверждённой цели прежней версии допустимо только наблюдать возврат.
+        throw new StageRetryException($"{failure!.Message}. {check}",
+            JsonSerializer.Serialize(new Power(before, legacy ? before : target) { Unverified = true }));
     }
 }
 
 /// Разгон смещением частоты. Выключен, пока человек сам его не включит.
 public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
 {
-    sealed record Was(int Core, int Memory, int? AppliedCore = null, int? AppliedMemory = null);
+    sealed record Was(int Core, int Memory, int? AppliedCore = null, int? AppliedMemory = null)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Unverified { get; init; }
+    }
 
     public string Id => "gpu-clocks";
     public string Title => "Разгон видеокарты";
@@ -227,6 +242,14 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
             || was.AppliedCore is int c && Outside(c, core) || was.AppliedMemory is int m && Outside(m, memory))
             throw new InvalidDataException("Проверьте смещения частот в quasar.json: неполная пара или значение вне диапазона карты.");
         // Запись памяти может сбросить ядро. Сохраняем и ручную правку, замеченную до начала возврата.
+        static string Check(int core, int memory) =>
+            $"Проверьте смещения: верните ядро {core} МГц, память {memory} МГц и повторите гашение.";
+        if (was.Unverified)
+        {
+            if (core.Mhz == was.Core && memory.Mhz == was.Memory) return;
+            if (core.Mhz != was.AppliedCore || memory.Mhz != was.AppliedMemory)
+                throw new InvalidOperationException(Check(was.Core, was.Memory));
+        }
         var targetCore = was.AppliedCore is null || core.Mhz == was.AppliedCore ? was.Core : core.Mhz;
         var targetMemory = was.AppliedMemory is null || memory.Mhz == was.AppliedMemory ? was.Memory : memory.Mhz;
         Exception? failure = null;
@@ -262,9 +285,10 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
             if (actual.Core.Mhz != core.Mhz || actual.Memory.Mhz != memory.Mhz)
                 throw new StageRetryException(failure?.Message ?? "Карта не вернула обе частоты",
                     JsonSerializer.Serialize(new Was(targetCore, targetMemory, actual.Core.Mhz, actual.Memory.Mhz)));
-            break;
+            throw failure ?? new InvalidOperationException("Карта не вернула обе частоты");
         }
-        throw failure ?? new InvalidOperationException("Карта не вернула обе частоты");
+        throw new StageRetryException($"{failure!.Message}. {Check(targetCore, targetMemory)}",
+            JsonSerializer.Serialize(was with { Core = targetCore, Memory = targetMemory, Unverified = true }));
     }
 
     void Set(bool memory, int offset)

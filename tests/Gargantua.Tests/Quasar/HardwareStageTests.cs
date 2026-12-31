@@ -415,6 +415,70 @@ public sealed class HardwareStageTests
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
 
+    [Theory]
+    [InlineData("power", false)]
+    [InlineData("power", true)]
+    [InlineData("core", false)]
+    [InlineData("core", true)]
+    [InlineData("memory", false)]
+    [InlineData("memory", true)]
+    public void Unknown_return_requires_confirmation_after_restart(string part, bool legacy)
+    {
+        var card = new Card();
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(folder, "quasar.json");
+        var power = part == "power";
+        QuasarEngine Start() => new([power ? new GpuPowerStage(card) : new GpuClocksStage(card)], new(path));
+        try
+        {
+            if (legacy)
+                new Journal(path).Put(power ? "gpu-power" : "gpu-clocks", power ? "130" : """{"Core":-30,"Memory":75}""");
+            var engine = Start();
+            if (!legacy) Assert.Equal(StageStatus.Applied, Assert.Single(engine.Ignite(Game)).Status);
+            card.Watts = 140;
+            card.Core = part == "memory" && !legacy ? 45 : 105;
+            card.Memory = part == "core" && !legacy ? 150 : 600;
+            card.Writes = 0;
+            int reads = 0;
+            void Lost() { reads++; throw new IOException("датчик"); }
+            card.OnPowerWrite = () => { card.Watts = 128; card.OnPowerRead = Lost; throw new IOException("драйвер"); };
+            card.OnOffsetWrite = memory =>
+            {
+                if (memory != (part == "memory")) return;
+                if (memory) card.Memory = 0; else card.Core = 0;
+                card.OnOffsetRead = m => { if (m) Lost(); };
+                throw new IOException("драйвер");
+            };
+            using (legacy ? null : File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var failed = Assert.Single(legacy ? engine.Recover() : engine.Extinguish());
+                Assert.Equal(StageStatus.Failed, failed.Status);
+                Assert.Contains("драйвер", failed.Detail);
+            }
+            Assert.Equal(2, reads);
+            card.OnPowerRead = card.OnPowerWrite = null;
+            card.OnOffsetRead = card.OnOffsetWrite = null;
+            card.Writes = 0;
+            foreach (var retry in new[] { Start(), Start() })
+            {
+                var report = Assert.Single(retry.Recover());
+                Assert.Equal(StageStatus.Failed, report.Status);
+                Assert.Contains(power ? "130" : part == "memory" && !legacy ? "45" : "-30", report.Detail);
+                Assert.True(retry.HasLeftovers);
+                Assert.Equal(0, card.Writes);
+                card.Watts = 125;
+                card.Core = 15;
+            }
+            card.Watts = 130;
+            card.Core = part == "memory" && !legacy ? 45 : -30;
+            card.Memory = part == "core" && !legacy ? 150 : 75;
+            Assert.Equal(StageStatus.Reverted, Assert.Single(Start().Recover()).Status);
+            Assert.Equal(0, card.Writes);
+            Assert.Empty(Directory.GetFiles(folder));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
     static void Replay(bool power, Action<Card> fail, Action<Card> beforeRestart, Action<Card> recovered,
         string diagnostic = "", bool locked = false)
     {
