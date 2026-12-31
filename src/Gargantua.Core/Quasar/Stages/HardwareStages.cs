@@ -135,7 +135,7 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
         var legacy = int.TryParse(snapshot, out var old);
         var saved = legacy ? new Power(old, now) : Journal.ReadSnapshot<Power>(snapshot);
         var (before, target) = saved;
-        var check = $"Проверьте лимит: верните {before} Вт и повторите гашение.";
+        var check = $"Проверьте лимит: верните {before} Вт и дождитесь повторной проверки или перезапустите программу.";
         if (saved.Unverified && now != before && now != target) throw new InvalidOperationException(check);
         if (!range.Contains(before) || !range.Contains(target))
             throw new InvalidDataException("Лимит мощности из quasar.json вне диапазона карты.");
@@ -243,7 +243,7 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
             throw new InvalidDataException("Проверьте смещения частот в quasar.json: неполная пара или значение вне диапазона карты.");
         // Запись памяти может сбросить ядро. Сохраняем и ручную правку, замеченную до начала возврата.
         static string Check(int core, int memory) =>
-            $"Проверьте смещения: верните ядро {core} МГц, память {memory} МГц и повторите гашение.";
+            $"Проверьте смещения: верните ядро {core} МГц, память {memory} МГц и дождитесь повторной проверки или перезапустите программу.";
         if (was.Unverified)
         {
             if (core.Mhz == was.Core && memory.Mhz == was.Memory) return;
@@ -287,8 +287,11 @@ public sealed class GpuClocksStage(IGpuControls? gpu) : IStage
                     JsonSerializer.Serialize(new Was(targetCore, targetMemory, actual.Core.Mhz, actual.Memory.Mhz)));
             throw failure ?? new InvalidOperationException("Карта не вернула обе частоты");
         }
+        // Если пользователь уже изменил одно из смещений, прежняя пара больше не подтверждает наш профиль.
+        var retry = core.Mhz == was.AppliedCore && memory.Mhz == was.AppliedMemory
+            ? was : new Was(targetCore, targetMemory);
         throw new StageRetryException($"{failure!.Message}. {Check(targetCore, targetMemory)}",
-            JsonSerializer.Serialize(was with { Core = targetCore, Memory = targetMemory, Unverified = true }));
+            JsonSerializer.Serialize(retry with { Unverified = true }));
     }
 
     void Set(bool memory, int offset)

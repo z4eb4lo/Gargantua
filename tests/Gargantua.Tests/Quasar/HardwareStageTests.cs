@@ -479,6 +479,45 @@ public sealed class HardwareStageTests
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Reached_goal_with_driver_error_is_confirmed_without_a_second_write(bool power)
+    {
+        Replay(power, card =>
+        {
+            card.OnPowerWrite = () => throw new IOException("драйвер");
+            card.OnOffsetWrite = memory => { if (!memory) throw new IOException("драйвер"); };
+        }, card => Assert.Equal((130, -30, 75), (card.Watts, card.Core, card.Memory)),
+            card => Assert.Equal(0, card.Writes), "драйвер");
+    }
+
+    [Fact]
+    public void Unverified_clock_return_cannot_reapply_a_superseded_pair_after_a_manual_edit()
+    {
+        var card = new Card();
+        var folder = Path.Combine(Path.GetTempPath(), "gargantua-tests", Guid.NewGuid().ToString("N"));
+        QuasarEngine Start() => new([new GpuPowerStage(card), new GpuClocksStage(card)], new(Path.Combine(folder, "quasar.json")));
+        try
+        {
+            var engine = Start();
+            engine.Ignite(Game);
+            card.Core = 45;
+            card.OnOffsetWrite = _ => card.OnOffsetRead = memory => { if (memory) throw new IOException("датчик"); };
+            engine.Extinguish();
+            Assert.Equal(130, card.Watts);
+            Assert.True(engine.HasLeftovers);
+            card.OnOffsetRead = card.OnOffsetWrite = null;
+            (card.Core, card.Memory, card.Writes) = (105, 600, 0);
+            Assert.Equal(StageStatus.Failed, Assert.Single(Start().Recover()).Status);
+            Assert.Equal(0, card.Writes);
+            (card.Core, card.Memory) = (45, 75);
+            Assert.Equal(StageStatus.Reverted, Assert.Single(Start().Recover()).Status);
+            Assert.Equal(0, card.Writes);
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+    }
+
     static void Replay(bool power, Action<Card> fail, Action<Card> beforeRestart, Action<Card> recovered,
         string diagnostic = "", bool locked = false)
     {
