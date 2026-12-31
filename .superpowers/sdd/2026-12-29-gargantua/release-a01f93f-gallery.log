@@ -1,0 +1,48 @@
+Games: 9, in session: none, pending hardware change: False, running Gargantua: 1.
+Readable settings: True, rules: 9, Genshin: True, offsets: 315/2100, clocks on: True, sound: True, record: True.
+Sessions: 1; quarantine: 0 records, 0 batches, 0 bytes, 0 files, 0 items. Missing roots: 0, incomplete: False, unverified: 0.
+Run: 7d9caa5d7f7a492bbd3d84fd6c03e399
+Initializing: Loading
+Initializing: Loading
+Initializing: Loading
+Режим просмотра: хост отклонил 8 команд изменения
+{ inventories: 0, roots: 0, pages: 0, quarantineBytes: 0 }
+{"game":"genshin","started":"2026-12-30T19:35:53.0299324Z","seconds":2219,"active":1719,"profile":true,"mixed":false,"samples":2198,"front":1722,"activeWithProfile":1719,"activeWithoutProfile":0,"gpuLimit":140,"refreshHz":260,"frames":{"fps":98.3480668567425,"frames":171179,"low01":6.273288105090453,"low1":22.674962309853573,"stutters":3291,"worst":886.7247924804688},"verdict":"Упёрлись в видеокарту","notes":[{"kind":"power","text":"Видеокарта упиралась в лимит мощности 140 Вт в течение 43 % времени."},{"kind":"hitch","text":"Секунд с рывком дольше 40 мс: 182 из 1719. Возможна подгрузка мира или сборка шейдеров."},{"kind":"calm","text":"Максимальная температура видеокарты за время записи: 80 °C."}],"telemetry":{"gpuLoad":{"readings":1715,"min":1,"mean":80.3,"max":100},"gpuTemp":{"readings":1719,"min":57,"mean":74.17,"max":80},"gpuWatts":{"readings":1719,"min":54.1,"mean":123.07,"max":141},"gpuMhz":{"readings":1719,"min":2670,"mean":3123.04,"max":3210},"cpuPeak":{"readings":1719,"min":27,"mean":59.93,"max":100},"cpuMhz":{"readings":1717,"min":4058,"mean":4171.57,"max":4248},"vram":{"readings":1719,"min":2534,"mean":4979.24,"max":7806},"freeRam":{"readings":1719,"min":10297,"mean":13170.98,"max":15808}}}
+{"version":"1.0.0","games":9,"autostart":false,"stages":["power","gpu-power","gpu-clocks","screen"],"checks":18,"drive":"E","screen":{"height":1440,"hz":260,"remote":false,"width":2560},"bench":3,"sessions":1}
+{
+  expectedInWindow: {
+    batches: 0,
+    sessions: 1,
+    fps: 98,
+    game: 'Genshin Impact',
+    gameSeconds: 1719,
+    active: 1719,
+    elapsed: 2219,
+    compare: false
+  }
+}
+{"window":[1704,1032],"section":"Горизонт","items":12,"scroll":1704,"heading":"Диск D задыхается.","scan":false}
+{"window":[1704,1032],"section":"Квазар","items":12,"scroll":1704,"heading":"Железо готово к игре.","scan":false}
+{"game":"Genshin Impact","seconds":1719,"label":"29 мин в записях"}
+{"window":[1704,1032],"section":"Железо","items":12,"scroll":1704,"heading":"2 проблемы и 1 предупреждение.","monitor":"Экран260 Гц","scan":false}
+{"power":"максимум для всех программ","hasContext":false,"hasWarning":true}
+{"window":[1704,1032],"section":"Железо","items":12,"scroll":1704,"heading":"2 проблемы и 1 предупреждение.","monitor":"Экран260 Гц","scan":false}
+{"window":[1704,1032],"section":"Железо","items":12,"scroll":1704,"heading":"2 проблемы и 1 предупреждение.","monitor":"Экран260 Гц","scan":false}
+{"window":[1704,1032],"section":"Чёрный ящик","items":12,"scroll":1704,"heading":"Упёрлись в видеокарту.","scan":false}
+{"window":[1704,1032],"section":"Излучение","items":12,"scroll":1704,"heading":"Карантин пуст.","scan":false}
+{"pulse":{"total":34231410688,"available":17223544832,"standby":16754380800}}
+{"gpu":"драйвер 621.40, PCIe 4.0 ×8","bus":"PCIe 4.0 ×8","mts":"3333","hdd":"жёсткий диск","nvme":"NVMe, PCIe 4.0 ×4","slot":"PCIe 4.0 ×4"}
+{"window":[1704,1032],"section":"Аккреция","items":12,"scroll":1704,"heading":"У каждой находки есть причина.","scan":false}
+{"scan":"requested here"}
+{"window":[1704,1032],"section":"Аккреция","items":12,"scroll":1704,"scan":true}
+{"window":[1704,1032],"section":"Горизонт","items":12,"scroll":1704,"heading":"Идёт поиск.","scan":false}
+{"returnedToCurrentScan":true,"percent":52}
+{"window":[1704,1032],"section":"Аккреция","items":12,"scroll":1704,"scan":true}
+{"window":[1704,1032],"section":"Аккреция","items":12,"scroll":1704,"scan":false}
+{ totalTargets: 760, checkedTargets: 0, extraPages: 4 }
+{"byDrive":[{"volume":"C","method":"squeeze","kind":"squeeze","count":1,"targets":1,"bytes":5814419456,"gain":4791447231,"selected":0},{"volume":"C","method":"quarantine","kind":"alien-installer","count":2,"targets":2,"bytes":3594723328,"gain":3594723328,"selected":0},{"volume":"C","method":"advice","kind":"orphan-msi","count":1,"targets":12,"bytes":2833186816,"gain":2833186816,"selected":0},{"volume":"C","method":"advice","kind":"stuck-image","count":1,"targets":1,"bytes":2372833280,"gain":2372833280,"selected":0},{"volume":"C","method":"quarantine","kind":"mirror","count":2,"targets":2,"bytes":402771968,"gain":402771968,"selected":0},{"volume":"C","method":"quarantine","kind":"old-versions","count":1,"targets":1,"bytes":377118720,"gain":377118720,"selected":0},{"volume":"C","method":"quarantine","kind":"duplicates","count":1,"targets":1,"bytes":361267200,"gain":361267200,"selected":0},{"volume":"C","method":"quarantine","kind":"leftover","count":2,"targets":2,"bytes":211599360,"gain":211599360,"selected":0},{"volume":"C","method":"quarantine","kind":"unpacked","count":1,"targets":1,"bytes":164458496,"gain":164458496,"selected":0},{"volume":"C","method":"quarantine","kind":"spent-installers","count":1,"targets":1,"bytes":29798400,"gain":29798400,"selected":0},{"volume":"C","method":"advice","kind":"windows-update","count":1,"targets":3,"bytes":22151168,"gain":22151168,"selected":0},{"volume":"C","method":"quarantine","kind":"traces","count":1,"targets":1,"bytes":5148672,"gain":5148672,"selected":0},{"volume":"C+D","method":"quarantine","kind":"stale-temp","count":1,"targets":545,"bytes":66289664,"gain":66289664,"selected":0},{"volume":"C+D","method":"advice","kind":"old-bin","count":1,"targets":35,"bytes":21065728,"gain":21065728,"selected":0},{"volume":"D","method":"advice","kind":"cold-giant","count":4,"targets":4,"bytes":47011708928,"gain":47011708928,"selected":0},{"volume":"D","method":"squeeze","kind":"squeeze","count":4,"targets":4,"bytes":26003804160,"gain":15413312967,"selected":0},{"volume":"D","method":"quarantine","kind":"build","count":18,"targets":21,"bytes":2689687552,"gain":2689687552,"selected":0},{"volume":"D","method":"quarantine","kind":"duplicates","count":2,"targets":29,"bytes":2470551552,"gain":2470551552,"selected":0},{"volume":"D","method":"quarantine","kind":"mirror","count":3,"targets":83,"bytes":615432192,"gain":615432192,"selected":0},{"volume":"D","method":"quarantine","kind":"package-cache","count":1,"targets":6,"bytes":493789184,"gain":493789184,"selected":0},{"volume":"D","method":"quarantine","kind":"unpacked","count":2,"targets":2,"bytes":96432128,"gain":96432128,"selected":0},{"volume":"E","method":"quarantine","kind":"duplicate","count":1,"targets":1,"bytes":18556694528,"gain":18556694528,"selected":0},{"volume":"E","method":"advice","kind":"cold-giant","count":2,"targets":2,"bytes":18236661760,"gain":18236661760,"selected":0}]}
+{"checks":[["gpu-idle","bad"],["disk-D","bad"],["disk-C","warn"],["ram","note"],["disk-3","note"],["sandbox","note"],["gpu-link","good"],["rebar","good"],["hags","good"],["msi","good"],["hvci","good"],["screen","good"],["disk-E","good"],["nvme-slot","good"],["game-disk","good"],["trim","good"],["game-mode","good"],["capture","good"]],"issues":[["gpu-idle","Питание видеокарты","максимум для всех программ"],["disk-D","D: WDC WD10EZEX-08WN4A0","свободно 23,2 ГБ (2,5 %)"],["disk-C","C: Corsair Force GT","ресурс 89 %, 10,5 года работы"]]}
+{"files":3967661,"folders":710331,"seconds":69.2070482,"selected":0,"everything":50340523142,"findings":54,"chosen":[],"drives":[{"files":871990,"free":69049593856,"letter":"C","total":238922231808},{"files":2771161,"free":24923357184,"letter":"D","total":1000186310656},{"files":324510,"free":192630075392,"letter":"E","total":1024207089664}],"groups":[["delete",0,0],["quarantine",39,30135762944],["squeeze",5,20204760198],["advice",10,70497607680]]}
+Контракт сходится: hello, machine, background, games, sessions, quarantine, session, targets
+Exit: 0
+Compared 5 user files: names, sizes, SHA-256 unchanged.

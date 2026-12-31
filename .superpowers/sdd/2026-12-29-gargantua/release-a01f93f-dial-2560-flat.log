@@ -1,0 +1,22 @@
+{"name":"horizon:ask","label":"","runs":2,"weak":0,"text":"Найти мусор / без удаления","lines":2,"overflow":0,"worst":9.164,"item":"без удаления","r":214.3,"fails":[]}
+{"name":"horizon:summary","label":"","runs":1,"weak":0,"text":"К находкам","lines":1,"overflow":0,"worst":15.982,"item":"К находкам","r":214.3,"fails":[]}
+{"name":"horizon:scan","label":"","runs":3,"weak":0,"text":"56 / % · к поиску","lines":2,"overflow":0,"worst":9.164,"item":"% · к поиску","r":214.3,"fails":[]}
+{"name":"accretion:ask","label":"","runs":2,"weak":0,"text":"Найти мусор / без удаления","lines":2,"overflow":0,"worst":9.164,"item":"без удаления","r":214.3,"fails":[]}
+{"name":"accretion:empty","label":"","runs":2,"weak":0,"text":"отметьте, / что съесть","lines":2,"overflow":0,"worst":9.164,"item":"отметьте,","r":214.3,"fails":[]}
+{"name":"accretion:missing","label":"","runs":1,"weak":0,"text":"Карантин","lines":1,"overflow":0,"worst":15.982,"item":"Карантин","r":214.3,"fails":[]}
+{"name":"accretion:transfer","label":"","runs":6,"weak":0,"text":"32,1 / ГБ / держите","lines":3,"overflow":0,"worst":9.164,"item":"ГБ","r":214.3,"fails":[]}
+{"name":"accretion:preview","label":"","runs":5,"weak":0,"text":"32,1 / ГБ выбрано","lines":2,"overflow":0,"worst":9.164,"item":"ГБ выбрано","r":214.3,"fails":[]}
+{"name":"accretion:review","label":"","runs":2,"weak":0,"text":"Проверить / выбор","lines":2,"overflow":0,"worst":15.982,"item":"Проверить","r":214.3,"fails":[]}
+{"name":"accretion:confirm","label":"","runs":2,"weak":0,"text":"Удалить / держите","lines":2,"overflow":0,"worst":9.164,"item":"держите","r":214.3,"fails":[]}
+{"name":"accretion:eating","label":"","runs":6,"weak":0,"text":"16,5 / ГБ / обработано","lines":3,"overflow":0,"worst":9.164,"item":"ГБ","r":214.3,"fails":[]}
+{"name":"accretion:result","label":"","runs":5,"weak":0,"text":"200 / МБ / перенесено","lines":3,"overflow":0,"worst":9.164,"item":"МБ","r":214.3,"fails":[]}
+{"name":"accretion:scan","label":"","runs":3,"weak":0,"text":"56 / процентов","lines":2,"overflow":0,"worst":9.164,"item":"процентов","r":214.3,"fails":[]}
+{"name":"hawking:stored","label":"","runs":6,"weak":0,"text":"71,8 / ГБ / в карантине","lines":3,"overflow":0,"worst":9.164,"item":"ГБ","r":214.3,"fails":[]}
+{"name":"hawking:missing","label":"","runs":6,"weak":0,"text":"71,8 / ГБ / по описи","lines":3,"overflow":0,"worst":9.164,"item":"ГБ","r":214.3,"fails":[]}
+{"name":"quasar:idle","label":"","runs":2,"weak":0,"text":"Зажечь / держите","lines":2,"overflow":0,"worst":9.164,"item":"держите","r":214.3,"fails":[]}
+{"name":"quasar:short","label":"","runs":7,"weak":0,"text":"23:41 / квазар горит / держите, чтобы погасить","lines":3,"overflow":0,"worst":9.164,"item":"квазар горит","r":214.3,"fails":[]}
+{"name":"quasar:timer","label":"","runs":10,"weak":0,"text":"12:11:21 / квазар горит / держите, чтобы погасить","lines":3,"overflow":0,"worst":9.164,"item":"квазар горит","r":214.3,"fails":[]}
+{"name":"quasar:fps","label":"","runs":5,"weak":0,"text":"125 / кадров в секунду / держите, чтобы погасить","lines":3,"overflow":0,"worst":9.164,"item":"кадров в секунду","r":214.3,"fails":[]}
+{"name":"horizon:timer","label":"","runs":9,"weak":0,"text":"12:11:21 / квазар горит","lines":2,"overflow":0,"worst":9.164,"item":"квазар горит","r":214.3,"fails":[]}
+{"name":"horizon:fps","label":"","runs":4,"weak":0,"text":"125 / кадров в секунду","lines":2,"overflow":0,"worst":9.164,"item":"кадров в секунду","r":214.3,"fails":[]}
+{"width":2560,"height":1440,"flat":true,"far":false,"panels":21,"runs":89,"weak":0,"overflow":0}

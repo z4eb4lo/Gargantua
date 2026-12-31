@@ -1,0 +1,6 @@
+{"name":"quasar:timer","label":"","runs":10,"weak":0,"text":"12:11:21 / квазар горит / держите, чтобы погасить","lines":4,"overflow":0,"worst":12.565,"item":"держите, чтобы погасить","r":55.6,"fails":[],"frame":216,"zoom":1.6,"scale":1}
+{"name":"quasar:short","label":"","runs":7,"weak":0,"text":"23:41 / квазар горит / держите, чтобы погасить","lines":4,"overflow":0,"worst":12.563,"item":"держите, чтобы погасить","r":55.6,"fails":[],"frame":241,"zoom":1.6,"scale":1}
+{"name":"quasar:fps","label":"","runs":5,"weak":0,"text":"125 / кадров в секунду / держите, чтобы погасить","lines":4,"overflow":0,"worst":13.134,"item":"держите, чтобы погасить","r":55.6,"fails":[],"frame":266,"zoom":1.6,"scale":1}
+{"name":"horizon:timer","label":"","runs":9,"weak":0,"text":"12:11:21 / квазар горит","lines":2,"overflow":0,"worst":9.114,"item":"квазар горит","r":73.7,"fails":[],"frame":291,"zoom":1.6,"scale":1}
+{"name":"horizon:fps","label":"","runs":4,"weak":0,"text":"125 / кадров в секунду","lines":2,"overflow":0,"worst":9.09,"item":"кадров в секунду","r":73.7,"fails":[],"frame":315,"zoom":1.6,"scale":1}
+{"width":1084,"height":692,"flat":false,"far":true,"panels":5,"runs":35,"weak":0,"overflow":0}

@@ -1,0 +1,38 @@
+Games: 9, in session: none, pending hardware change: False, running Gargantua: 1.
+Readable settings: True, rules: 9, Genshin: True, offsets: 315/2100, clocks on: True, sound: True, record: True.
+Sessions: 1; quarantine: 0 records, 0 batches, 0 bytes, 0 files, 0 items. Missing roots: 0, incomplete: False, unverified: 0.
+Run: fb3073075e3f4ea99ebb94be973993c9
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Blank
+Initializing: Loading
+Initializing: Loading
+Режим просмотра: хост отклонил 8 команд изменения
+Контракт сходится: hello, machine, background, games, sessions, quarantine, session
+График: Тестовая игра
+· С квазаром в игре 1:09 из 1:17
+0:22 241 FPS, худший кадр 40,0 мс, свёрнута· GPU 2 745 МГц· ЦП 4 333 МГц {
+  fps: 241.42716727409527,
+  frames: 16727,
+  low01: 24.98983230630819,
+  low1: 54.603041271408834,
+  stutters: 66,
+  worst: 40.02370071411133
+} Нагрузка распределена ровно
+Exit: 0
+Compared 5 user files: names, sizes, SHA-256 unchanged.

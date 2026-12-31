@@ -1,6 +1,6 @@
-{"name":"quasar:timer","label":"hover","runs":10,"weak":0,"text":"12:11:21 / квазар горит / держите, чтобы погасить","lines":4,"overflow":0,"worst":8.313,"item":"держите, чтобы погасить","r":88.6,"fails":[],"frame":248,"zoom":1,"scale":1}
-{"name":"quasar:short","label":"hover","runs":7,"weak":0,"text":"23:41 / квазар горит / держите, чтобы погасить","lines":4,"overflow":0,"worst":8.307,"item":"держите, чтобы погасить","r":88.6,"fails":[],"frame":305,"zoom":1,"scale":1}
-{"name":"quasar:fps","label":"hover","runs":5,"weak":0,"text":"125 / кадров в секунду / держите, чтобы погасить","lines":4,"overflow":0,"worst":8.124,"item":"держите, чтобы погасить","r":88.6,"fails":[],"frame":362,"zoom":1,"scale":1}
-{"name":"horizon:timer","label":"hover","runs":9,"weak":0,"text":"12:11:21 / квазар горит","lines":2,"overflow":0,"worst":9.08,"item":"квазар горит","r":117.4,"fails":[],"frame":419,"zoom":1,"scale":1}
-{"name":"horizon:fps","label":"hover","runs":4,"weak":0,"text":"125 / кадров в секунду","lines":2,"overflow":0,"worst":9.08,"item":"кадров в секунду","r":117.4,"fails":[],"frame":476,"zoom":1,"scale":1}
+{"name":"quasar:timer","label":"hover","runs":10,"weak":0,"text":"12:11:21 / квазар горит / держите, чтобы погасить","lines":4,"overflow":0,"worst":8.313,"item":"держите, чтобы погасить","r":88.6,"fails":[],"frame":244,"zoom":1,"scale":1}
+{"name":"quasar:short","label":"hover","runs":7,"weak":0,"text":"23:41 / квазар горит / держите, чтобы погасить","lines":4,"overflow":0,"worst":8.308,"item":"держите, чтобы погасить","r":88.6,"fails":[],"frame":301,"zoom":1,"scale":1}
+{"name":"quasar:fps","label":"hover","runs":5,"weak":0,"text":"125 / кадров в секунду / держите, чтобы погасить","lines":4,"overflow":0,"worst":8.129,"item":"держите, чтобы погасить","r":88.6,"fails":[],"frame":357,"zoom":1,"scale":1}
+{"name":"horizon:timer","label":"hover","runs":9,"weak":0,"text":"12:11:21 / квазар горит","lines":2,"overflow":0,"worst":9.085,"item":"квазар горит","r":117.4,"fails":[],"frame":414,"zoom":1,"scale":1}
+{"name":"horizon:fps","label":"hover","runs":4,"weak":0,"text":"125 / кадров в секунду","lines":2,"overflow":0,"worst":9.082,"item":"кадров в секунду","r":117.4,"fails":[],"frame":471,"zoom":1,"scale":1}
 {"width":1084,"height":692,"flat":false,"far":false,"panels":5,"runs":35,"weak":0,"overflow":0}

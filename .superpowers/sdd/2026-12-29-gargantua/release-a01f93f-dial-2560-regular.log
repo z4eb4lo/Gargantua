@@ -1,0 +1,22 @@
+{"name":"horizon:ask","label":"","runs":2,"weak":0,"text":"Найти мусор / без удаления","lines":2,"overflow":0,"worst":9.164,"item":"без удаления","r":271.1,"fails":[],"frame":81,"zoom":1,"scale":0.8}
+{"name":"horizon:summary","label":"","runs":1,"weak":0,"text":"К находкам","lines":1,"overflow":0,"worst":15.982,"item":"К находкам","r":271.1,"fails":[],"frame":106,"zoom":1,"scale":0.9}
+{"name":"horizon:scan","label":"","runs":3,"weak":0,"text":"56 / % · к поиску","lines":2,"overflow":0,"worst":9.164,"item":"% · к поиску","r":271.1,"fails":[],"frame":131,"zoom":1,"scale":0.9}
+{"name":"accretion:ask","label":"","runs":2,"weak":0,"text":"Найти мусор / без удаления","lines":2,"overflow":0,"worst":9.16,"item":"без удаления","r":106.1,"fails":[],"frame":156,"zoom":1,"scale":1}
+{"name":"accretion:empty","label":"","runs":2,"weak":0,"text":"отметьте, / что съесть","lines":2,"overflow":0,"worst":9.164,"item":"отметьте,","r":113,"fails":[],"frame":183,"zoom":1,"scale":1}
+{"name":"accretion:missing","label":"","runs":1,"weak":0,"text":"Карантин","lines":1,"overflow":0,"worst":15.982,"item":"Карантин","r":113,"fails":[],"frame":208,"zoom":1,"scale":1}
+{"name":"accretion:transfer","label":"","runs":6,"weak":0,"text":"32,1 / ГБ / держите","lines":3,"overflow":0,"worst":9.16,"item":"держите","r":113,"fails":[],"frame":233,"zoom":1,"scale":1}
+{"name":"accretion:preview","label":"","runs":5,"weak":0,"text":"32,1 / ГБ выбрано","lines":2,"overflow":0,"worst":9.16,"item":"ГБ выбрано","r":113,"fails":[],"frame":257,"zoom":1,"scale":1}
+{"name":"accretion:review","label":"","runs":2,"weak":0,"text":"Проверить / выбор","lines":2,"overflow":0,"worst":15.97,"item":"Проверить","r":113,"fails":[],"frame":282,"zoom":1,"scale":1}
+{"name":"accretion:confirm","label":"","runs":2,"weak":0,"text":"Удалить / держите","lines":2,"overflow":0,"worst":9.164,"item":"держите","r":113,"fails":[],"frame":307,"zoom":1,"scale":1}
+{"name":"accretion:eating","label":"","runs":6,"weak":0,"text":"16,5 / ГБ / обработано","lines":3,"overflow":0,"worst":9.158,"item":"обработано","r":113,"fails":[],"frame":332,"zoom":1,"scale":1}
+{"name":"accretion:result","label":"","runs":5,"weak":0,"text":"200 / МБ / перенесено","lines":3,"overflow":0,"worst":9.16,"item":"перенесено","r":132.4,"fails":[],"frame":357,"zoom":1,"scale":1}
+{"name":"accretion:scan","label":"","runs":3,"weak":0,"text":"56 / процентов","lines":2,"overflow":0,"worst":9.16,"item":"процентов","r":106.1,"fails":[],"frame":381,"zoom":1,"scale":1}
+{"name":"hawking:stored","label":"","runs":6,"weak":0,"text":"71,8 / ГБ / в карантине","lines":3,"overflow":0,"worst":9.143,"item":"в карантине","r":91.1,"fails":[],"frame":406,"zoom":1,"scale":1}
+{"name":"hawking:missing","label":"","runs":6,"weak":0,"text":"71,8 / ГБ / по описи","lines":3,"overflow":0,"worst":9.139,"item":"по описи","r":91.1,"fails":[],"frame":430,"zoom":1,"scale":1}
+{"name":"quasar:idle","label":"","runs":2,"weak":0,"text":"Зажечь / держите","lines":2,"overflow":0,"worst":9.164,"item":"держите","r":184.4,"fails":[],"frame":455,"zoom":1,"scale":1}
+{"name":"quasar:short","label":"","runs":7,"weak":0,"text":"23:41 / квазар горит / держите, чтобы погасить","lines":3,"overflow":0,"worst":6.68,"item":"держите, чтобы погасить","r":184.4,"fails":[],"frame":615,"zoom":1,"scale":0.85}
+{"name":"quasar:timer","label":"","runs":10,"weak":0,"text":"12:11:21 / квазар горит / держите, чтобы погасить","lines":3,"overflow":0,"worst":6.736,"item":"держите, чтобы погасить","r":184.4,"fails":[],"frame":640,"zoom":1,"scale":0.85}
+{"name":"quasar:fps","label":"","runs":5,"weak":0,"text":"125 / кадров в секунду / держите, чтобы погасить","lines":3,"overflow":0,"worst":6.066,"item":"держите, чтобы погасить","r":184.4,"fails":[],"frame":664,"zoom":1,"scale":0.85}
+{"name":"horizon:timer","label":"","runs":9,"weak":0,"text":"12:11:21 / квазар горит","lines":2,"overflow":0,"worst":9.162,"item":"квазар горит","r":271.1,"fails":[],"frame":689,"zoom":1,"scale":0.8}
+{"name":"horizon:fps","label":"","runs":4,"weak":0,"text":"125 / кадров в секунду","lines":2,"overflow":0,"worst":9.164,"item":"кадров в секунду","r":271.1,"fails":[],"frame":714,"zoom":1,"scale":0.8}
+{"width":2560,"height":1440,"flat":false,"far":false,"panels":21,"runs":89,"weak":0,"overflow":0}
