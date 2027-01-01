@@ -26,6 +26,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 await call('Runtime.enable')
 live = true
 await call('Page.enable')
+// Без эмуляции страница не имеет фокуса документа: focus() не даёт событий и прокрутки.
+await call('Emulation.setFocusEmulationEnabled', { enabled: true })
 for (const s of steps) {
   if (s.size) await call('Emulation.setDeviceMetricsOverride', { width: s.size[0], height: s.size[1], deviceScaleFactor: 1, mobile: false })
   if (s.media) await call('Emulation.setEmulatedMedia', { features: s.media })
