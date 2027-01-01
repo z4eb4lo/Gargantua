@@ -177,6 +177,25 @@ public sealed class QuasarEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Measure_names_a_busy_gate_as_another_operation()
+    {
+        using var sensors = new SensorHub(null);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var stop = TestContext.Current.CancellationToken;
+        var knob = new Knob("a", this) { BeforeWrite = () => { entered.Set(); release.Wait(TimeSpan.FromSeconds(10), stop); } };
+        var engine = Engine(knob);
+        using var controller = new QuasarController(engine, new(() => []), new(sensors, new(_folder), null), () => new());
+        var ignite = Task.Run(() => { controller.IgniteByHand(); return 0; }, stop);
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        var error = Assert.Throws<InvalidOperationException>(() => controller.Measure(TestContext.Current.CancellationToken,
+            (_, _) => 0, _ => Assert.Fail()));
+        Assert.Contains("другой операцией", error.Message);
+        release.Set();
+        await ignite;
+    }
+
+    [Fact]
     public void Calibration_reports_probe_memory_and_rollback_failures_together()
     {
         var engine = Engine(new Knob("a", this) { Stuck = true });

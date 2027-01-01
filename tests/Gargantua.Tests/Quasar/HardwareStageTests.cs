@@ -479,6 +479,23 @@ public sealed class HardwareStageTests
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
 
+    [Fact]
+    public void Legacy_power_return_points_at_the_old_record_not_a_plain_target()
+    {
+        var card = new Card { Watts = 140 };
+        var power = new GpuPowerStage(card);
+        card.OnPowerWrite = () =>
+        {
+            card.Watts = 128;
+            card.OnPowerRead = () => throw new IOException("датчик");
+            throw new IOException("драйвер");
+        };
+        var error = Assert.Throws<StageRetryException>(() => power.Revert("130"));
+        Assert.Contains("драйвер", error.Message);
+        Assert.Contains("старой записи", error.Message);
+        Assert.Contains("130", error.Message);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

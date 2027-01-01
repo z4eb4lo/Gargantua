@@ -654,6 +654,29 @@ public class ManifestTests : OnDisk
     }
 
     [Fact]
+    public void An_interrupted_return_scans_each_source_directory_only_once()
+    {
+        var q = new Quarantine(At("state"), Scanned, At("vault"));
+        const int count = 60;
+        string Source(int i) => i <= count / 2 ? $@"src\f{i}.bin" : $@"other\f{i}.bin";
+        for (var i = 1; i <= count; i++) Put(Source(i), $"old{i}");
+        var batch = q.Swallow(Of(Method.Quarantine, [.. Enumerable.Range(1, count).Select(i => Aim(Source(i)))]), out _, stop: Stop);
+        // Прерванный возврат: файлы уже лежат под соседними именами, исходные заняты, карантин стёрт.
+        for (var i = 1; i <= count; i++)
+        {
+            Put(Source(i), $"new{i}");
+            var name = Source(i).Replace('\\', Path.DirectorySeparatorChar);
+            File.Move(batch.Items[i - 1].At, Path.Combine(Path.GetDirectoryName(At(name))!, $"f{i} (из карантина){Path.GetExtension(name)}"));
+        }
+        Directory.Delete(At("vault"), true);
+        var result = q.Restore(batch.Id);
+        Assert.Equal(0, result.Returned);
+        Assert.Empty(result.Failed);
+        Assert.Empty(q.List());
+        Assert.Equal(2, q.SourceScans);
+    }
+
+    [Fact]
     public void Another_return_with_the_same_name_but_a_different_id_does_not_hide_a_missing_file()
     {
         var b = Store();

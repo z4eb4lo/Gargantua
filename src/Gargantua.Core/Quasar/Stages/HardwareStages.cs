@@ -135,7 +135,9 @@ public sealed class GpuPowerStage(IGpuControls? gpu) : IStage
         var legacy = int.TryParse(snapshot, out var old);
         var saved = legacy ? new Power(old, now) : Journal.ReadSnapshot<Power>(snapshot);
         var (before, target) = saved;
-        var check = $"Проверьте лимит: верните {before} Вт и дождитесь повторной проверки или перезапустите программу.";
+        var check = legacy
+            ? $"Проверьте лимит: цель — исходные {before} Вт из старой записи; верните их и дождитесь повторной проверки или перезапустите программу."
+            : $"Проверьте лимит: верните {before} Вт и дождитесь повторной проверки или перезапустите программу.";
         if (saved.Unverified && now != before && now != target) throw new InvalidOperationException(check);
         if (!range.Contains(before) || !range.Contains(target))
             throw new InvalidDataException("Лимит мощности из quasar.json вне диапазона карты.");

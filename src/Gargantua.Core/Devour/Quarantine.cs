@@ -39,6 +39,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
     static readonly string[] Suffixes = [".json", ".json.bak", ".json.new", ".json.bak.new"];
+    internal int SourceScans;
     string Records => Path.Combine(stateFolder, "quarantine");
     string VaultFor(string path) => vault ?? Path.Combine(path[..3], VaultName);
     string Record(string id) => Path.Combine(Records, id + ".json");
@@ -267,6 +268,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             string? firstRename = null;
             var failed = new List<Skip>();
             var left = new List<Held>();
+            var scans = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
             if (batch.Partial) failed.Add(new(batch.Title, "удаление было прервано: можно вернуть только уцелевшие файлы"));
             foreach (var item in batch.Items)
             {
@@ -278,12 +280,12 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                     saved = FileTree.PinExistingParents(item.At, out missing);
                     if (missing)
                     {
-                        if (!batch.Partial && StillAtSource(item)) continue;
+                        if (!batch.Partial && StillAtSource(item, scans)) continue;
                         throw new IOException("папка карантина недоступна");
                     }
                     if (AlreadyPurged(batch, item)) continue;
                     // Сбой мог произойти и после возврата, до обновления обеих описей.
-                    if (MissingTarget(item.At) && StillAtSource(item)) continue;
+                    if (MissingTarget(item.At) && StillAtSource(item, scans)) continue;
                     using var destination = FileTree.PinParents(item.From, create: true);
                     var place = Exists(item.From) ? FreeName(item.From) : item.From;
                     using var h = FileTree.Open(item.At);
@@ -291,7 +293,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
                     if ((now.Size < 0) != item.IsDir || item.Snapshot is { } snapshot && !SameObject(snapshot[""], now)) throw FileTree.Changed();
                     FileTree.Move(item.At, place, now);
                     back++;
-                    if (place != item.From) { renamed++; firstRename ??= place; }
+                    if (place != item.From) { renamed++; firstRename ??= place; scans.Remove(Path.GetDirectoryName(item.From)!); }
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -306,7 +308,7 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         finally { Active.TryRemove(Records, out _); }
     }
 
-    static bool StillAtSource(Held item)
+    bool StillAtSource(Held item, Dictionary<string, string[]> scans)
     {
         if (item.Snapshot is not { } s) return false;
         using var parents = FileTree.PinParents(item.From);
@@ -317,7 +319,10 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         }
         if (Exists(item.From) && Returned(item.From)) return true;
         // При занятом исходном имени возврат мог завершиться под соседним именем до записи новой описи.
-        foreach (var path in Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(item.From)!, "*", FileTree.Everything))
+        // Перечень каталога общий на весь возврат; возврат под новым именем обновляет его.
+        var dir = Path.GetDirectoryName(item.From)!;
+        var entries = scans.TryGetValue(dir, out var cached) ? cached : ScanSource(dir, scans);
+        foreach (var path in entries)
         {
             var name = Path.GetFileName(path);
             for (var start = 0; (start = name.IndexOf(Marker, start, StringComparison.OrdinalIgnoreCase)) >= 0;)
@@ -332,6 +337,12 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             }
         }
         return false;
+    }
+
+    string[] ScanSource(string dir, Dictionary<string, string[]> scans)
+    {
+        SourceScans++;
+        return scans[dir] = Directory.EnumerateFileSystemEntries(dir, "*", FileTree.Everything).ToArray();
     }
 
     static bool SameObject(FileStamp was, FileStamp now) => was.Volume == now.Volume && was.Id == now.Id && was.Link == now.Link;

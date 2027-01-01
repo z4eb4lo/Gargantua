@@ -109,7 +109,7 @@ public sealed class QuasarController : IDisposable
     {
         using var load = CancellationTokenSource.CreateLinkedTokenSource(stop);
         const string busy = "Дождитесь завершения переключения квазара и возврата настроек";
-        if (!_gate.TryEnter()) throw new InvalidOperationException(busy);
+        if (!_gate.TryEnter()) throw new InvalidOperationException("Квазар занят другой операцией — дождитесь её завершения и повторите.");
         bool on;
         try
         {
