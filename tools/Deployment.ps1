@@ -40,9 +40,24 @@ function Test-GargantuaLink($shell, [string]$link, [string]$exe) {
     return $s.TargetPath -eq $exe -and -not $s.Arguments
 }
 
+# Журнал транзакции переживает падение процесса. Каждая строка: прежний путь и имя резервной копии.
+# При следующем запуске прежние имена возвращаются на место: новая копия удаляется, резервная — занимает путь.
+function Restore-GargantuaTransaction([string]$journal) {
+    if (-not [IO.File]::Exists($journal)) { return }
+    $lines = [IO.File]::ReadAllLines($journal)
+    [IO.File]::Delete($journal)
+    foreach ($line in $lines) {
+        $path, $backup = $line.Split("`t")
+        if (-not [IO.File]::Exists($backup)) { continue }
+        if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
+        [IO.File]::Move($backup, $path)
+    }
+}
+
 # Все новые файлы и резервные копии лежат рядом с местом назначения, даже если ярлыки на другом томе.
 # При отказе вернём прежние имена в обратном порядке. Не удаляем резервную копию, если откат не удался.
-function Set-GargantuaFiles($items, [scriptblock]$after) {
+function Set-GargantuaFiles($items, [scriptblock]$after, [string]$journal) {
+    if ($journal) { Restore-GargantuaTransaction $journal }
     $moved = @()
     $placed = @()
     try {
@@ -51,6 +66,8 @@ function Set-GargantuaFiles($items, [scriptblock]$after) {
                 $item.Backup = $item.Path + '.' + [guid]::NewGuid().ToString('N') + '.bak'
                 [IO.File]::Move($item.Path, $item.Backup)
                 $moved = @($item) + $moved
+                # Строка пишется сразу после переноса: при обрыве восстановления точное имя копии известно на диске.
+                if ($journal) { [IO.File]::AppendAllText($journal, "$($item.Path)`t$($item.Backup)`r`n") }
             }
         }
         foreach ($item in $items) {
@@ -68,9 +85,11 @@ function Set-GargantuaFiles($items, [scriptblock]$after) {
             try { [IO.File]::Move($item.Backup, $item.Path) }
             catch { Write-Warning "Не удалось восстановить $($item.Path). Сохранена копия: $($item.Backup)" }
         }
+        if ($journal) { try { [IO.File]::Delete($journal) } catch { Write-Warning $_.Exception.Message } }
         throw
     }
     foreach ($item in $moved) { [IO.File]::Delete($item.Backup) }
+    if ($journal) { [IO.File]::Delete($journal) }
 }
 
 function Install-GargantuaFiles([string]$source, [string]$target, [string[]]$links) {
@@ -102,7 +121,7 @@ function Install-GargantuaFiles([string]$source, [string]$target, [string[]]$lin
             $s.Save()
             if (-not (Test-GargantuaLink $shell $item.New $exe)) { throw "Не удалось создать ярлык: $link" }
         }
-        Set-GargantuaFiles $items
+        Set-GargantuaFiles $items $null (Join-Path $target '.gargantua-txn.json')
     } finally {
         foreach ($item in $items) { [IO.File]::Delete($item.New) }
         if (-not $exists -and [IO.Directory]::Exists($target) -and -not [IO.Directory]::GetFileSystemEntries($target).Length) {
@@ -251,6 +270,6 @@ function Remove-GargantuaFiles([string]$state, [string]$target, [string[]]$links
             $items += @{ Path = $link; Exists = $true }
         }
     }
-    Set-GargantuaFiles $items { Remove-GargantuaTask $tasks $exe }
+    Set-GargantuaFiles $items { Remove-GargantuaTask $tasks $exe } (Join-Path $target '.gargantua-txn.json')
     if ($exists -and -not [IO.Directory]::GetFileSystemEntries($target).Length) { [IO.Directory]::Delete($target) }
 }

@@ -27,8 +27,10 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
 
     readonly Lock _gate = new();
     Tape? _tape;
+    LiveFrames? _live;
 
-    public LiveFrames? Live { get; private set; }
+    // Снимок читается мостом вне _gate; составной тип не атомарен, поэтому чтение под той же блокировкой.
+    public LiveFrames? Live { get { lock (_gate) return _live; } }
 
     bool InFront(Running game) => (foregroundPid?.Invoke() ?? BackgroundScout.FrontPid()) == game.Pid;
 
@@ -107,7 +109,7 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
                 Vram = g is { VramTotal: > 0 } ? (int)(g.VramUsed >> 20) : null, Brakes = g?.Brakes ?? 0,
                 CpuLoad = p.Cpu.Load, CpuPeak = p.Cpu.Peak, CpuMhz = p.Cpu.Mhz, FreeRam = p.Memory.AvailableMb,
             });
-            Live = new(front ? fps : 0, front ? worst : 0, tape.Samples.Count);
+            _live = new(front ? fps : 0, front ? worst : 0, tape.Samples.Count);
         }
     }
 
@@ -115,7 +117,7 @@ public sealed class SessionRecorder(SensorHub sensors, SessionStore store, Nvml?
     public Session? Stop()
     {
         Tape? tape;
-        lock (_gate) { (tape, _tape, Live) = (_tape, null, null); }
+        lock (_gate) { (tape, _tape, _live) = (_tape, null, null); }
         if (tape is null) return null;
         tape.Pulse?.Dispose();
         tape.Trace.Dispose();

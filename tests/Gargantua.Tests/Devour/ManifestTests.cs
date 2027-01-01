@@ -422,6 +422,28 @@ public class ManifestTests : OnDisk
         Assert.Empty(Directory.GetFiles(At(@"state\quarantine")));
     }
 
+    [Fact]
+    public void AFreed_record_at_the_requested_number_confirms_absence()
+    {
+        var path = At("freed.bin");
+        File.WriteAllText(path, "x");
+        uint serial;
+        ulong reference;
+        using (var h = Gargantua.Core.Devour.FileTree.Open(path))
+        {
+            var was = Gargantua.Core.Devour.FileTree.Read(h, out _);
+            serial = was.Volume;
+            reference = was.Id;
+        }
+        File.Delete(path);
+        // NTFS освобождает запись после удаления и закрытия последнего хендла. Пока запись на
+        // исходном номере свободна, отсутствие подтверждается; старый код отвечал «не подтверждено».
+        var deadline = Environment.TickCount + 15_000;
+        while (!Gargantua.Core.Volume.MftReader.ConfirmedAbsent(path[0], serial, reference) &&
+               Environment.TickCount < deadline) Thread.Sleep(50);
+        Assert.True(Gargantua.Core.Volume.MftReader.ConfirmedAbsent(path[0], serial, reference));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

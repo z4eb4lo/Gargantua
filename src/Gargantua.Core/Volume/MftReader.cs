@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
@@ -7,12 +7,12 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Gargantua.Core.Volume;
 
-/// Читает $MFT тома напрямую, минуя файловую систему: миллионы файлов за секунды вместо минут обхода папок.
+/// Р§РёС‚Р°РµС‚ $MFT С‚РѕРјР° РЅР°РїСЂСЏРјСѓСЋ, РјРёРЅСѓСЏ С„Р°Р№Р»РѕРІСѓСЋ СЃРёСЃС‚РµРјСѓ: РјРёР»Р»РёРѕРЅС‹ С„Р°Р№Р»РѕРІ Р·Р° СЃРµРєСѓРЅРґС‹ РІРјРµСЃС‚Рѕ РјРёРЅСѓС‚ РѕР±С…РѕРґР° РїР°РїРѕРє.
 public static unsafe class MftReader
 {
     const uint FsctlVolumeData = 0x00090064, FsctlRetrievalPointers = 0x00090073;
     const int BlockSize = 4 << 20;
-    /// Служебный файл $BadClus объявляет размер всего тома, места не занимая.
+    /// РЎР»СѓР¶РµР±РЅС‹Р№ С„Р°Р№Р» $BadClus РѕР±СЉСЏРІР»СЏРµС‚ СЂР°Р·РјРµСЂ РІСЃРµРіРѕ С‚РѕРјР°, РјРµСЃС‚Р° РЅРµ Р·Р°РЅРёРјР°СЏ.
     const int BadClusters = 8;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -23,7 +23,7 @@ public static unsafe class MftReader
         public long MftBytes, MftLcn, Mft2Lcn, ZoneStart, ZoneEnd;
     }
 
-    /// Запись-продолжение: атрибуты файла, не поместившиеся в основную.
+    /// Р—Р°РїРёСЃСЊ-РїСЂРѕРґРѕР»Р¶РµРЅРёРµ: Р°С‚СЂРёР±СѓС‚С‹ С„Р°Р№Р»Р°, РЅРµ РїРѕРјРµСЃС‚РёРІС€РёРµСЃСЏ РІ РѕСЃРЅРѕРІРЅСѓСЋ.
     sealed record Continuation(int Base, long Size, long Clusters, NodeFlags Flags, (int Parent, uint Name)[] Names);
 
     sealed class Block : IDisposable
@@ -33,7 +33,7 @@ public static unsafe class MftReader
         public void Dispose() => NativeMemory.AlignedFree(Data);
     }
 
-    /// progress получает долю прочитанного и число уже найденных файлов.
+    /// progress РїРѕР»СѓС‡Р°РµС‚ РґРѕР»СЋ РїСЂРѕС‡РёС‚Р°РЅРЅРѕРіРѕ Рё С‡РёСЃР»Рѕ СѓР¶Рµ РЅР°Р№РґРµРЅРЅС‹С… С„Р°Р№Р»РѕРІ.
     public static VolumeIndex Read(char drive, Action<double, long>? progress = null, CancellationToken stop = default)
     {
         using var volume = Kernel32.Open($@"\\.\{drive}:", Kernel32.GenericRead, Kernel32.NoBuffering | Kernel32.SequentialScan);
@@ -92,12 +92,12 @@ public static unsafe class MftReader
     {
         VolumeData info;
         if (!Kernel32.DeviceIoControl(volume, FsctlVolumeData, null, 0, &info, sizeof(VolumeData), out _, 0))
-            throw new NotSupportedException($"{drive}: не NTFS", new Win32Exception());
+            throw new NotSupportedException($"{drive}: РЅРµ NTFS", new Win32Exception());
         return info;
     }
 
-    /// Запрашиваем одну запись: NTFS возвращает ближайший занятый номер, не превосходящий запрошенный.
-    /// Меньший номер или новое поколение означают, что прежнего объекта на исходном томе больше нет.
+    /// Р—Р°РїСЂР°С€РёРІР°РµРј РѕРґРЅСѓ Р·Р°РїРёСЃСЊ: NTFS РІРѕР·РІСЂР°С‰Р°РµС‚ Р±Р»РёР¶Р°Р№С€РёР№ Р·Р°РЅСЏС‚С‹Р№ РЅРѕРјРµСЂ, РЅРµ РїСЂРµРІРѕСЃС…РѕРґСЏС‰РёР№ Р·Р°РїСЂРѕС€РµРЅРЅС‹Р№.
+    /// РњРµРЅСЊС€РёР№ РЅРѕРјРµСЂ РёР»Рё РЅРѕРІРѕРµ РїРѕРєРѕР»РµРЅРёРµ РѕР·РЅР°С‡Р°СЋС‚, С‡С‚Рѕ РїСЂРµР¶РЅРµРіРѕ РѕР±СЉРµРєС‚Р° РЅР° РёСЃС…РѕРґРЅРѕРј С‚РѕРјРµ Р±РѕР»СЊС€Рµ РЅРµС‚.
     internal static bool ConfirmedAbsent(char drive, uint serial, ulong reference)
     {
         const uint fsctlGetNtfsFileRecord = 0x00090068;
@@ -117,9 +117,11 @@ public static unsafe class MftReader
         }
         var found = BinaryPrimitives.ReadUInt64LittleEndian(data) & mask;
         var record = data.AsSpan(12, info.BytesPerRecord);
-        if (!record.StartsWith("FILE"u8) || (record[0x16] & 1) == 0) return false;
+        // Р—Р°РїРёСЃСЊ РЅР° РёСЃС…РѕРґРЅРѕРј РЅРѕРјРµСЂРµ РѕСЃРІРѕР±РѕР¶РґРµРЅР° NTFS вЂ” РѕР±СЉРµРєС‚ СѓС€С‘Р»: СЃР»РѕС‚ РїСѓСЃС‚ РёР»Рё РїРµСЂРµРёСЃРїРѕР»СЊР·РѕРІР°РЅ.
+        // Запись на исходном номере освобождена NTFS — объект ушёл: слот пуст или переиспользован.
+        if (found < index || !record.StartsWith("FILE"u8) || (record[0x16] & 1) == 0) return true;
         var sequence = BinaryPrimitives.ReadUInt16LittleEndian(record[0x10..]);
-        return found < index || found == index && sequence != 0 && sequence != reference >> 48;
+        return sequence != 0 && sequence != reference >> 48;
     }
 
     static void Pump(SafeFileHandle volume, VolumeData info, List<(long Lcn, long Clusters)> extents, int records,
@@ -135,7 +137,7 @@ public static unsafe class MftReader
             {
                 stop.ThrowIfCancellationRequested();
                 var block = free.Take(stop);
-                // Хвост последнего куска округляем до кластера: небуферизованное чтение требует выравнивания.
+                // РҐРІРѕСЃС‚ РїРѕСЃР»РµРґРЅРµРіРѕ РєСѓСЃРєР° РѕРєСЂСѓРіР»СЏРµРј РґРѕ РєР»Р°СЃС‚РµСЂР°: РЅРµР±СѓС„РµСЂРёР·РѕРІР°РЅРЅРѕРµ С‡С‚РµРЅРёРµ С‚СЂРµР±СѓРµС‚ РІС‹СЂР°РІРЅРёРІР°РЅРёСЏ.
                 var want = (int)Math.Min(BlockSize, (left + info.BytesPerCluster - 1) / info.BytesPerCluster * info.BytesPerCluster);
                 var read = Kernel32.ReadAt(volume, block.Data, want, offset);
                 if (read <= 0) { free.Add(block, CancellationToken.None); return; }
@@ -190,7 +192,7 @@ public static unsafe class MftReader
         }
     }
 
-    /// Где на диске лежат куски самого $MFT.
+    /// Р“РґРµ РЅР° РґРёСЃРєРµ Р»РµР¶Р°С‚ РєСѓСЃРєРё СЃР°РјРѕРіРѕ $MFT.
     static List<(long Lcn, long Clusters)> Extents(char drive)
     {
         using var mft = Kernel32.Open($@"\\?\{drive}:\$MFT", Kernel32.FileReadAttributes, Kernel32.BackupSemantics);
@@ -217,3 +219,4 @@ public static unsafe class MftReader
             }
     }
 }
+
