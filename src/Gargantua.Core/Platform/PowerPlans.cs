@@ -89,7 +89,8 @@ public static class PowerPlans
     sealed class Scheme
     {
         public string Name { get; set; } = "";
-        public uint Min { get; set; } = 100, Max { get; set; } = 100;
+        public uint Min { get; set; } = 100;
+        public uint Max { get; set; } = 100;
         public uint Epp { get; set; }
         public uint Turbo { get; set; } = 2;
         public Dictionary<string, string> Before { get; } = new();

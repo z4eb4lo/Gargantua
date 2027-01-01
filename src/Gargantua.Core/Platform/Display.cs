@@ -79,7 +79,7 @@ public static unsafe partial class Display
 #else
     // X11: xrandr показывает текущий режим (*) и все поддерживаемые частоты. Wayland без xrandr — Remote.
 
-    static (string Output, ScreenMode Mode, (int Hz)[] Rates)? Query()
+    static (string Output, ScreenMode Mode, int[] Rates)? Query()
     {
         try
         {
