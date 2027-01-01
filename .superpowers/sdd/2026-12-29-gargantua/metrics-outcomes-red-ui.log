@@ -1,4 +1,4 @@
-{"total":68,"problems":["Чистый перенос в карантин скрыл уменьшение свободного места по данным Windows","В смешанном итоге не различить обработанные байты, карантин и изменение места по данным Windows","Успешная обработка пустого файла выдана за отмену"]}
+﻿{"total":68,"problems":["Чистый перенос в карантин скрыл уменьшение свободного места по данным Windows","В смешанном итоге не различить обработанные байты, карантин и изменение места по данным Windows","Успешная обработка пустого файла выдана за отмену"]}
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
                        ^
@@ -13,7 +13,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
 + ]
 - []
 
-    at file:///C:/Users/user/Gargantua/tools/check-ui.mjs:283:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-ui.mjs:283:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

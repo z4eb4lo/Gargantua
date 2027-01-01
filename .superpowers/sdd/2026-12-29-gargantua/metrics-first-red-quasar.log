@@ -1,4 +1,4 @@
-{"total":62,"problems":["При частичном применении профиля не различить ошибки и пропуски","Потеря показаний ОЗУ принята за исчерпание памяти"]}
+﻿{"total":62,"problems":["При частичном применении профиля не различить ошибки и пропуски","Потеря показаний ОЗУ принята за исчерпание памяти"]}
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
                        ^
@@ -12,7 +12,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
 + ]
 - []
 
-    at file:///C:/Users/user/Gargantua/tools/check-quasar.mjs:217:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-quasar.mjs:217:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

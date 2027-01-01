@@ -1,4 +1,4 @@
-# Задача 8 — диагностика завершения читателя: DONE
+﻿# Задача 8 — диагностика завершения читателя: DONE
 
 `gargantua-release`: `d64efbc2596d929a05c0a0a53b88d6f1ed024bf8` → `3b343aad88601994581bd6f998581708099a0c58`. Изменён только `Busy_file_reports_both_readers_without_counting_a_deletion` в `tests/Gargantua.Tests/Devour/DevourTests.cs`.
 
@@ -6,7 +6,7 @@
 
 ## Запуски
 
-Из `C:\Users\user\Gargantua` перед каждым из семи запусков:
+Из `%USERPROFILE%\Gargantua` перед каждым из семи запусков:
 
 ```powershell
 . D:\AppCaches-user\Temp\opencode\g2.ps1

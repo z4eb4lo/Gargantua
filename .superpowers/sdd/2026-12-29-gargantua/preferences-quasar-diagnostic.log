@@ -1,4 +1,4 @@
-[╨╕╤Б╨║╨╗╤О╤З╨╡╨╜╨╕╨╡] TypeError: Reduce of empty array with no initial value
+﻿[╨╕╤Б╨║╨╗╤О╤З╨╡╨╜╨╕╨╡] TypeError: Reduce of empty array with no initial value
 
 	in <unknown>
 	in Quasar.svelte
@@ -43,7 +43,7 @@ error\]|\[╨╛╤И╨╕╨▒╨║╨░ eval\]/. Input:
   '{"total":25,"problems":["╨Ч╨░ ╨╖╨░╨╝╨╡╤А ╨┤╨╕╤Б╨║╨░ ╨╕╨│╤А╤Л ╨▓╤Л╨┤╨░╨╜ ╤Б╨░╨╝╤Л╨╣ ╨▒╤Л╤Б╤В╤А╤Л╨╣ ╨╜╨░╨║╨╛╨┐╨╕╤В╨╡╨╗
 ╤М","╨С╨╡╨╖ ╨┤╨░╤В╤З╨╕╨║╨╛╨▓ ╨╕ ╨┐╤Г╤В╨╕ ╨╕╨│╤А╤Л ╨┐╨╛╨║╨░╨╖╨░╨╜╤Л ╨▓╤Л╨╝╤Л╤И╨╗╨╡╨╜╨╜╤Л╨╡ ╨╖╨╜╨░╤З╨╡╨╜╨╕╤П"]}'
 
-    at file:///C:/Users/user/Gargantua/tools/check-quasar.mjs:99:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-quasar.mjs:99:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

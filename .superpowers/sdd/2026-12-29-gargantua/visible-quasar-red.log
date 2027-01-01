@@ -1,4 +1,4 @@
-{"total":49,"problems":["На стенде есть ступени, которых нет в аппаратном профиле","При ограничении мощности до 118 Вт описание предлагает максимум","Перед запуском не видны обе прибавки в игровом профиле","Автоматический лимит не показывает цель карты","При нулевых частотах ступень обещает разгон"]}
+﻿{"total":49,"problems":["На стенде есть ступени, которых нет в аппаратном профиле","При ограничении мощности до 118 Вт описание предлагает максимум","Перед запуском не видны обе прибавки в игровом профиле","Автоматический лимит не показывает цель карты","При нулевых частотах ступень обещает разгон"]}
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
                        ^
@@ -15,7 +15,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
 + ]
 - []
 
-    at file:///C:/Users/user/Gargantua/tools/check-quasar.mjs:169:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-quasar.mjs:169:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

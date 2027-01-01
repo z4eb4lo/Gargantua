@@ -1,4 +1,4 @@
-# Задача 8. Проверка предков каталога описей
+﻿# Задача 8. Проверка предков каталога описей
 
 `gargantua-release`: `d43031f3d3250dfcacb09a072a742e775ca767b2` → `7b2431660f35d846825823d156315afe0897deb4`. До работы и после коммита `git status -sb` чист. Изменены только четыре файла.
 
@@ -11,7 +11,7 @@
 
 ## Испытания
 
-Из `C:\Users\user\Gargantua` перед запусками:
+Из `%USERPROFILE%\Gargantua` перед запусками:
 
 ```powershell
 . 'D:\AppCaches-user\Temp\opencode\g2.ps1'
@@ -24,7 +24,7 @@ if ($LASTEXITCODE) {exit $LASTEXITCODE}
 ```powershell
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -class Gargantua.Tests.Devour.ManifestTests
 $env:npm_config_offline='true'
-& '.\tools\check-install.ps1' -Published 'C:\Users\user\Gargantua\bin\loadercheck-8d69406'
+& '.\tools\check-install.ps1' -Published '%USERPROFILE%\Gargantua\bin\loadercheck-8d69406'
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -list classes -class- Gargantua.Tests.Volume.MftReaderTests
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -class- Gargantua.Tests.Volume.MftReaderTests
 ```
@@ -71,7 +71,7 @@ try {
 } finally {$handle.Dispose()}
 ```
 
-Общая команда: `& '.\tools\check-install.ps1' -Published 'C:\Users\user\Gargantua\bin\loadercheck-8d69406'`.
+Общая команда: `& '.\tools\check-install.ps1' -Published '%USERPROFILE%\Gargantua\bin\loadercheck-8d69406'`.
 
 | Журнал | Вывод |
 |---|---|

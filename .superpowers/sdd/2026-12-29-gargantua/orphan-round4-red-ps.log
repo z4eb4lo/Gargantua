@@ -1,7 +1,7 @@
-out-file : Не удалось найти часть пути "D:\AppCaches-user\Temp\opencode\gargantua-check-32fdf055d09445408a1a2ec6e1541e3
+﻿out-file : Не удалось найти часть пути "D:\AppCaches-user\Temp\opencode\gargantua-check-32fdf055d09445408a1a2ec6e1541e3
 c\c754486a10ef4521bfc068becce5260b\ui\.superpowers\sdd\2026-12-29-gargantua\orphan-round4-red-ps.log".
 строка:5 знак:7
-+ try { & '.\tools\check-install.ps1' -Published 'C:\Users\user\Gargant ...
++ try { & '.\tools\check-install.ps1' -Published '%USERPROFILE%\Gargant ...
 +       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : OpenError: (:) [out-file], DirectoryNotFoundException
     + FullyQualifiedErrorId : FileOpenFailure,Microsoft.PowerShell.Commands.OutFileCommand

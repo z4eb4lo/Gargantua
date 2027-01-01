@@ -1,5 +1,5 @@
-C:\Users\user\Gargantua\tests\Gargantua.Tests\Recorder\RecorderTests.cs(405,9): error xUnit2002: Do not use Assert.Null<int>() on value type 'int'. Remove this assert. (https://xunit.net/xunit.analyzers/rules/xUnit2002) [C:\Users\user\Gargantua\tests\Gargantua.Tests\Gargantua.Tests.csproj]
-C:\Users\user\Gargantua\tests\Gargantua.Tests\Recorder\RecorderTests.cs(415,9): error xUnit2002: Do not use Assert.Null<int>() on value type 'int'. Remove this assert. (https://xunit.net/xunit.analyzers/rules/xUnit2002) [C:\Users\user\Gargantua\tests\Gargantua.Tests\Gargantua.Tests.csproj]
+﻿%USERPROFILE%\Gargantua\tests\Gargantua.Tests\Recorder\RecorderTests.cs(405,9): error xUnit2002: Do not use Assert.Null<int>() on value type 'int'. Remove this assert. (https://xunit.net/xunit.analyzers/rules/xUnit2002) [%USERPROFILE%\Gargantua\tests\Gargantua.Tests\Gargantua.Tests.csproj]
+%USERPROFILE%\Gargantua\tests\Gargantua.Tests\Recorder\RecorderTests.cs(415,9): error xUnit2002: Do not use Assert.Null<int>() on value type 'int'. Remove this assert. (https://xunit.net/xunit.analyzers/rules/xUnit2002) [%USERPROFILE%\Gargantua\tests\Gargantua.Tests\Gargantua.Tests.csproj]
 dotnet :
 строка:4 знак:1
 + dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- ...

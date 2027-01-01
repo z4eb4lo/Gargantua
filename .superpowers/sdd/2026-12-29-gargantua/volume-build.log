@@ -1,7 +1,7 @@
-  Determining projects to restore...
+﻿  Determining projects to restore...
   Restored D:\AppCaches-user\Temp\opencode\live7f246\VolumeProof\VolumeProof.csproj (in 1,21 sec).
   1 of 2 projects are up-to-date for restore.
-  Gargantua.Core -> C:\Users\user\Gargantua\src\Gargantua.Core\bin\Release\net10.0-windows\Gargantua.Core.dll
+  Gargantua.Core -> %USERPROFILE%\Gargantua\src\Gargantua.Core\bin\Release\net10.0-windows\Gargantua.Core.dll
   VolumeProof -> D:\AppCaches-user\Temp\opencode\live7f246\VolumeProof\bin\Release\net10.0-windows\VolumeProof.dll
 
 Build succeeded.

@@ -1,4 +1,4 @@
-{"total":29,"problems":["У удалённого монитора есть выдуманная частота","Сравнение с кадром недоступного монитора","Фиктивная нулевая частота","Пустое измерение выдано за отсутствие задержек"]}
+﻿{"total":29,"problems":["У удалённого монитора есть выдуманная частота","Сравнение с кадром недоступного монитора","Фиктивная нулевая частота","Пустое измерение выдано за отсутствие задержек"]}
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
                        ^
@@ -14,7 +14,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
 + ]
 - []
 
-    at file:///C:/Users/user/Gargantua/tools/check-ui.mjs:141:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-ui.mjs:141:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

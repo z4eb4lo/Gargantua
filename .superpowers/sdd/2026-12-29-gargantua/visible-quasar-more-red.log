@@ -1,4 +1,4 @@
-[ошибка eval] TypeError: Cannot read properties of null (reading 'focus')
+﻿[ошибка eval] TypeError: Cannot read properties of null (reading 'focus')
     at check (<anonymous>:45:8)
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
@@ -9,7 +9,7 @@ AssertionError [ERR_ASSERTION]: The input was expected to not match the regular 
 "[ошибка eval] TypeError: Cannot read properties of null (reading 'focus')\n" +
   '    at check (<anonymous>:45:8)'
 
-    at file:///C:/Users/user/Gargantua/tools/check-quasar.mjs:180:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-quasar.mjs:180:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

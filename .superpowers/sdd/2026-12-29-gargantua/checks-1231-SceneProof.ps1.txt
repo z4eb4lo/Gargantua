@@ -1,4 +1,4 @@
-﻿param(
+﻿﻿param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{40}$')][string]$Revision,
     [Parameter(Mandatory=$true)][ValidatePattern('^[a-z0-9-]+$')][string]$Run,
     [Parameter(Mandatory=$true)][ValidateSet('Length','Mouse','Keyboard','Layout','Dial','Time','Panels','Input','Report')][string[]]$Mode,
@@ -9,7 +9,7 @@
 )
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
-if ((Get-Location).Path -cne 'C:\Users\user\Gargantua' -or $PSScriptRoot -cne 'D:\AppCaches-user\Temp\opencode\live7f246') {throw 'Expected test lab and project root'}
+if ((Get-Location).Path -cne '%USERPROFILE%\Gargantua' -or $PSScriptRoot -cne 'D:\AppCaches-user\Temp\opencode\live7f246') {throw 'Expected test lab and project root'}
 $dir='.superpowers\sdd\2026-12-29-gargantua'
 $pics=Join-Path $PSScriptRoot 'contrast-study'
 $sizes=@{'1084'=692;'1704'=1032;'2560'=1440}

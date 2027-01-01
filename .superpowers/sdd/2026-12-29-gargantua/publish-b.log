@@ -1,5 +1,5 @@
-  Gargantua.Core -> C:\Users\user\Gargantua\src\Gargantua.Core\bin\Release\net10.0-windows\Gargantua.Core.dll
-  Gargantua -> C:\Users\user\Gargantua\src\Gargantua\bin\Release\net10.0-windows\win-x64\Gargantua.dll
+﻿  Gargantua.Core -> %USERPROFILE%\Gargantua\src\Gargantua.Core\bin\Release\net10.0-windows\Gargantua.Core.dll
+  Gargantua -> %USERPROFILE%\Gargantua\src\Gargantua\bin\Release\net10.0-windows\win-x64\Gargantua.dll
   Gargantua -> D:\AppCaches-user\Temp\opencode\live7f246\publish-accept-b\
 Gargantua.exe 19242318 A113A035F26246C3DFD535D86457F742F9D690A8CFF3E0DDB55B731F133BFDDD
 Microsoft.Web.WebView2.Core.xml 691957 89A1F61B3B48D5BCE3987619E3785232D5A5F6948AA9A82B26F974F9EA16C4C4

@@ -1,4 +1,4 @@
-[исключение] Svelte error: each_key_duplicate
+﻿[исключение] Svelte error: each_key_duplicate
 Keyed each block has duplicate key `45` at indexes 0 and 1
 https://svelte.dev/e/each_key_duplicate
 
@@ -157,7 +157,7 @@ AssertionError [ERR_ASSERTION]: The input was expected to not match the regular 
   '    at #traverse (http://localhost:5199/node_modules/.vit\n' +
   '{"total":12,"problems":["Окно просмотра позволяет менять профиль","Можно менять настройки в режиме просмотра","В режиме просмотра доступны автозапуск и игры","Можно начать калибровку или изменить частоты при просмотре","В начале шага показаны фиктивные датчики","Во время калибровки меняются частоты","Прогресс до замера попал на график","Неверное количество точек","Неверные значения на графике","Нет прироста по удачным пробам"]}'
 
-    at file:///C:/Users/user/Gargantua/tools/check-quasar.mjs:65:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-quasar.mjs:65:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

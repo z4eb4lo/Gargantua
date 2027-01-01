@@ -1,7 +1,7 @@
-Loading svelte-check in workspace: c:\Users\user\Gargantua\ui
+﻿Loading svelte-check in workspace: %USERPROFILE%\Gargantua\ui
 Getting Svelte diagnostics...
 
-c:\Users\user\Gargantua\ui\src\parts\HoldButton.svelte:12:9
+%USERPROFILE%\Gargantua\ui\src\parts\HoldButton.svelte:12:9
 Warn: `class:` directives are deprecated. Use a `class` attribute with an object or array instead
 https://svelte.dev/e/class_directive_deprecated (svelte)
   <i style:scale="{hold.share} 1"></i>

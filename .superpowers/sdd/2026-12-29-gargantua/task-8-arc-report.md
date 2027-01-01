@@ -1,4 +1,4 @@
-# Задача 8. Дуга и клавиатурный фокус центральной кнопки
+﻿# Задача 8. Дуга и клавиатурный фокус центральной кнопки
 
 База `gargantua-release` — `fadaa0a0f0ef548a83abe5d60fb5c136b3903751`. В начале оба файла чистые.
 
@@ -12,7 +12,7 @@
 
 ## Проверки
 
-Корень `C:\Users\user\Gargantua`, `$lab = 'D:\AppCaches-user\Temp\opencode\live7f246'`. Перед запусками из корня `& "$lab\ReadState\bin\Release\net10.0-windows\ReadState.exe" idle`, `if ($LASTEXITCODE) {exit $LASTEXITCODE}`. Макет Vite 5199 и отдельный Chrome 9333, размер проб 1084×692, уменьшение движения. Журналы рядом с отчётом, снимки в `$lab\contrast-study\<метка>`.
+Корень `%USERPROFILE%\Gargantua`, `$lab = 'D:\AppCaches-user\Temp\opencode\live7f246'`. Перед запусками из корня `& "$lab\ReadState\bin\Release\net10.0-windows\ReadState.exe" idle`, `if ($LASTEXITCODE) {exit $LASTEXITCODE}`. Макет Vite 5199 и отдельный Chrome 9333, размер проб 1084×692, уменьшение движения. Журналы рядом с отчётом, снимки в `$lab\contrast-study\<метка>`.
 
 - `node tools/check-scene.mjs 9333 dial`: `arc-fix-red.log` до изменения компонента — 4 отказа из 61. Радиусы дуги 40,4 и 25,3 при кнопке 43; радиусы фокуса 82,6 и 49,6 при серединах знаков до 88 и 52 px. `arc-fix-green.log` после — 61/61.
 - Из `ui`: `npm run check --silent` — 0 ошибок, 0 предупреждений (сообщение об экспериментальной поддержке TypeScript 7 в stderr), `npm run build` — код 0. Журналы `arc-fix-check.log`, `arc-fix-build.log`.

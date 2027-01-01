@@ -1,4 +1,4 @@
-file:///C:/Users/user/Gargantua/tools/check-keys.mjs:97
+﻿file:///%USERPROFILE%/Gargantua/tools/check-keys.mjs:97
   const action = el('li.open .acts button:enabled')
         ^
 

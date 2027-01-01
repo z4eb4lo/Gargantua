@@ -1,5 +1,5 @@
-8d69406586c7534f2f2a13dd638740758a9b3474
+﻿8d69406586c7534f2f2a13dd638740758a9b3474
 UTC: 2026-12-30T21:19:34.9893582Z
-Root: C:\Users\user\Gargantua
+Root: %USERPROFILE%\Gargantua
 Base: 34b199385887fc240e812a9cffacb128ae02a45b
-Destination: C:\Users\user\Gargantua\bin\release-8d69406
+Destination: %USERPROFILE%\Gargantua\bin\release-8d69406

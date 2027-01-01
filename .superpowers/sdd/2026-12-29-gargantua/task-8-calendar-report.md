@@ -1,4 +1,4 @@
-# Задача 8 — календарная граница, M1
+﻿# Задача 8 — календарная граница, M1
 
 DONE. `gargantua-release`, чистый `783e9a0dad80d296cb9e081d150e903175c152bb` → `65644a9cbc5f019a858ca9d70b381642543224cb`.
 
@@ -6,7 +6,7 @@ DONE. `gargantua-release`, чистый `783e9a0dad80d296cb9e081d150e903175c152b
 
 ## Порядок и результаты
 
-Перед каждым из четырёх запусков из `C:\Users\user\Gargantua`:
+Перед каждым из четырёх запусков из `%USERPROFILE%\Gargantua`:
 
 ```powershell
 . D:\AppCaches-user\Temp\opencode\g2.ps1

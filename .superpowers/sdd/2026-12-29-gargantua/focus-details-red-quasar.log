@@ -1,4 +1,4 @@
-{"total":57,"problems":["Текст о выключенной ступени плохо виден: контраст 3.98:1"]}
+﻿{"total":57,"problems":["Текст о выключенной ступени плохо виден: контраст 3.98:1"]}
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
                        ^
@@ -11,7 +11,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
 + ]
 - []
 
-    at file:///C:/Users/user/Gargantua/tools/check-quasar.mjs:201:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-quasar.mjs:201:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

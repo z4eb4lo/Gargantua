@@ -1,6 +1,6 @@
-Исключение при вызове "Delete" с "1" аргументами: "The directory is not empty.
+﻿Исключение при вызове "Delete" с "1" аргументами: "The directory is not empty.
 "
-C:\Users\user\Gargantua\tools\check-install.ps1:283 знак:42
+%USERPROFILE%\Gargantua\tools\check-install.ps1:283 знак:42
 + ...  if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root) }
 +                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (:) [], MethodInvocationException

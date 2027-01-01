@@ -1,4 +1,4 @@
-# Задача 8 — остатки карантина: DONE
+﻿# Задача 8 — остатки карантина: DONE
 
 Ветка `gargantua-release`, до `c58cb952dd253c5dd1c7526ffafee21a25dd513e`, после `c39afc4a14dc5b1b91a58ebf994b9330190e3e2a`. Исходное дерево и дерево после коммита чистые. `git diff --check` и `git diff --cached --check` без замечаний. Выборочные `git add --` и `git -c user.name=Gargantua -c user.email=gargantua@localhost commit -m "Блокировать очистку и удаление программы при потере описей карантина" --` с шестью путями ниже. `git show --format='%H %P' --name-only HEAD` подтвердил родителя и полный состав:
 
@@ -23,7 +23,7 @@ if ($LASTEXITCODE) {exit $LASTEXITCODE}
 ```powershell
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -class Gargantua.Tests.Devour.ManifestTests
 $env:npm_config_offline='true'
-& '.\tools\check-install.ps1' -Published 'C:\Users\user\Gargantua\bin\loadercheck-8d69406'
+& '.\tools\check-install.ps1' -Published '%USERPROFILE%\Gargantua\bin\loadercheck-8d69406'
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -list classes -class- Gargantua.Tests.Volume.MftReaderTests
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -class- Gargantua.Tests.Volume.MftReaderTests
 ```
@@ -56,7 +56,7 @@ dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -
 & 'D:\AppCaches-user\Temp\opencode\live7f246\ReadState\bin\Release\net10.0-windows\ReadState.exe' idle
 if ($LASTEXITCODE) {exit $LASTEXITCODE}
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -class Gargantua.Tests.Devour.ManifestTests
-& '.\tools\check-install.ps1' -Published 'C:\Users\user\Gargantua\bin\loadercheck-8d69406'
+& '.\tools\check-install.ps1' -Published '%USERPROFILE%\Gargantua\bin\loadercheck-8d69406'
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -list classes -class- Gargantua.Tests.Volume.MftReaderTests
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -class- Gargantua.Tests.Volume.MftReaderTests
 ```

@@ -1,4 +1,4 @@
-{"total":70,"problems":["Вчерашний вечерний замер приписан сегодняшнему дню","История не различает замеры до и после местной полуночи"]}
+﻿{"total":70,"problems":["Вчерашний вечерний замер приписан сегодняшнему дню","История не различает замеры до и после местной полуночи"]}
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
                        ^
@@ -12,7 +12,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
 + ]
 - []
 
-    at file:///C:/Users/user/Gargantua/tools/check-ui.mjs:286:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-ui.mjs:286:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

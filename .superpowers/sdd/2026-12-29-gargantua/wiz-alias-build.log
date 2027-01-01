@@ -1,4 +1,4 @@
-  Probe -> C:\Users\user\Gargantua\tools\Probe\bin\Release\net10.0-windows\Probe.dll
+﻿  Probe -> %USERPROFILE%\Gargantua\tools\Probe\bin\Release\net10.0-windows\Probe.dll
 
 Build succeeded.
     0 Warning(s)

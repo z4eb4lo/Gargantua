@@ -1,4 +1,4 @@
-{"broken":true,"width":1100,"height":700,"total":7,"problems":[]}
+﻿{"broken":true,"width":1100,"height":700,"total":7,"problems":[]}
 [warning] %c[svelte] derived_inert
 %cReading a derived belonging to a now-destroyed effect may result in stale values
 https://svelte.dev/e/derived_inert font-weight: bold font-weight: normal
@@ -43,5 +43,5 @@ error\]|\[╨╛╤И╨╕╨▒╨║╨░ eval\]|derived_inert/. Input:
   '    at Hold.step (src/lib/hold.svelte.ts?t=17986\n' +
   '{"broken":false,"width":1100,"height":700,"total":17,"problems":[]}'
 
-    at file:///C:/Users/user/Gargantua/tools/check-preferences.mjs:133:10
+    at file:///%USERPROFILE%/Gargantua/tools/check-preferences.mjs:133:10
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)

@@ -1,8 +1,8 @@
-2026-12-31 00:35:56 Квазар зажжён: gpu-power Applied 130 → 140 Вт; gpu-clocks Applied ядро +105 МГц, память +600 МГц
+﻿2026-12-31 00:35:56 Квазар зажжён: gpu-power Applied 130 → 140 Вт; gpu-clocks Applied ядро +105 МГц, память +600 МГц
 2026-12-31 00:35:56 Ступень gpu-clocks не откатилась: Gargantua.Core.Platform.NvmlException: SetOffset: test: refused restoring core (код 3)
    at FileCard.SetOffset(Boolean memory, Int32 mhz) in D:\AppCaches-user\Temp\opencode\live7f246\ReplayProof\Program.cs:line 170
-   at Gargantua.Core.Quasar.Stages.GpuClocksStage.Set(Boolean memory, Int32 offset) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 232
-   at Gargantua.Core.Quasar.Stages.GpuClocksStage.Revert(String snapshot) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 218
-   at Gargantua.Core.Quasar.Stages.GpuClocksStage.Revert(String snapshot) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 207
-   at Gargantua.Core.Quasar.QuasarEngine.Undo(IStage s, String snapshot, Boolean prepared) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\QuasarEngine.cs:line 398
+   at Gargantua.Core.Quasar.Stages.GpuClocksStage.Set(Boolean memory, Int32 offset) in %USERPROFILE%\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 232
+   at Gargantua.Core.Quasar.Stages.GpuClocksStage.Revert(String snapshot) in %USERPROFILE%\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 218
+   at Gargantua.Core.Quasar.Stages.GpuClocksStage.Revert(String snapshot) in %USERPROFILE%\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 207
+   at Gargantua.Core.Quasar.QuasarEngine.Undo(IStage s, String snapshot, Boolean prepared) in %USERPROFILE%\Gargantua\src\Gargantua.Core\Quasar\QuasarEngine.cs:line 398
 2026-12-31 00:35:56 Квазар погашен: gpu-clocks Failed SetOffset: test: refused restoring core (код 3); gpu-power Reverted

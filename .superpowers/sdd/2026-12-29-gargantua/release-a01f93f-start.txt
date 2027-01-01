@@ -1,5 +1,5 @@
-269c37929b47cd7c175a35e191672b3595958a8f
+﻿269c37929b47cd7c175a35e191672b3595958a8f
 UTC: 2026-12-31T07:08:11.1722023Z
-Root: C:\Users\user\Gargantua
+Root: %USERPROFILE%\Gargantua
 Base: 34b199385887fc240e812a9cffacb128ae02a45b
-Destination: C:\Users\user\Gargantua\bin\release-a01f93f
+Destination: %USERPROFILE%\Gargantua\bin\release-a01f93f

@@ -1,4 +1,4 @@
-Games: 9, in session: none, pending hardware change: False, running Gargantua: 1.
+﻿Games: 9, in session: none, pending hardware change: False, running Gargantua: 1.
 quasar exit=1 count=57
 {"total":57,"problems":["Текст о выключенной ступени плохо виден: контраст 3.98:1"]}
 node:internal/modules/esm/module_job:702
@@ -11,7 +11,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
 + [
 Games: 9, in session: none, pending hardware change: False, running Gargantua: 1.
 keys exit=1 count=0
-file:///C:/Users/user/Gargantua/tools/check-keys.mjs:97
+file:///%USERPROFILE%/Gargantua/tools/check-keys.mjs:97
   const action = el('li.open .acts button:enabled')
         ^
 

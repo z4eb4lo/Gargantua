@@ -1,6 +1,6 @@
-# Задача 8. Переполнение FPS длинной записи
+﻿# Задача 8. Переполнение FPS длинной записи
 
-Ветка `gargantua-release`, корень `C:\Users\user\Gargantua`.
+Ветка `gargantua-release`, корень `%USERPROFILE%\Gargantua`.
 
 - До: `5ac267abae5c5561e6eaffb14b1b4738a1c79d91`.
 - После: `b71d1f0ca87421c95ff9dbcfa190bdb10844ad99`, родитель совпадает с базой.

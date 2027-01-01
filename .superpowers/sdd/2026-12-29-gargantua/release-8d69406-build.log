@@ -1,8 +1,8 @@
-
+﻿
 > gargantua-ui@1.0.0 build
 > vite build
 
-23:20:56 [vite-plugin-svelte] no Svelte config found at C:/Users/user/Gargantua/ui - using default configuration.
+23:20:56 [vite-plugin-svelte] no Svelte config found at %USERPROFILE%/Gargantua/ui - using default configuration.
 vite v8.4.6 building client environment for production...
 transforming...
 ✓ 221 modules transformed.

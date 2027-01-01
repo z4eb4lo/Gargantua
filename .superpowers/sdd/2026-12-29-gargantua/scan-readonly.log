@@ -1,4 +1,4 @@
-﻿3 919 740 файлов за 38,0 с; отмечено 44,12 ГБ, всего 135,27 ГБ, находок 92
+﻿﻿3 919 740 файлов за 38,0 с; отмечено 44,12 ГБ, всего 135,27 ГБ, находок 92
 [x] Falling Delete        4,21 ГБ      479 ф. 0,98 driver-wrappers: Обёртки установленного драйвера
       NVIDIA App скачала пакет драйвера, распаковала, установила и оставила обе копии лежать.
       · Установлена версия 621.40, пакеты не новее её
@@ -8,42 +8,42 @@
       Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
       · Кэшей внутри: 24, 3 537 файлов
       · Программа может быть открыта. Сначала закройте её.
-      цели: C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Roaming\Codex\web\Codex\component_crx_cache | C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Roaming\Codex\web\Codex\ShaderCache | C:\Users\user\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Roaming\Codex\web\Codex\extensions_crx_cache … ещё 21
+      цели: %USERPROFILE%\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Roaming\Codex\web\Codex\component_crx_cache | %USERPROFILE%\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Roaming\Codex\web\Codex\ShaderCache | %USERPROFILE%\AppData\Local\Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Roaming\Codex\web\Codex\extensions_crx_cache … ещё 21
 [ ] Falling Delete        0,25 ГБ      563 ф. 0,90 app-cache: Кэш Microsoft Edge
       Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
       · Кэшей внутри: 14, 563 файла
       · Программа может быть открыта. Сначала закройте её.
-      цели: C:\Users\user\AppData\Local\Microsoft\Edge\User Data\component_crx_cache | C:\Users\user\AppData\Local\Microsoft\Edge\User Data\ShaderCache | C:\Users\user\AppData\Local\Microsoft\Edge\User Data\extensions_crx_cache … ещё 11
+      цели: %USERPROFILE%\AppData\Local\Microsoft\Edge\User Data\component_crx_cache | %USERPROFILE%\AppData\Local\Microsoft\Edge\User Data\ShaderCache | %USERPROFILE%\AppData\Local\Microsoft\Edge\User Data\extensions_crx_cache … ещё 11
 [x] Falling Delete        0,17 ГБ    2 324 ф. 0,90 app-cache: Кэш Steam
       Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
       · Кэшей внутри: 7, 2 324 файла
       · Занятые или изменившиеся файлы пропущу.
-      цели: C:\Users\user\AppData\Local\Steam\htmlcache\ShaderCache | C:\Users\user\AppData\Local\Steam\htmlcache\GrShaderCache | C:\Users\user\AppData\Local\Steam\htmlcache\GraphiteDawnCache … ещё 4
+      цели: %USERPROFILE%\AppData\Local\Steam\htmlcache\ShaderCache | %USERPROFILE%\AppData\Local\Steam\htmlcache\GrShaderCache | %USERPROFILE%\AppData\Local\Steam\htmlcache\GraphiteDawnCache … ещё 4
 [ ] Falling Delete        0,15 ГБ      328 ф. 0,90 app-cache: Кэш Google Chrome
       Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
       · Кэшей внутри: 17, 328 файлов
       · Программа может быть открыта. Сначала закройте её.
-      цели: C:\Users\user\AppData\Local\Google\Chrome\User Data\component_crx_cache | C:\Users\user\AppData\Local\Google\Chrome\User Data\ShaderCache | C:\Users\user\AppData\Local\Google\Chrome\User Data\extensions_crx_cache … ещё 14
+      цели: %USERPROFILE%\AppData\Local\Google\Chrome\User Data\component_crx_cache | %USERPROFILE%\AppData\Local\Google\Chrome\User Data\ShaderCache | %USERPROFILE%\AppData\Local\Google\Chrome\User Data\extensions_crx_cache … ещё 14
 [ ] Falling Delete        0,10 ГБ      305 ф. 0,90 app-cache: Кэш CBS
       Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
       · Кэшей внутри: 9, 305 файлов
       · Программа может быть открыта. Сначала закройте её.
-      цели: C:\Users\user\AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalState\EBWebView\extensions_crx_cache | C:\Users\user\AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalState\EBWebView\component_crx_cache | C:\Users\user\AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalState\EBWebView\ShaderCache … ещё 6
+      цели: %USERPROFILE%\AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalState\EBWebView\extensions_crx_cache | %USERPROFILE%\AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalState\EBWebView\component_crx_cache | %USERPROFILE%\AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalState\EBWebView\ShaderCache … ещё 6
 [x] Falling Delete        0,09 ГБ      125 ф. 0,90 app-cache: Кэш Cognosphere
       Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
       · Кэшей внутри: 4, 125 файлов
       · Занятые или изменившиеся файлы пропущу.
-      цели: C:\Users\user\AppData\Roaming\Cognosphere\HYP\1_1\fedata\Cache\Cache_Data | C:\Users\user\AppData\Roaming\Cognosphere\HYP\1_1\fedata\Code Cache | C:\Users\user\AppData\Roaming\Cognosphere\HYP\1_1\fedata\GPUCache … ещё 1
+      цели: %USERPROFILE%\AppData\Roaming\Cognosphere\HYP\1_1\fedata\Cache\Cache_Data | %USERPROFILE%\AppData\Roaming\Cognosphere\HYP\1_1\fedata\Code Cache | %USERPROFILE%\AppData\Roaming\Cognosphere\HYP\1_1\fedata\GPUCache … ещё 1
 [ ] Falling Delete        0,09 ГБ      347 ф. 0,90 app-cache: Кэш NVIDIA Corporation
       Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
       · Кэшей внутри: 18, 347 файлов
       · Программа может быть открыта. Сначала закройте её.
-      цели: C:\Users\user\AppData\Local\NVIDIA Corporation\NVIDIA Overlay\CefCache\ShaderCache | C:\Users\user\AppData\Local\NVIDIA Corporation\NVIDIA Overlay\CefCache\GrShaderCache | C:\Users\user\AppData\Local\NVIDIA Corporation\NVIDIA Overlay\CefCache\GraphiteDawnCache … ещё 15
+      цели: %USERPROFILE%\AppData\Local\NVIDIA Corporation\NVIDIA Overlay\CefCache\ShaderCache | %USERPROFILE%\AppData\Local\NVIDIA Corporation\NVIDIA Overlay\CefCache\GrShaderCache | %USERPROFILE%\AppData\Local\NVIDIA Corporation\NVIDIA Overlay\CefCache\GraphiteDawnCache … ещё 15
 [x] Falling Delete        0,08 ГБ      346 ф. 0,90 app-cache: Кэш Roblox
       Копии картинок, скриптов и страниц в каталогах кэша Chromium. Хранилище офлайн-приложений остаётся на месте.
       · Кэшей внутри: 14, 346 файлов
       · Занятые или изменившиеся файлы пропущу.
-      цели: C:\Users\user\AppData\Local\Roblox\RobloxStudio\WebView2\EBWebView\extensions_crx_cache | C:\Users\user\AppData\Local\Roblox\RobloxStudio\WebView2\EBWebView\component_crx_cache | C:\Users\user\AppData\Local\Roblox\RobloxStudio\WebView2\EBWebView\ShaderCache … ещё 11
+      цели: %USERPROFILE%\AppData\Local\Roblox\RobloxStudio\WebView2\EBWebView\extensions_crx_cache | %USERPROFILE%\AppData\Local\Roblox\RobloxStudio\WebView2\EBWebView\component_crx_cache | %USERPROFILE%\AppData\Local\Roblox\RobloxStudio\WebView2\EBWebView\ShaderCache … ещё 11
 [x] Orbit   Quarantine   34,50 ГБ  280 584 ф. 0,93 mirror: «Workspaces» повторяет «sessions»
       Одно и то же лежит на одном диске дважды. От поломки диска такая копия не спасает, а место занимает.
       · Лишняя: D:\CodexData\Workspaces, последняя запись 22 ноября 2026
@@ -82,11 +82,11 @@
       цели: D:\matlab
 [ ] Orbit   Squeeze       6,68 ГБ → 1,36 ГБ      568 ф. 0,90 squeeze: Сжать «tg-desktop-rs» без удаления
       Данные рыхлые: Windows умеет хранить их плотно, а программам отдавать как обычные файлы. Настройки программ менять не нужно.
-      · C:\Users\user\source\tg-desktop-rs
+      · %USERPROFILE%\source\tg-desktop-rs
       · Прогноз снят сжатием живых образцов: 6,2 ГБ → 1,3 ГБ
       · 568 файлов
       · Последняя запись 19 декабря 2026
-      цели: C:\Users\user\source\tg-desktop-rs
+      цели: %USERPROFILE%\source\tg-desktop-rs
 [ ] Orbit   Quarantine    5,02 ГБ        1 ф. 0,60 torn-download: Незавершённая загрузка
       По расширению это похоже на часть загрузки. Она может быть на паузе или ожидать следующую часть.
       · E:\models\huihui-qwen35-9b\.cache\huggin…45060dd0545ac0f28d7c4416e4b3.e89769b5.incomplete
@@ -105,7 +105,7 @@
       · 3,2 ГБ
       · Скачан 30 ноября 2026
       · Не открывался 30 дней
-      цели: C:\Users\user\Downloads\Microsoft Office LTSC for Mac 2024 v16.109.1 (14.0+).dmg
+      цели: %USERPROFILE%\Downloads\Microsoft Office LTSC for Mac 2024 v16.109.1 (14.0+).dmg
 [x] Orbit   Quarantine    2,73 ГБ    8 763 ф. 0,93 mirror: 4 копии «nuget-packages»
       Одна и та же папка размножилась: так остаются прошлые сборки, публикации и пробы. Общие файлы хранятся в каждой копии заново.
       · Живая: D:\MegaUninstaller-Portable-Programs-20261122-R53\_build\nuget-packages
@@ -247,10 +247,10 @@
       цели: C:\Program Files\Roblox\Versions\version-5a21b87bbc2641cf
 [ ] Orbit   Quarantine    0,36 ГБ        1 ф. 0,60 duplicates: Повторы в «KadrLab»
       Одни и те же файлы лежат здесь по нескольку раз. Может, так задумано, поэтому решать вам.
-      · C:\Users\user\KadrLab
+      · %USERPROFILE%\KadrLab
       · Повторов: 1
-      · seen.bgra, 345 МБ, остаётся в C:\Users\user\KadrLab\Kadr-Handoff\vkOut166
-      цели: C:\Users\user\KadrLab\Kadr-Handoff\vkOut170\seen.bgra
+      · seen.bgra, 345 МБ, остаётся в %USERPROFILE%\KadrLab\Kadr-Handoff\vkOut166
+      цели: %USERPROFILE%\KadrLab\Kadr-Handoff\vkOut170\seen.bgra
 [ ] Orbit   Quarantine    0,33 ГБ        7 ф. 0,60 mirror: «MajorBeauty\film» повторяет «new-chat-3\outputs»
       Одно и то же лежит на двух дисках. Похоже на резервную копию, поэтому решать вам.
       · Лишняя: E:\NanoCode2Video\MajorBeauty\film, последняя запись 28 декабря 2026
@@ -292,11 +292,11 @@
       цели: D:\FretLab\data\rwc-sw-prospective\RWC_P056\mixture-decoded.wav | D:\FretLab\data\rwc-sw-prospective\RWC_P036\mixture-decoded.wav
 [ ] Orbit   Quarantine    0,21 ГБ      533 ф. 0,60 mirror: «net10.0-windows\win-x64» повторяет «DesktopCompanion\dist\win-x64»
       Две копии одной программы на одном диске. Может, так и задумано, поэтому решать вам.
-      · Лишняя: C:\Users\user\source\DesktopCompanion\src\Companion.App\bin\Release\net10.0-windows\win-x64, последняя запись 19 декабря 2026
-      · Живая: C:\Users\user\source\DesktopCompanion\dist\win-x64, последняя запись 19 декабря 2026
+      · Лишняя: %USERPROFILE%\source\DesktopCompanion\src\Companion.App\bin\Release\net10.0-windows\win-x64, последняя запись 19 декабря 2026
+      · Живая: %USERPROFILE%\source\DesktopCompanion\dist\win-x64, последняя запись 19 декабря 2026
       · Совпало по имени, размеру и времени записи: 533 файла
       · Ничего уникального в лишней нет
-      цели: C:\Users\user\source\DesktopCompanion\src\Companion.App\bin\Release\net10.0-windows\win-x64
+      цели: %USERPROFILE%\source\DesktopCompanion\src\Companion.App\bin\Release\net10.0-windows\win-x64
 [ ] Orbit   Quarantine    0,20 ГБ      219 ф. 0,65 game-tails: Хвосты удалённых игр
       В этой библиотеке Steam нет манифестов для найденных папок. Такие файлы остаются после удаления или переноса игры.
       · E:\steam\steamapps
@@ -311,14 +311,14 @@
       · 189 МБ
       · Скачан 5 декабря 2026
       · Не открывался 25 дней
-      цели: C:\Users\user\Downloads\ParallelsDesktop-20.3.2-55975_RuTracker.dmg
+      цели: %USERPROFILE%\Downloads\ParallelsDesktop-20.3.2-55975_RuTracker.dmg
 [ ] Orbit   Quarantine    0,20 ГБ      473 ф. 0,60 mirror: «net10.0-windows\win-x64» повторяет «Albina\Release»
       Две копии одной программы на одном диске. Может, так и задумано, поэтому решать вам.
-      · Лишняя: C:\Users\user\Albina\bin\Release\net10.0-windows\win-x64, последняя запись 28 декабря 2026
-      · Живая: C:\Users\user\Albina\Release, последняя запись 28 декабря 2026
+      · Лишняя: %USERPROFILE%\Albina\bin\Release\net10.0-windows\win-x64, последняя запись 28 декабря 2026
+      · Живая: %USERPROFILE%\Albina\Release, последняя запись 28 декабря 2026
       · Совпало по имени, размеру и времени записи: 473 файла
       · Ничего уникального в лишней нет
-      цели: C:\Users\user\Albina\bin\Release\net10.0-windows\win-x64
+      цели: %USERPROFILE%\Albina\bin\Release\net10.0-windows\win-x64
 [x] Orbit   Quarantine    0,19 ГБ      509 ф. 0,93 mirror: «SteamHelper\release_win-x64» повторяет «OculusHelper\release_win-x64»
       Одно и то же лежит на одном диске дважды. От поломки диска такая копия не спасает, а место занимает.
       · Лишняя: D:\MegaUninstaller-Portable-Programs-20261122-R53\_build\artifacts\SteamHelper\release_win-x64, последняя запись 22 ноября 2026
@@ -347,10 +347,10 @@
       цели: D:\programming\phasmoCheat\ConsoleApplication1\.vs
 [x] Orbit   Quarantine    0,16 ГБ        1 ф. 0,94 unpacked: Распакованный архив «lekcii.zip»
       Рядом есть файлы с теми же именами и размерами.
-      · C:\Users\user\Downloads\Telegram Desktop\lekcii.zip
+      · %USERPROFILE%\Downloads\Telegram Desktop\lekcii.zip
       · Все 107 файлов из архива лежат рядом, размеры совпадают
-      · Папка: C:\Users\user\Downloads\Telegram Desktop
-      цели: C:\Users\user\Downloads\Telegram Desktop\lekcii.zip
+      · Папка: %USERPROFILE%\Downloads\Telegram Desktop
+      цели: %USERPROFILE%\Downloads\Telegram Desktop\lekcii.zip
 [ ] Orbit   Quarantine    0,16 ГБ   10 603 ф. 0,85 build: Сборка проекта «jimeng-api»
       Пакеты Node.js. Проект стоит без движения 11 дней, а результаты сборки лежат.
       · D:\programming\seedance25-abuse\jimeng-api
@@ -499,7 +499,7 @@
 [ ] Orbit   Quarantine    0,03 ГБ        1 ф. 0,85 spent-installers: Отработавшие установщики
       Программы из этих файлов уже стоят, причём той же версии или новее.
       · Quattro-0.35.10-Setup.exe: установлена Quattro VPN 0.35.10.127
-      цели: C:\Users\user\Downloads\Quattro-0.35.10-Setup.exe
+      цели: %USERPROFILE%\Downloads\Quattro-0.35.10-Setup.exe
 [x] Orbit   Quarantine    0,02 ГБ        1 ф. 0,94 unpacked: Распакованный архив «Flipper-IRDB-main.zip»
       Рядом есть файлы с теми же именами и размерами.
       · D:\CodexData\Workspaces\2026-10-04\new-chat\work\Flipper-IRDB-main.zip

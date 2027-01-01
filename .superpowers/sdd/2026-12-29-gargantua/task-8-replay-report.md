@@ -1,4 +1,4 @@
-# Задача 8. Возврат настроек GPU при отказе драйвера
+﻿# Задача 8. Возврат настроек GPU при отказе драйвера
 
 `gargantua-release`: `7693c1e323560cbd210f61bf5b265a1d4bcf38fb` → `d43031f3d3250dfcacb09a072a742e775ca767b2`.
 
@@ -25,7 +25,7 @@
 
 ## Команды
 
-Из `C:\Users\user\Gargantua` перед каждым из четырёх запусков:
+Из `%USERPROFILE%\Gargantua` перед каждым из четырёх запусков:
 
 ```powershell
 . D:\AppCaches-user\Temp\opencode\g2.ps1

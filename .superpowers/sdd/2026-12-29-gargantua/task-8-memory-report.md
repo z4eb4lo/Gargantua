@@ -1,6 +1,6 @@
-# Задача 8: ОЗУ и время старых записей — DONE
+﻿# Задача 8: ОЗУ и время старых записей — DONE
 
-30.12.2026, `C:\Users\user\Gargantua`, ветка `gargantua-release`, база `804f6f22d0fff494ce4f9275127ad1ec727527fa`.
+30.12.2026, `%USERPROFILE%\Gargantua`, ветка `gargantua-release`, база `804f6f22d0fff494ce4f9275127ad1ec727527fa`.
 
 ## 1. `41ef1162a550eeb6dd43e0e7cc429e94cdee8540`
 

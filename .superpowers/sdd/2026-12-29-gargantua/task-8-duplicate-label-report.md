@@ -1,4 +1,4 @@
-# Задача 8. Путь группы дубликатов — DONE
+﻿# Задача 8. Путь группы дубликатов — DONE
 
 Ветка `gargantua-release`, чистое дерево до и после выборочного коммита.
 До: `65644a9cbc5f019a858ca9d70b381642543224cb`. После: `a5e4f6a0dd6222477c9ec85a171a428ad42bef5d`.
@@ -25,7 +25,7 @@
 if ($LASTEXITCODE) {exit $LASTEXITCODE}
 ```
 
-Игра не активна, ожидающего изменения профиля нет, старый экземпляр работал. Команды из `C:\Users\user\Gargantua`:
+Игра не активна, ожидающего изменения профиля нет, старый экземпляр работал. Команды из `%USERPROFILE%\Gargantua`:
 
 ```powershell
 dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -class Gargantua.Tests.ReviewDetectors

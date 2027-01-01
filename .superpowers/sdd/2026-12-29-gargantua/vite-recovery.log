@@ -1,7 +1,7 @@
-node : 22:22:57 [vite] (client) [Unhandled error] SyntaxError: The requested module '/src/lib/format.ts' does not provi
+﻿node : 22:22:57 [vite] (client) [Unhandled error] SyntaxError: The requested module '/src/lib/format.ts' does not provi
 de an export named 'knownBytes'
 строка:2 знак:1
-+ node node_modules\vite\bin\vite.js --logLevel warn *> 'C:\Users\user\ ...
++ node node_modules\vite\bin\vite.js --logLevel warn *> '%USERPROFILE%\ ...
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (22:22:57 [vite]...ed 'knownBytes':String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError

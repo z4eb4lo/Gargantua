@@ -1,5 +1,5 @@
-C:\Users\user\Gargantua\tests\Gargantua.Tests\Recorder\RecorderTests.cs(405,9): error xUnit2003: Do not use Assert.Equal() to check for null value. Use Assert.Null instead. (https://xunit.net/xunit.analyzers/rules/xUnit2003) [C:\Users\user\Gargantua\tests\Gargantua.Tests\Gargantua.Tests.csproj]
-C:\Users\user\Gargantua\tests\Gargantua.Tests\Recorder\RecorderTests.cs(415,9): error xUnit2003: Do not use Assert.Equal() to check for null value. Use Assert.Null instead. (https://xunit.net/xunit.analyzers/rules/xUnit2003) [C:\Users\user\Gargantua\tests\Gargantua.Tests\Gargantua.Tests.csproj]
+﻿%USERPROFILE%\Gargantua\tests\Gargantua.Tests\Recorder\RecorderTests.cs(405,9): error xUnit2003: Do not use Assert.Equal() to check for null value. Use Assert.Null instead. (https://xunit.net/xunit.analyzers/rules/xUnit2003) [%USERPROFILE%\Gargantua\tests\Gargantua.Tests\Gargantua.Tests.csproj]
+%USERPROFILE%\Gargantua\tests\Gargantua.Tests\Recorder\RecorderTests.cs(415,9): error xUnit2003: Do not use Assert.Equal() to check for null value. Use Assert.Null instead. (https://xunit.net/xunit.analyzers/rules/xUnit2003) [%USERPROFILE%\Gargantua\tests\Gargantua.Tests\Gargantua.Tests.csproj]
 dotnet :
 строка:4 знак:1
 + dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- ...

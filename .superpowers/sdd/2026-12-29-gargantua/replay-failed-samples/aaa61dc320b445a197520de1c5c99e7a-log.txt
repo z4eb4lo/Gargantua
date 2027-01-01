@@ -1,6 +1,6 @@
-2026-12-31 00:36:00 Квазар зажжён: gpu-power Applied 130 → 140 Вт; gpu-clocks Applied ядро +105 МГц, память +600 МГц
+﻿2026-12-31 00:36:00 Квазар зажжён: gpu-power Applied 130 → 140 Вт; gpu-clocks Applied ядро +105 МГц, память +600 МГц
 2026-12-31 00:36:00 Ступень gpu-power не откатилась: Gargantua.Core.Platform.NvmlException: Power: test: first verification unavailable (код 3)
    at FileCard.Power() in D:\AppCaches-user\Temp\opencode\live7f246\ReplayProof\Program.cs:line 125
-   at Gargantua.Core.Quasar.Stages.GpuPowerStage.Revert(String snapshot) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 135
-   at Gargantua.Core.Quasar.QuasarEngine.Undo(IStage s, String snapshot, Boolean prepared) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\QuasarEngine.cs:line 398
+   at Gargantua.Core.Quasar.Stages.GpuPowerStage.Revert(String snapshot) in %USERPROFILE%\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 135
+   at Gargantua.Core.Quasar.QuasarEngine.Undo(IStage s, String snapshot, Boolean prepared) in %USERPROFILE%\Gargantua\src\Gargantua.Core\Quasar\QuasarEngine.cs:line 398
 2026-12-31 00:36:00 Квазар погашен: gpu-clocks Reverted ; gpu-power Failed Power: test: first verification unavailable (код 3)

@@ -1,11 +1,11 @@
-node.exe : svelte-check: experimental TypeScript 7 support, with TypeScript 7.1.2 (typescript)
+﻿node.exe : svelte-check: experimental TypeScript 7 support, with TypeScript 7.1.2 (typescript)
 строка:1 знак:1
 + & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (svelte-check: e....2 (typescript):String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
 
-Loading svelte-check in workspace: c:\Users\user\Gargantua\ui
+Loading svelte-check in workspace: %USERPROFILE%\Gargantua\ui
 Getting Svelte diagnostics...
 
 svelte-check found 0 errors and 0 warnings

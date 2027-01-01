@@ -1,4 +1,4 @@
-{"total":36,"problems":["Склеены предложения в сводке осмотра","Сводка осмотра скрывает предупреждение","Изменение железа доступно обычным щелчком","Кнопка починки активна при просмотре","Во время игры можно менять постоянные параметры железа","Во время игры можно запустить нагрузку на все ядра","Не объявлена ошибка сохранения"]}
+﻿{"total":36,"problems":["Склеены предложения в сводке осмотра","Сводка осмотра скрывает предупреждение","Изменение железа доступно обычным щелчком","Кнопка починки активна при просмотре","Во время игры можно менять постоянные параметры железа","Во время игры можно запустить нагрузку на все ядра","Не объявлена ошибка сохранения"]}
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
                        ^
@@ -17,7 +17,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
 + ]
 - []
 
-    at file:///C:/Users/user/Gargantua/tools/check-ui.mjs:168:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-ui.mjs:168:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

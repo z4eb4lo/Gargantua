@@ -1,6 +1,6 @@
-2026-12-31 00:33:39 Квазар зажжён: gpu-power Applied 130 → 140 Вт; gpu-clocks Applied ядро +105 МГц, память +600 МГц
+﻿2026-12-31 00:33:39 Квазар зажжён: gpu-power Applied 130 → 140 Вт; gpu-clocks Applied ядро +105 МГц, память +600 МГц
 2026-12-31 00:33:39 Ступень gpu-power не откатилась: Gargantua.Core.Platform.NvmlException: SetPower: test: reported failure (код 3)
    at FileCard.SetPower(Int32 watts) in D:\AppCaches-user\Temp\opencode\live7f246\ReplayProof\Program.cs:line 127
-   at Gargantua.Core.Quasar.Stages.GpuPowerStage.Revert(String snapshot) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 134
-   at Gargantua.Core.Quasar.QuasarEngine.Undo(IStage s, String snapshot, Boolean prepared) in C:\Users\user\Gargantua\src\Gargantua.Core\Quasar\QuasarEngine.cs:line 398
+   at Gargantua.Core.Quasar.Stages.GpuPowerStage.Revert(String snapshot) in %USERPROFILE%\Gargantua\src\Gargantua.Core\Quasar\Stages\HardwareStages.cs:line 134
+   at Gargantua.Core.Quasar.QuasarEngine.Undo(IStage s, String snapshot, Boolean prepared) in %USERPROFILE%\Gargantua\src\Gargantua.Core\Quasar\QuasarEngine.cs:line 398
 2026-12-31 00:33:39 Квазар погашен: gpu-clocks Reverted ; gpu-power Failed SetPower: test: reported failure (код 3)

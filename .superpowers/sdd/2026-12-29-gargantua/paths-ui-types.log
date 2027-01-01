@@ -1,15 +1,15 @@
-svelte-check: experimental TypeScript 7 support, with TypeScript 7.1.2 (typescript)
-Loading svelte-check in workspace: c:\Users\user\Gargantua\ui
+﻿svelte-check: experimental TypeScript 7 support, with TypeScript 7.1.2 (typescript)
+Loading svelte-check in workspace: %USERPROFILE%\Gargantua\ui
 Getting Svelte diagnostics...
 
-c:\Users\user\Gargantua\ui\src\parts\Paths.svelte:56:21
+%USERPROFILE%\Gargantua\ui\src\parts\Paths.svelte:56:21
 Warn: `class:` directives are deprecated. Use a `class` attribute with an object or array instead
 https://svelte.dev/e/class_directive_deprecated (svelte)
 {#if error}<p role="alert">{error}</p>{/if}
 <div class="scroll" class:expanded role="region" aria-label="╨Я╤Г╤В╨╕: {source.title}" tabindex={expanded ? 0 : undefined} bind:this={area}>
   <ul class="paths mono">
 
-c:\Users\user\Gargantua\ui\src\parts\Paths.svelte:56:1
+%USERPROFILE%\Gargantua\ui\src\parts\Paths.svelte:56:1
 Warn: noninteractive element cannot have nonnegative tabIndex value
 https://svelte.dev/e/a11y_no_noninteractive_tabindex (svelte)
 {#if error}<p role="alert">{error}</p>{/if}

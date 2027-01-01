@@ -1,4 +1,4 @@
-# Задача 8. Сборка и приёмка
+﻿# Задача 8. Сборка и приёмка
 
 Диапазон `34b199385887fc240e812a9cffacb128ae02a45b..efa0888a6362c17ee1b5a4bf55346758af8f92b1`. Задача охватывает сборку и исправления по итогам приёмки всех подсистем. Пакет `review-34b1993..efa0888.diff`. Проводится проверка перед установкой.
 
@@ -154,7 +154,7 @@ dotnet run --project tests/Gargantua.Tests -c Release --no-restore -- -noColor -
 
 ### Команды и границы
 
-Перед каждой проверкой или сборкой из `C:\Users\user\Gargantua`:
+Перед каждой проверкой или сборкой из `%USERPROFILE%\Gargantua`:
 
 ```powershell
 . D:\AppCaches-user\Temp\opencode\g2.ps1

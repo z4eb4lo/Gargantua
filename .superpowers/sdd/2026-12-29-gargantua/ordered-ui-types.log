@@ -1,8 +1,8 @@
-svelte-check: experimental TypeScript 7 support, with TypeScript 7.1.2 (typescript)
-Loading svelte-check in workspace: c:\Users\user\Gargantua\ui
+﻿svelte-check: experimental TypeScript 7 support, with TypeScript 7.1.2 (typescript)
+Loading svelte-check in workspace: %USERPROFILE%\Gargantua\ui
 Getting Svelte diagnostics...
 
-c:\Users\user\Gargantua\ui\src\lib\state.svelte.ts:96:73
+%USERPROFILE%\Gargantua\ui\src\lib\state.svelte.ts:96:73
 Error: Property 'saving' is used before its initialization.
     ? !this.preview || (!!this.settingsError && this.canExtinguish)
     : this.quasar.mood === 'off' && !this.preview && !this.job && !this.saving)

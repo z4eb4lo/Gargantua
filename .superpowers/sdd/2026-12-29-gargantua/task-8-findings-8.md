@@ -1,6 +1,6 @@
-# Задача 8. Рецензия на остатки карантина
+﻿# Задача 8. Рецензия на остатки карантина
 
-Проверены `review-c58cb95..c39afc4.diff`, исходные требования `task-8-orphans.md`, `task-8-orphans-report.md`, затронутые исходники и журналы. Репозиторий `C:\Users\user\Gargantua`, база нового раунда `c39afc4a14dc5b1b91a58ebf994b9330190e3e2a`. Независимое заключение: Spec Compliance: Issues, Quality: Needs fixes. Critical нет, Important два, Minor одно. Наблюдения статические, рецензент программ не запускал. Внешний `orphan-proof-c39afc4.log` воспроизвёл прежние 4 ошибки и 4 контрольных случая на пересобранном исправленном коде: отказов 0.
+Проверены `review-c58cb95..c39afc4.diff`, исходные требования `task-8-orphans.md`, `task-8-orphans-report.md`, затронутые исходники и журналы. Репозиторий `%USERPROFILE%\Gargantua`, база нового раунда `c39afc4a14dc5b1b91a58ebf994b9330190e3e2a`. Независимое заключение: Spec Compliance: Issues, Quality: Needs fixes. Critical нет, Important два, Minor одно. Наблюдения статические, рецензент программ не запускал. Внешний `orphan-proof-c39afc4.log` воспроизвёл прежние 4 ошибки и 4 контрольных случая на пересобранном исправленном коде: отказов 0.
 
 ## Important (дословно)
 

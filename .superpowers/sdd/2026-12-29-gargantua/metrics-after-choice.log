@@ -1,4 +1,4 @@
-[исключение] SyntaxError: The requested module '/src/lib/format.ts' does not provide an export named 'knownBytes'
+﻿[исключение] SyntaxError: The requested module '/src/lib/format.ts' does not provide an export named 'knownBytes'
 [ошибка eval] SyntaxError: The requested module '/src/lib/format.ts' does not provide an export named 'knownBytes'
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
@@ -9,7 +9,7 @@ AssertionError [ERR_ASSERTION]: The input was expected to not match the regular 
 "[исключение] SyntaxError: The requested module '/src/lib/format.ts' does not provide an export named 'knownBytes'\n" +
   "[ошибка eval] SyntaxError: The requested module '/src/lib/format.ts' does not provide an export named 'knownBytes'"
 
-    at file:///C:/Users/user/Gargantua/tools/check-choice.mjs:193:10
+    at file:///%USERPROFILE%/Gargantua/tools/check-choice.mjs:193:10
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11

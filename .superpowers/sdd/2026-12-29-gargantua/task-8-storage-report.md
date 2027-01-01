@@ -1,6 +1,6 @@
-# Задача 8. Защита хранилищ — DONE
+﻿# Задача 8. Защита хранилищ — DONE
 
-`C:\Users\user\Gargantua`, ветка `gargantua-release`, база `cfe62907da40fed3457a600f5caafa2e03542c4e` (проверены `git status -sb`, `git rev-parse HEAD`). Два последовательных локальных коммита. Группы не разделяют изменяемых интерфейсов. Условия: `task-8-storage.md`, `task-8-brief.md`.
+`%USERPROFILE%\Gargantua`, ветка `gargantua-release`, база `cfe62907da40fed3457a600f5caafa2e03542c4e` (проверены `git status -sb`, `git rev-parse HEAD`). Два последовательных локальных коммита. Группы не разделяют изменяемых интерфейсов. Условия: `task-8-storage.md`, `task-8-brief.md`.
 
 ## 1. Удаление — ae4c23b1578e05ae5353017fa45825b992c86f27
 

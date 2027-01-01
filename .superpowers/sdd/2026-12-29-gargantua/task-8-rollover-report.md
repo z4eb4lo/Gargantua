@@ -1,6 +1,6 @@
-# Задача 8: граница года — DONE
+﻿# Задача 8: граница года — DONE
 
-`C:\Users\user\Gargantua`, ветка `gargantua-release`. До: `b7ce98c5163dbe897212848072e9c5e59ee9d954`. После: `fadaa0a0f0ef548a83abe5d60fb5c136b3903751`. Дерево чистое до и после коммита.
+`%USERPROFILE%\Gargantua`, ветка `gargantua-release`. До: `b7ce98c5163dbe897212848072e9c5e59ee9d954`. После: `fadaa0a0f0ef548a83abe5d60fb5c136b3903751`. Дерево чистое до и после коммита.
 
 ## Причина и изменение
 

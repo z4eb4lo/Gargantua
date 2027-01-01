@@ -1,6 +1,6 @@
-# Задача 8. Частичное удаление без удалённых файлов
+﻿# Задача 8. Частичное удаление без удалённых файлов
 
-Корень `C:\Users\user\Gargantua`, ветка `gargantua-release`, база в сообщении. Прочитайте `task-8-brief.md`, `docs/DESIGN.md:194–209`, `task-8-findings-17.md`, `progress-dir-first.log`. Менять только `src/Gargantua.Core/Devour/Quarantine.cs`, `src/Gargantua.Core/Devour/Remover.cs` и `tests/Gargantua.Tests/Devour/ManifestTests.cs`. Существующие API проекта. Без новых зависимостей, форматов, изменений публичного протокола, интерфейса и иных задач.
+Корень `%USERPROFILE%\Gargantua`, ветка `gargantua-release`, база в сообщении. Прочитайте `task-8-brief.md`, `docs/DESIGN.md:194–209`, `task-8-findings-17.md`, `progress-dir-first.log`. Менять только `src/Gargantua.Core/Devour/Quarantine.cs`, `src/Gargantua.Core/Devour/Remover.cs` и `tests/Gargantua.Tests/Devour/ManifestTests.cs`. Существующие API проекта. Без новых зависимостей, форматов, изменений публичного протокола, интерфейса и иных задач.
 
 ## Как проявляется
 

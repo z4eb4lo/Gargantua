@@ -1,4 +1,4 @@
-{"total":22,"problems":["Снятые галочки вернулись при загрузке прежнего списка","Можно изменить карантин из отладочного окна","Можно подтвердить очистку из отладочного окна","Удержание продолжается после добавления нового файла"]}
+﻿{"total":22,"problems":["Снятые галочки вернулись при загрузке прежнего списка","Можно изменить карантин из отладочного окна","Можно подтвердить очистку из отладочного окна","Удержание продолжается после добавления нового файла"]}
 node:internal/modules/esm/module_job:702
     return this.module.evaluateSync();
                        ^
@@ -14,7 +14,7 @@ AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
 + ]
 - []
 
-    at file:///C:/Users/user/Gargantua/tools/check-ui.mjs:112:8
+    at file:///%USERPROFILE%/Gargantua/tools/check-ui.mjs:112:8
     at #evaluateSync (node:internal/modules/esm/module_job:702:24)
     at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
     at node:internal/modules/esm/loader:383:11
