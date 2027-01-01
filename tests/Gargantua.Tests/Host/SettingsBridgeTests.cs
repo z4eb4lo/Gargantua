@@ -252,6 +252,7 @@ public class SettingsBridgeTests : OnDisk
         });
     }
 
+#if WINDOWS
     [Fact]
     public async Task Extra_NTFS_data_in_a_recording_is_preserved_even_if_it_was_there_before_opening()
     {
@@ -274,6 +275,7 @@ public class SettingsBridgeTests : OnDisk
             Assert.Equal(JsonValueKind.String, response.GetProperty("error").ValueKind);
         });
     }
+#endif
 
     [Fact]
     public async Task Forget_never_removes_an_unreadable_file_with_an_archive_name()

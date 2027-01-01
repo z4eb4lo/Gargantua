@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Gargantua</RootNamespace>
+    <AssemblyName>Gargantua</AssemblyName>
+    <AssemblyTitle>Гаргантюа</AssemblyTitle>
+    <Description>Гаргантюа: чёрная дыра для мусора, квазар для игр</Description>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <!-- Агент живёт в фоне: экономим память, а не гонимся за пропускной способностью сборщика. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Gargantua.Core\Gargantua.Core.csproj" />
+    <!-- Ядро программы общее с Windows-хостом: движок, мост и автозапуск живут в одном месте. -->
+    <Compile Include="..\Gargantua\Agent.cs" Link="Host\Agent.cs" />
+    <Compile Include="..\Gargantua\Bridge.cs" Link="Host\Bridge.cs" />
+    <Compile Include="..\Gargantua\Autostart.cs" Link="Host\Autostart.cs" />
+    <!-- Интерфейс встроен в сборку: сервер отдаёт его сам, отдельная папка не нужна. -->
+    <EmbeddedResource Include="..\..\ui\dist\**\*" LogicalName="ui\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

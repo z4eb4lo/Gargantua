@@ -1,9 +1,12 @@
+#if WINDOWS
 using System.Security.Principal;
 using System.Xml.Linq;
+#endif
 using Gargantua.Core;
 
 namespace Gargantua;
 
+#if WINDOWS
 /// Автозапуск задачей планировщика: обычный автозапуск каждый раз спрашивал бы права администратора.
 public static class Autostart
 {
@@ -102,3 +105,43 @@ internal sealed class LogonTask(dynamic folder, string exe)
 
     static string Escape(string s) => System.Security.SecurityElement.Escape(s);
 }
+#else
+/// Автозапуск .desktop-файлом: рабочий стол сам запускает программу при входе.
+public static class Autostart
+{
+    static string DesktopFile => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "autostart", "gargantua.desktop");
+
+    public static bool IsOn
+    {
+        get
+        {
+            try { return File.Exists(DesktopFile) && !File.ReadAllText(DesktopFile).Contains("Hidden=true"); }
+            catch (Exception e) { Log.Write($"Автозапуск: {e.Message}"); return false; }
+        }
+    }
+
+    /// На Linux нет планировщика: запуск из трея равен запуску при входе, отдельно «разбудить» нечего.
+    public static bool Wake() => true;
+
+    public static void Set(bool on)
+    {
+        try
+        {
+            if (!on) { File.Delete(DesktopFile); return; }
+            Directory.CreateDirectory(Path.GetDirectoryName(DesktopFile)!);
+            File.WriteAllText(DesktopFile, $"""
+                [Desktop Entry]
+                Type=Application
+                Name=Гаргантюа
+                Comment=Гаргантюа ждёт запуска игры, чтобы зажечь квазар.
+                Exec={Environment.ProcessPath} --tray
+                Icon=drive-harddisk
+                Categories=Utility;System;
+                X-GNOME-Autostart-enabled=true
+                """);
+        }
+        catch (Exception e) { Log.Write($"Автозапуск: {e.Message}"); throw; }
+    }
+}
+#endif

@@ -264,18 +264,33 @@ public sealed class Bridge : IDisposable
     static void Reveal(string path)
     {
         while (path.Length > 3 && !File.Exists(path) && !Directory.Exists(path)) path = Path.GetDirectoryName(path) ?? "";
-        if (path.Length > 0) Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))?.Dispose();
+        if (path.Length == 0) return;
+#if WINDOWS
+        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))?.Dispose();
+#else
+        // Проводника на Linux нет: открываем папку, где лежит находка.
+        var folder = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
+        if (folder is { Length: > 0 }) Process.Start("xdg-open", $"\"{folder}\"")?.Dispose();
+#endif
     }
 
     static void Open(string what)
     {
         var target = what switch
         {
+#if WINDOWS
             "features" => Path.Combine(Environment.SystemDirectory, "OptionalFeatures.exe"),
+#else
+            "features" => "/usr/share/applications",
+#endif
             "log" => Home.At("log.txt"),
             "home" => Home.Folder,
             _ => throw new InvalidOperationException("Открыть нечего"),
         };
+#if WINDOWS
         Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+#else
+        Process.Start("xdg-open", $"\"{target}\"")?.Dispose();
+#endif
     }
 }
