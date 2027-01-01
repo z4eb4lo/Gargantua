@@ -1,6 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>Gargantua.Core</RootNamespace>
+    <!-- Linux-сборка: тот же движок без Windows-TFM. Платформенные развилки внутри — через WINDOWS. -->
+    <TargetFrameworks>net10.0-windows;net10.0</TargetFrameworks>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Gargantua.Tests" />

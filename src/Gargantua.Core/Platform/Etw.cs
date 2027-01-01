@@ -1,3 +1,4 @@
+#if WINDOWS
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
@@ -195,3 +196,4 @@ internal sealed unsafe partial class EtwSession : IDisposable
 
     static void Check(int code) { if (code != 0) throw new Win32Exception(code); }
 }
+#endif

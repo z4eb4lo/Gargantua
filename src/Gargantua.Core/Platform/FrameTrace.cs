@@ -2,6 +2,7 @@ using System.Diagnostics;
 
 namespace Gargantua.Core.Platform;
 
+#if WINDOWS
 /// Время кадров чужой программы по событиям Windows (ETW), как это делает PresentMon.
 /// Ничего не внедряет и не открывает процесс: Windows сама сообщает, когда программа отдала кадр.
 public sealed unsafe class FrameTrace : IDisposable
@@ -39,6 +40,57 @@ public sealed unsafe class FrameTrace : IDisposable
     internal void Reset() => _timings.Reset(Stopwatch.GetTimestamp());
     public void Dispose() => _session.Dispose();
 }
+#else
+/// Время кадров на Linux: MangoHud пишет fps.log, мы читаем его хвост.
+/// Ни в чей процесс не лезем: лог пишет сам MangoHud внутри игры.
+public sealed class FrameTrace : IDisposable
+{
+    readonly FrameTimings _timings = new();
+    readonly Thread _tail;
+    readonly CancellationTokenSource _stop = new();
+    readonly long _baseline = Stopwatch.GetTimestamp();
+    double _baselineEpoch;
+    long _position;
+
+    public FrameTrace(int process)
+    {
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "MangoHud", "fps.log");
+        _tail = new(() => Watch(path)) { IsBackground = true, Name = "Кадры MangoHud" };
+        _tail.Start();
+    }
+
+    void Watch(string path)
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            try
+            {
+                if (!File.Exists(path)) { Thread.Sleep(250); continue; }
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                stream.Seek(_position == 0 ? Math.Max(0, stream.Length - 4096) : _position, SeekOrigin.Begin);
+                using var reader = new StreamReader(stream);
+                string? line;
+                while ((line = reader.ReadLine()) is not null)
+                {
+                    _position = stream.Position;
+                    var comma = line.IndexOf(',');
+                    if (comma <= 0 || !double.TryParse(line[..comma], System.Globalization.CultureInfo.InvariantCulture, out var epoch)) continue;
+                    if (_baselineEpoch == 0) { _baselineEpoch = epoch; continue; }
+                    var at = _baseline + (long)((epoch - _baselineEpoch) * Stopwatch.Frequency);
+                    _timings.Present(1, at);
+                }
+            }
+            catch (IOException) { }
+            catch (ObjectDisposedException) { return; }
+            Thread.Sleep(100);
+        }
+    }
+
+    public float[] Drain() => _timings.Drain();
+    internal void Reset() { _baselineEpoch = 0; _timings.Reset(Stopwatch.GetTimestamp()); }
+    public void Dispose() { _stop.Cancel(); _tail.Join(2000); _stop.Dispose(); }
+}
+#endif
 
 internal sealed class FrameTimings
 {

@@ -37,7 +37,12 @@ public sealed class NvmlException(string call, int code, string text) : Exceptio
 /// Видеокарта через штатную библиотеку NVIDIA. Одна карта, один объект на всё приложение.
 public sealed unsafe partial class Nvml : IGpuControls, IDisposable
 {
+#if WINDOWS
     const string Dll = "nvml";
+#else
+    // Та же библиотека NVIDIA, только soname Linux.
+    const string Dll = "libnvidia-ml.so.1";
+#endif
     readonly nint _gpu;
 
     [StructLayout(LayoutKind.Sequential)] struct Rates { public uint Gpu, Memory; }

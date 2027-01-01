@@ -12,6 +12,7 @@ public sealed record ProcessInfo(int Id, int ParentId, string Name, long Private
 /// Снимок процессов прямо из ядра. Ни одного открытого хендла: античиту не на что смотреть.
 public static unsafe partial class ProcessList
 {
+#if WINDOWS
     const int SystemProcessInformation = 5, SystemProcessIdInformation = 88;
     const int LengthMismatch = unchecked((int)0xC0000004);
 
@@ -102,4 +103,57 @@ public static unsafe partial class ProcessList
             if (QueryDosDevice($"{c}:", target, 512) > 0) map.Add((new string(target), $"{c}:"));
         return [.. map];
     }
+#else
+    /// /proc: снимок без открытых хендлов чужих процессов.
+    public static List<ProcessInfo> Snapshot(bool paths = false)
+    {
+        var result = new List<ProcessInfo>(400);
+        foreach (var dir in Directory.EnumerateDirectories("/proc"))
+        {
+            var name = Path.GetFileName(dir);
+            if (name.Length == 0 || !char.IsDigit(name[0])) continue;
+            var id = int.Parse(name);
+            string stat;
+            try { stat = File.ReadAllText(dir + "/stat"); } catch (IOException) { continue; } // процесс успел завершиться
+            // comm может содержать пробелы и скобки: поля stat считаем после последней ')'.
+            var open = stat.IndexOf('(');
+            var close = stat.LastIndexOf(')');
+            if (open < 0 || close <= open) continue;
+            var f = stat[(close + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            // f[0] — состояние процесса (индекс 3 в полном stat).
+            if (f.Length < 20) continue;
+            long Parse(int index) => long.TryParse(f[index], out var v) ? v : 0;
+            var ppid = (int)Parse(1);
+            var threads = (int)Parse(17);
+            var cpuTicks = (Parse(11) + Parse(12)) * 100; // USER_HZ = 100
+            var startTicks = Parse(19) * 100;
+            var procName = stat[(open + 1)..close];
+            long workingSet = 0, privateBytes = 0;
+            try
+            {
+                foreach (var line in File.ReadLines(dir + "/status"))
+                {
+                    if (line.StartsWith("VmRSS:", StringComparison.Ordinal)) workingSet = ParseKb(line);
+                    else if (line.StartsWith("RssAnon:", StringComparison.Ordinal)) { privateBytes = ParseKb(line); break; }
+                }
+            }
+            catch (IOException) { }
+            result.Add(new(id, ppid, procName, privateBytes, workingSet, cpuTicks, startTicks, threads, 0, paths ? PathOf(id) : null));
+        }
+        return result;
+    }
+
+    static long ParseKb(string line)
+    {
+        var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 && long.TryParse(parts[1], out var kb) ? kb * 1024 : 0;
+    }
+
+    public static string? PathOf(int id)
+    {
+        try { return ReadLink($"/proc/{id}/exe"); } catch (IOException) { return null; }
+    }
+
+    static string ReadLink(string path) => new FileInfo(path).LinkTarget ?? File.ReadLinks(path).FirstOrDefault() ?? throw new IOException(path);
+#endif
 }

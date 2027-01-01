@@ -1,4 +1,5 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 namespace Gargantua.Core.Platform;
 
@@ -11,27 +12,28 @@ public readonly record struct ScreenMode(int Width, int Height, int Hz)
 /// Основной экран: режим и частота обновления.
 public static unsafe partial class Display
 {
+#if WINDOWS
     const int CurrentMode = -1, SavedMode = -2;
     const uint HasWidth = 0x80000, HasHeight = 0x100000, HasHz = 0x400000;
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Size = 220)]
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode, Size = 220)]
     struct DevMode
     {
-        public fixed char DeviceName[32];
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)] public fixed char DeviceName[32];
         public ushort SpecVersion, DriverVersion, Size, DriverExtra;
         public uint Fields;
         public int X, Y;
         public uint Orientation, FixedOutput;
         public short Color, Duplex, YResolution, TrueType, Collate;
-        public fixed char FormName[32];
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)] public fixed char FormName[32];
         public ushort LogPixels;
         public uint BitsPerPixel, Width, Height, Flags, Hz;
     }
 
-    [LibraryImport("user32", EntryPoint = "EnumDisplaySettingsW")]
+    [System.Runtime.InteropServices.LibraryImport("user32", EntryPoint = "EnumDisplaySettingsW")]
     private static partial int EnumDisplaySettings(nint device, int mode, DevMode* result);
 
-    [LibraryImport("user32", EntryPoint = "ChangeDisplaySettingsExW")]
+    [System.Runtime.InteropServices.LibraryImport("user32", EntryPoint = "ChangeDisplaySettingsExW")]
     private static partial int ChangeDisplaySettings(nint device, DevMode* mode, nint window, uint flags, nint parameter);
 
     public static ScreenMode Current() => WindowsSession.Local ? Read(CurrentMode) ?? default : new() { Remote = true };
@@ -74,4 +76,88 @@ public static unsafe partial class Display
         var m = new DevMode { Size = (ushort)sizeof(DevMode) };
         return EnumDisplaySettings(0, index, &m) == 0 ? null : new((int)m.Width, (int)m.Height, m.Hz > 1 ? (int)m.Hz : 0);
     }
+#else
+    // X11: xrandr показывает текущий режим (*) и все поддерживаемые частоты. Wayland без xrandr — Remote.
+
+    static (string Output, ScreenMode Mode, (int Hz)[] Rates)? Query()
+    {
+        try
+        {
+            var start = new ProcessStartInfo("xrandr", "--query") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            using var p = Process.Start(start);
+            if (p is null) return null;
+            var text = p.StandardOutput.ReadToEnd();
+            p.WaitForExit(3000);
+            if (!p.HasExited || p.ExitCode != 0) return null;
+            string? output = null, current = null;
+            var rates = new List<int>();
+            foreach (var line in text.Split('\n'))
+            {
+                var connected = Regex.Match(line, @"^(\S+) connected");
+                if (connected.Success)
+                {
+                    output = connected.Groups[1].Value;
+                    var mode = Regex.Match(line, @"connected (?:primary |secondary )?(\d+)x(\d+)\+\d+\+[\d.]+mm");
+                    current = mode.Success ? $"{mode.Groups[1].Value}x{mode.Groups[2].Value}" : null;
+                    rates.Clear();
+                    continue;
+                }
+                if (output is null || !line.StartsWith("   ")) continue;
+                var rate = Regex.Match(line, @"^\s*(\d+)x(\d+)\s+([\d.]+)([\*+])");
+                if (!rate.Success) continue;
+                var hz = (int)Math.Round(double.Parse(rate.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture));
+                if (hz <= 1) continue;
+                rates.Add(hz);
+                if (rate.Groups[4].Value == "*" && current == $"{rate.Groups[1].Value}x{rate.Groups[2].Value}")
+                    current = $"{rate.Groups[1].Value}x{rate.Groups[2].Value}";
+            }
+            if (output is null || current is null) return null;
+            var size = current.Split('x');
+            return (output, new(int.Parse(size[0]), int.Parse(size[1]), BestOf(rates)), [.. rates.Distinct().OrderBy(h => h)]);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { return null; }
+    }
+
+    static int BestOf(List<int> rates) => rates.Count == 0 ? 0 : rates.Max();
+
+    public static ScreenMode Current()
+    {
+        var q = Query();
+        return q is null ? new ScreenMode { Remote = true } : q.Value.Mode;
+    }
+
+    internal static ScreenMode Saved() => Current();
+
+    internal static bool Supports(ScreenMode mode)
+    {
+        var q = Query();
+        return q is not null && q.Value.Mode.Width == mode.Width && q.Value.Mode.Height == mode.Height && q.Value.Rates.Contains(mode.Hz);
+    }
+
+    /// Лучшая частота при том же разрешении.
+    public static int BestHz(ScreenMode at)
+    {
+        var q = Query();
+        if (q is null || q.Value.Mode.Width != at.Width || q.Value.Mode.Height != at.Height) return 0;
+        return q.Value.Rates.Length == 0 ? at.Hz : q.Value.Rates.Max();
+    }
+
+    /// Смена частоты через xrandr: временная, до перезагрузки X-сеанса.
+    public static bool SetHz(int hz, bool forever = false, ScreenMode? expected = null)
+    {
+        var before = expected ?? Current();
+        if (!before.Valid || !Supports(before with { Hz = hz })) return false;
+        var q = Query();
+        if (q is null) return false;
+        try
+        {
+            var start = new ProcessStartInfo("xrandr", $"--output {q.Value.Output} --mode {before.Width}x{before.Height} --rate {hz}")
+            { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            using var p = Process.Start(start);
+            p?.WaitForExit(5000);
+            return p is { HasExited: true, ExitCode: 0 };
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { return false; }
+    }
+#endif
 }
