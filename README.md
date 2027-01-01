@@ -9,6 +9,7 @@
 Не привязана к железу — тома, датчики, лимиты видеокарты и установленные игры определяются при каждом запуске.
 
 [![Windows](https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&logo=windows&logoColor=white)](#установка-или-обновление)
+[![Linux](https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#linux-ветка-linux)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](#устройство)
 [![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=for-the-badge&logo=svelte&logoColor=white)](#устройство)
 [![Three.js](https://img.shields.io/badge/Three.js-3D-ffffff?style=for-the-badge&logo=threedotjs&logoColor=black)](#устройство)
@@ -52,6 +53,7 @@
 - [Как проверить эффект](#как-проверить-эффект)
 - [Установка или обновление](#установка-или-обновление)
 - [Удаление](#удаление)
+- [Linux](#linux-ветка-linux)
 - [Если включился режим просмотра](#если-включился-режим-просмотра)
 - [Устройство](#устройство)
 - [Проверки для разработчика](#проверки-для-разработчика)
@@ -234,6 +236,29 @@ Windows x64. Для сборки нужны .NET 10 SDK и Node.js с npm, дл�
 или журнал квазара, а также если в `$Gargantua` остались даже пустые папки. Перед проверкой подключите все исходные
 диски: остатки на отключённом диске не видны. Сохраните все уцелевшие данные и копии описей. Без адресов из описей
 автоматический возврат невозможен. Настройки, история замеров, записи и журналы в `%LOCALAPPDATA%\Gargantua` сохраняются.
+
+## Linux (ветка `linux`)
+
+Ubuntu 24.04 и другие дистрибутивы с .NET 10. Тот же движок, что и на Windows: очистка диска с бессрочным
+карантином, квазар (план питания, лимит и разгон GPU, частота экрана), запись кадров и 3D-интерфейс в браузере.
+
+Отличия от Windows-версии, честно:
+
+- Том индексируется обходом каталогов и `stat` (inode вместо записей $MFT); карантин живёт в `/$Gargantua` на том, откуда забран файл.
+- Кадры читаются из `fps.log` MangoHud (`MANGOHUD=1 %command%` в параметрах запуска игры), а не из ETW.
+- Питание — `powerprofilesctl` и cpufreq/sysfs; лимит и разгон NVIDIA — `libnvidia-ml` (тот же API), AMD — sysfs.
+- Частота экрана — `xrandr` (X11); на Wayland без xrandr раздел частот недоступен.
+- Фокус окна — `xdotool` (опционально); без него игра определяется по процессу.
+- Трей — StatusNotifierItem (libayatana-appindicator3); без библиотеки программа работает без значка.
+
+Установка от root:
+
+```bash
+./tools/install.sh            # или ./tools/install.sh --autostart
+/opt/gargantua/Gargantua      # браузер откроется сам
+```
+
+Удаление: `./tools/uninstall.sh`. Настройки в `~/.config/Gargantua` не трогаются.
 
 ## Если включился режим просмотра
 

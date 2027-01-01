@@ -471,7 +471,7 @@ Task 8: minor (deferred): `whole-branch-findings-0987d81.md` M1 — не тер�
 - [x] Ветка `linux` создана от gargantua-release.
 - [x] Карта Windows-зависимостей ядра (обход explore-субагента).
 - [x] Core мультитаргет `net10.0-windows;net10.0`; платформенный слой: ProcessList (/proc), Memory (/proc/meminfo), Cpu (/proc/stat + cpufreq), Display (xrandr), PowerPlans (sysfs + powerprofilesctl), WindowsSession, FrameTrace (MangoHud fps.log), Nvml (libnvidia-ml.so.1). Коммит 62c3f51, фиксы bdf0b46. Сборка обоих TFM и RID linux-x64 — 0 ошибок.
-- [ ] Volume/Devour/Junk под Linux (субагент).
-- [ ] Quasar/Audit под Linux (субагент).
-- [ ] Linux-хост (HttpListener + WebSocket-мост, JS-шим, xdg-open, StatusNotifierItem-трей) + install.sh (субагент).
-- [ ] Прогон тестов, слияние ветки, пуш.
+- [x] Volume/Devour/Junk под Linux (субагент). Коммит 1b239a4.
+- [x] Quasar/Audit под Linux (субагент). Коммит 1b239a4.
+- [x] Linux-хост (HttpListener + WebSocket-мост, JS-шим, xdg-open, StatusNotifierItem-трей) + install.sh (субагент). Коммит 9c1063c; publish linux-x64 проверен.
+- [ ] Прогон тестов на живой Linux-машине (кросс-компиляция и Windows-прогон 981/981 — сделаны).
