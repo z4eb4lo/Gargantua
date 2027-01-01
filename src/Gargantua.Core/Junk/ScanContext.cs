@@ -108,9 +108,9 @@ public sealed class ScanContext
 
     public static bool IsUnder(string path, string folder)
     {
-        folder = folder.TrimEnd('\\');
+        folder = folder.TrimEnd('\\', '/');
         return path.Length >= folder.Length && path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) &&
-               (path.Length == folder.Length || path[folder.Length] == '\\');
+               (path.Length == folder.Length || path[folder.Length] is '\\' or '/');
     }
 
     /// Папка установленной или переносной программы: самый верхний предок, рядом с которым лежит .exe, или место из списка установленных.

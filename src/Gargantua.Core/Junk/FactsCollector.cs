@@ -24,6 +24,7 @@ public static unsafe partial class FactsCollector
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var running = ProcessList.Snapshot(paths: true);
+#if WINDOWS
         var apps = Apps();
         var games = GameLibrary.Find();
         var (references, names) = References();
@@ -59,6 +60,43 @@ public static unsafe partial class FactsCollector
             Fingerprint = path => Fingerprint(path, stop),
             PredictRatio = samples => samples.Count == 0 ? null : Squeezer.Predict(samples, scratch, stop),
         };
+#else
+        var apps = DpkgApps();
+        var games = LinuxGames(profile);
+        var (references, names) = LinuxReferences(profile, apps, running, games);
+
+        return new SystemFacts
+        {
+            Now = DateTime.UtcNow,
+            UserProfile = profile,
+            Windows = "/usr",
+            ProgramData = "/var/lib",
+            ProgramFiles = ["/opt", "/usr/lib"],
+            TempDirs = ["/tmp", "/var/tmp", Path.Combine(profile, ".cache"), Path.Combine(profile, ".local/share/Trash")],
+            LiveSids = new HashSet<string>(HomeUsers()),
+            Apps = apps,
+            Running = [.. running.Select(p => p.Path).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)],
+            References = [.. references],
+            KnownNames = [.. names],
+            CacheRoots = new Dictionary<string, string>
+            {
+                ["npm"] = Env("npm_config_cache") ?? Path.Combine(profile, ".npm"),
+                ["pip"] = Env("PIP_CACHE_DIR") ?? Path.Combine(profile, ".cache/pip"),
+                ["uv"] = Env("UV_CACHE_DIR") ?? Path.Combine(profile, ".cache/uv"),
+                ["Cargo"] = Path.Combine(Env("CARGO_HOME") ?? Path.Combine(profile, ".cargo"), "registry"),
+                ["Gradle"] = Path.Combine(profile, ".gradle/caches"),
+                ["Maven"] = Path.Combine(profile, ".m2/repository"),
+                ["NuGet"] = Env("NUGET_PACKAGES") ?? Path.Combine(profile, ".nuget/packages"),
+            },
+            GpuDriver = NvidiaDriver(),
+            Games = games,
+            ReadText = ReadText,
+            Identify = Identify,
+            ListZip = ListZip,
+            Fingerprint = path => Fingerprint(path, stop),
+            PredictRatio = samples => samples.Count == 0 ? null : Squeezer.Predict(samples, scratch, stop),
+        };
+#endif
     }
 
     /// Переменная из настроек пользователя: у запущенного процесса они могли устареть.
@@ -68,6 +106,7 @@ public static unsafe partial class FactsCollector
         return string.IsNullOrWhiteSpace(value) ? null : Environment.ExpandEnvironmentVariables(value);
     }
 
+#if WINDOWS
     static IReadOnlySet<string> LiveSids()
     {
         var sids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -217,6 +256,108 @@ public static unsafe partial class FactsCollector
             if (image?.GetValue("Mount Path") is string path) stuck.Add(path);
         }
         return stuck;
+    }
+#endif
+
+    /// Установленные пакеты dpkg: статус-файл надёжнее запуска утилиты.
+    static List<InstalledApp> DpkgApps()
+    {
+        var apps = new List<InstalledApp>();
+        string? name = null, version = null;
+        var installed = false;
+        void Flush()
+        {
+            if (name is not null && installed) apps.Add(new(name, version, null, null));
+            name = version = null;
+            installed = false;
+        }
+        try
+        {
+            foreach (var line in File.ReadLines("/var/lib/dpkg/status"))
+            {
+                if (line.Length == 0) { Flush(); continue; }
+                if (line.StartsWith("Package: ", StringComparison.Ordinal)) name = line[9..];
+                else if (line.StartsWith("Version: ", StringComparison.Ordinal)) version = line[9..];
+                else if (line.StartsWith("Status: ", StringComparison.Ordinal)) installed = line.Contains("install ok installed", StringComparison.Ordinal);
+            }
+            Flush();
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return apps;
+    }
+
+    /// Игры Linux-лаунчеров: Steam с его манифестами, Epic и HoYoPlay как папки-приметы.
+    static List<GameFolder> LinuxGames(string profile)
+    {
+        var games = new List<GameFolder>();
+        var steam = Path.Combine(profile, ".local/share/Steam");
+        var apps = Path.Combine(steam, "steamapps");
+        if (Directory.Exists(apps))
+            foreach (var manifest in Directory.EnumerateFiles(apps, "appmanifest_*.acf"))
+                if (Quasar.GameLibrary.SteamManifest(manifest, ReadText(manifest)) is { } game &&
+                    Directory.Exists(Path.Combine(apps, "common", game.Dir)))
+                    games.Add(new(game.Name, Path.Combine(apps, "common", game.Dir)));
+        foreach (var (name, folder) in new[]
+                 {
+                     ("Epic", Path.Combine(profile, ".config/Epic")),
+                     ("HoYoPlay", Path.Combine(profile, ".local/share/HoYoPlay")),
+                     ("Genshin", Path.Combine(profile, "Genshin")),
+                 })
+            if (Directory.Exists(folder)) games.Add(new(name, folder));
+        return games;
+    }
+
+    /// Пути и имена из .desktop-файлов: приложения и автозапуск.
+    static (HashSet<string> Paths, HashSet<string> Names) LinuxReferences(string profile, List<InstalledApp> apps,
+        List<Platform.ProcessInfo> running, List<GameFolder> games)
+    {
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var app in apps) names.Add(app.Name);
+        foreach (var p in running) names.Add(p.ShortName);
+        foreach (var g in games) names.Add(g.Name);
+        var places = new[] { "/usr/share/applications", "/usr/local/share/applications", "/etc/xdg/autostart", Path.Combine(profile, ".config/autostart") };
+        foreach (var place in places.Where(Directory.Exists))
+            foreach (var file in Directory.EnumerateFiles(place, "*.desktop"))
+            {
+                names.Add(Path.GetFileNameWithoutExtension(file));
+                try
+                {
+                    foreach (var line in File.ReadLines(file))
+                    {
+                        if (line.StartsWith("Name=", StringComparison.Ordinal)) names.Add(line[5..].Trim());
+                        else if (line.StartsWith("Exec=", StringComparison.Ordinal))
+                        {
+                            var exe = line[5..].Split(' ')[0].Trim('"');
+                            if (exe.StartsWith('/')) paths.Add(exe);
+                        }
+                    }
+                }
+                catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+            }
+        return (paths, names);
+    }
+
+    static IEnumerable<string> HomeUsers()
+    {
+        try { return Directory.Exists("/home") ? Directory.GetDirectories("/home").Select(Path.GetFileName).OfType<string>() : []; }
+        catch (IOException) { return []; }
+        catch (UnauthorizedAccessException) { return []; }
+    }
+
+    static Version? NvidiaDriver()
+    {
+        try
+        {
+            foreach (var line in File.ReadLines("/proc/driver/nvidia/version"))
+                if (System.Text.RegularExpressions.Regex.Match(line, @"(\d+\.\d+\.\d+)") is { Success: true } m &&
+                    Version.TryParse(m.Groups[1].Value, out var v)) return v;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return null;
     }
 
     static string? ReadText(string path)

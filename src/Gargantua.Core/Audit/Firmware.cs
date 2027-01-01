@@ -13,17 +13,78 @@ public sealed record FirmwareInfo(string BiosVersion, DateOnly BiosDate, string 
 /// Паспорт платы из таблицы SMBIOS: BIOS, плата, модули памяти.
 public static unsafe partial class Firmware
 {
+#if WINDOWS
     [LibraryImport("kernel32")]
     private static partial uint GetSystemFirmwareTable(uint provider, uint table, byte* buffer, uint size);
+#endif
 
     public static FirmwareInfo Read()
     {
+#if WINDOWS
         const uint smbios = 0x52534D42; // 'RSMB'
         var size = GetSystemFirmwareTable(smbios, 0, null, 0);
         var data = new byte[size];
         fixed (byte* p = data) GetSystemFirmwareTable(smbios, 0, p, size);
         return Parse(data);
+#else
+        // Паспорт платы лежит в sysfs; модули памяти — только через dmidecode (нужны права).
+        var date = DateOnly.TryParseExact(ReadSys("bios_date").Replace('-', '/'), ["MMddyyyy", "MM/dd/yyyy", "yyyy-MM-dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : DateOnly.MinValue;
+        var version = ReadSys("bios_version");
+        return new(version, date, ReadSys("board_vendor"), ReadSys("board_name"), DmidecodeMemory());
+#endif
     }
+
+#if !WINDOWS
+    [LibraryImport("kernel32")]
+    private static partial uint GetSystemFirmwareTable(uint provider, uint table, byte* buffer, uint size);
+
+    static string ReadSys(string name)
+    {
+        try { return File.ReadAllText($"/sys/class/dmi/id/{name}").Trim(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    // Модули из «dmidecode -t memory»: слот, производитель, партия, размер и скорости. Без утилиты — пустой список.
+    static IReadOnlyList<MemoryModule> DmidecodeMemory()
+    {
+        var modules = new List<MemoryModule>();
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dmidecode")
+            {
+                ArgumentList = { "-t", "memory" },
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            });
+            if (process is null || !process.WaitForExit(10000)) return [];
+            string slot = "", maker = "", part = ""; long bytes = 0; int rated = 0, actual = 0;
+            void Flush()
+            {
+                if (bytes > 0) modules.Add(new(slot, maker, part, bytes, rated, actual));
+                (slot, maker, part, bytes, rated, actual) = ("", "", "", 0, 0, 0);
+            }
+            foreach (var line in process.StandardOutput.ReadToEnd().Split('\n'))
+            {
+                var text = line.Trim();
+                if (text.StartsWith("Memory Device", StringComparison.Ordinal)) { Flush(); continue; }
+                var (key, value) = text.Split(':', 2).Length == 2 ? (text.Split(':', 2)[0], text.Split(':', 2)[1].Trim()) : ("", "");
+                switch (key)
+                {
+                    case "Locator": slot = value; break;
+                    case "Manufacturer": maker = value; break;
+                    case "Part Number": part = value; break;
+                    case "Size" when value.EndsWith("MB", StringComparison.Ordinal) && long.TryParse(value[..^2].Trim(), out var mb) && mb > 0: bytes = mb << 20; break;
+                    case "Speed" when int.TryParse(value.Split(' ')[0], out var ratedSpeed): rated = ratedSpeed; break;
+                    case "Configured Memory Speed" or "Configured Speed" when int.TryParse(value.Split(' ')[0], out var actualSpeed): actual = actualSpeed; break;
+                }
+            }
+            Flush();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
+        return modules;
+    }
+#endif
 
     public static FirmwareInfo Parse(ReadOnlySpan<byte> raw)
     {

@@ -44,6 +44,7 @@ public sealed record MachineFacts
 
 public static unsafe partial class MachineReader
 {
+#if WINDOWS
     [StructLayout(LayoutKind.Sequential)] struct AdapterQuery { public uint Adapter, Kind; public void* Data; public uint Size; }
     [StructLayout(LayoutKind.Sequential)] struct AdapterByName { public fixed char Name[32]; public uint Adapter; public long Luid; public uint Source; }
 
@@ -52,13 +53,21 @@ public static unsafe partial class MachineReader
     [LibraryImport("gdi32")] private static partial int D3DKMTCloseAdapter(uint* adapter);
     [LibraryImport("ntdll")] private static partial int NtQuerySystemInformation(int kind, void* buffer, int size, out int needed);
     [LibraryImport("kernel32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetLogicalProcessorInformationEx(int relation, byte* buffer, ref uint size);
+#endif
 
     const string Lm = @"HKEY_LOCAL_MACHINE\", Cu = @"HKEY_CURRENT_USER\";
     public const string IntegrityKey = Lm + @"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity",
         GraphicsKey = Lm + @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", FileSystemKey = Lm + @"SYSTEM\CurrentControlSet\Control\FileSystem",
         GameBarKey = Cu + @"Software\Microsoft\GameBar", CaptureKey = Cu + @"Software\Microsoft\Windows\CurrentVersion\GameDVR";
 
-    static int Number(string key, string name, int otherwise) => Registry.GetValue(key, name, null) as int? ?? otherwise;
+    static int Number(string key, string name, int otherwise)
+    {
+#if WINDOWS
+        return Registry.GetValue(key, name, null) as int? ?? otherwise;
+#else
+        return otherwise;
+#endif
+    }
 
     /// При всплеске нагрузки берём отдельный замер перед открытием окна, если он есть.
     public static (double Watts, int Load) Quiet(IReadOnlyList<GpuReading> now, GpuReading? before)
@@ -85,6 +94,7 @@ public static unsafe partial class MachineReader
         var screen = Display.Current();
         // Короткое среднее: одиночный замер может попасть на всплеск.
         var (watts, load) = Quiet(gpu is null ? [] : [.. Enumerable.Range(0, 5).Select(_ => { Thread.Sleep(120); return gpu.Read(); })], quiet);
+#if WINDOWS
         return new()
         {
             CpuName = (Registry.GetValue(Lm + @"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", "") as string ?? "").Trim(),
@@ -100,10 +110,62 @@ public static unsafe partial class MachineReader
             BackgroundCapture = Number(CaptureKey, "HistoricalCaptureEnabled", 0) == 1,
             SandboxBytes = ProcessList.Snapshot().Where(p => p.Name.StartsWith("vmmemCmZygote", StringComparison.OrdinalIgnoreCase)).Sum(p => p.PrivateBytes),
         };
+#else
+        // На Linux нет ни HAGS, ни HVCI, ни Game Bar, ни Vanguard: эти настройки просто отсутствуют.
+        return new()
+        {
+            CpuName = LinuxCpuName(),
+            Cores = LinuxCoreCount(), Threads = CpuMeter.LogicalProcessors, Firmware = Firmware.Read(),
+            Gpu = gpu?.Card(), GpuPower = PowerLimits(gpu),
+            GpuWatts = watts, GpuLoad = load,
+            GlobalPowerMode = gpu is null ? null : GlobalPowerMode(NvProfiles.Open),
+            Screen = screen, BestHz = Display.BestHz(screen), Disks = Disks.All(), NvmeLinks = Pci.Links(""),
+            Volumes = [.. DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true, Name.Length: > 0 }).Select(d => new VolumeSpace(d.Name[0], d.TotalSize, d.TotalFreeSpace))],
+            GameDrive = genshin?.Folder.TrimStart('/')[0],
+        };
+#endif
     }
+
+#if !WINDOWS
+    static string LinuxCpuName()
+    {
+        try
+        {
+            foreach (var line in File.ReadLines("/proc/cpuinfo"))
+                if (line.StartsWith("model name", StringComparison.OrdinalIgnoreCase) && line.Split(':', 2) is [_, var model])
+                    return model.Trim();
+        }
+        catch (IOException) { }
+        return "";
+    }
+
+    // Физические ядра: уникальные пары (physical id, core id); на одной ячейке — просто число CPU.
+    static int LinuxCoreCount()
+    {
+        try
+        {
+            var cores = new HashSet<(string, string)>();
+            foreach (var cpu in Directory.EnumerateDirectories("/sys/devices/system/cpu", "cpu[0-9]*"))
+            {
+                var physical = ReadTrimmed(Path.Combine(cpu, "topology", "physical_id"));
+                var core = ReadTrimmed(Path.Combine(cpu, "topology", "core_id"));
+                if (physical.Length > 0 && core.Length > 0) cores.Add((physical, core));
+            }
+            return cores.Count > 0 ? cores.Count : Environment.ProcessorCount;
+        }
+        catch (IOException) { return Environment.ProcessorCount; }
+    }
+
+    static string ReadTrimmed(string file)
+    {
+        try { return File.ReadAllText(file).Trim(); }
+        catch (IOException) { return ""; }
+    }
+#endif
 
     static int CoreCount()
     {
+#if WINDOWS
         const int processorCore = 0;
         uint size = 0;
         GetLogicalProcessorInformationEx(processorCore, null, ref size);
@@ -112,6 +174,9 @@ public static unsafe partial class MachineReader
         var cores = 0;
         for (var at = 0u; at < size; at += *(uint*)(buffer + at + 4)) cores++;
         return cores;
+#else
+        return LinuxCoreCount();
+#endif
     }
 
     internal static GpuPowerRange? PowerLimits(IGpuControls? gpu)
@@ -141,6 +206,7 @@ public static unsafe partial class MachineReader
         }
     }
 
+#if WINDOWS
     static bool? HardwareScheduling()
     {
         var x = new AdapterByName();
@@ -179,4 +245,9 @@ public static unsafe partial class MachineReader
         info[0] = 8;
         return NtQuerySystemInformation(codeIntegrity, info, 8, out _) >= 0 && (info[1] & hvci) != 0;
     }
+#else
+    static bool? HardwareScheduling() => null;
+    static bool? MessageInterrupts() => null;
+    static bool IntegrityRuns() => false;
+#endif
 }

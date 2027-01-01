@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using Gargantua.Core.Devour;
 using Gargantua.Core.Junk.Detectors;
+using Gargantua.Core.Platform;
 using Gargantua.Core.Volume;
 
 namespace Gargantua.Core.Junk;
@@ -37,7 +38,12 @@ public sealed class ScanEngine(string scratch, Func<Finding, bool>? isIgnored = 
     {
         var clock = Stopwatch.StartNew();
         var started = DateTime.UtcNow;
+#if WINDOWS
         var letters = DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true, DriveFormat: "NTFS" }).Select(d => d.Name[0]).ToArray();
+#else
+        // На Linux тома — реальные ФС из /proc/mounts под псевдобуквами «C», «D», …
+        var letters = Mounts.All().Select(m => m.Letter).ToArray();
+#endif
         var share = new ConcurrentDictionary<char, double>(letters.Select(l => KeyValuePair.Create(l, 0.0)));
         var volumes = new ConcurrentDictionary<char, VolumeIndex>();
         SystemFacts? facts = null;
@@ -187,11 +193,11 @@ public sealed class PathSet
 
     public void Add(string path, long bytes)
     {
-        path = path.TrimEnd('\\');
+        path = path.TrimEnd('\\', '/');
         if (!_paths.Add(path)) return;
         for (var up = Path.GetDirectoryName(path); up is not null; up = Path.GetDirectoryName(up))
         {
-            var key = up.TrimEnd('\\');
+            var key = up.TrimEnd('\\', '/');
             _under[key] = _under.GetValueOrDefault(key) + bytes;
         }
     }
@@ -199,11 +205,11 @@ public sealed class PathSet
     /// Сам путь или его предок уже в наборе.
     public bool Covers(string path)
     {
-        for (var at = path.TrimEnd('\\'); !string.IsNullOrEmpty(at); at = Path.GetDirectoryName(at)?.TrimEnd('\\'))
+        for (var at = path.TrimEnd('\\', '/'); !string.IsNullOrEmpty(at); at = Path.GetDirectoryName(at)?.TrimEnd('\\', '/'))
             if (_paths.Contains(at)) return true;
         return false;
     }
 
-    public long Under(string path) => _under.GetValueOrDefault(path.TrimEnd('\\'));
-    public bool Touches(string path) => Covers(path) || _under.ContainsKey(path.TrimEnd('\\'));
+    public long Under(string path) => _under.GetValueOrDefault(path.TrimEnd('\\', '/'));
+    public bool Touches(string path) => Covers(path) || _under.ContainsKey(path.TrimEnd('\\', '/'));
 }

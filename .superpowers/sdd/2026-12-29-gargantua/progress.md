@@ -466,3 +466,12 @@ Task 8: minor (deferred): `whole-branch-findings-0987d81.md` M1 — не тер�
 - [x] Пакет `bin\release-9a25608`: Gargantua.exe `7A6DBC0E…` (19 332 430 B), WebView2Loader.dll `DD047A01…`; check-install 3/0; установлено в `C:\Program Files\Gargantua` (Installed совпадает с пакетом); accept-install Absent → установка → Files → Smoke: ярлыки 6/6 разделов, штатный выход 0.
 - [x] Record: 113 результатов, `evidence-release-9a25608.txt` SHA-256 `F315C398…`.
 - [ ] Ограничения прежние: сравнение профилей Genshin без выключенного режима не снималось; физическое переключение монитора не проверялось.
+## Порт на Linux (ветка linux, от 37b134f)
+
+- [x] Ветка `linux` создана от gargantua-release.
+- [x] Карта Windows-зависимостей ядра (обход explore-субагента).
+- [x] Core мультитаргет `net10.0-windows;net10.0`; платформенный слой: ProcessList (/proc), Memory (/proc/meminfo), Cpu (/proc/stat + cpufreq), Display (xrandr), PowerPlans (sysfs + powerprofilesctl), WindowsSession, FrameTrace (MangoHud fps.log), Nvml (libnvidia-ml.so.1). Коммит 62c3f51, фиксы bdf0b46. Сборка обоих TFM и RID linux-x64 — 0 ошибок.
+- [ ] Volume/Devour/Junk под Linux (субагент).
+- [ ] Quasar/Audit под Linux (субагент).
+- [ ] Linux-хост (HttpListener + WebSocket-мост, JS-шим, xdg-open, StatusNotifierItem-трей) + install.sh (субагент).
+- [ ] Прогон тестов, слияние ветки, пуш.

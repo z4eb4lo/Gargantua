@@ -61,6 +61,7 @@ public static class AudioSessions
 
     public static HashSet<int> Active()
     {
+#if WINDOWS
         const int both = 2, active = 1, inprocServer = 1;
         var result = new HashSet<int>();
         try
@@ -77,5 +78,9 @@ public static class AudioSessions
         }
         catch (COMException e) { Log.Write($"Звуковые сеансы недоступны: {e.Message}"); }
         return result;
+#else
+        // На Linux нет COM-сеансов Windows: пока никто не звучит.
+        return [];
+#endif
     }
 }

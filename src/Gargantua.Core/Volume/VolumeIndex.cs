@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Gargantua.Core.Platform;
 
 namespace Gargantua.Core.Volume;
 
@@ -28,7 +29,12 @@ public sealed class VolumeIndex
 
     public char Drive { get; }
     internal uint Serial { get; init; }
+#if WINDOWS
     internal ulong Reference(int id) => ((ulong)_s.Sequence[Target(id)] << 48) | (uint)Target(id);
+#else
+    // На Linux номер записи = inode: настоящий номер объекта на томе.
+    internal ulong Reference(int id) => _s.Inode[Target(id)];
+#endif
     internal long Changed(int id) => _s.Changed[Target(id)];
     public int Root => RootId;
     public long TotalBytes { get; }
@@ -62,17 +68,32 @@ public sealed class VolumeIndex
 
     public string PathOf(int id)
     {
-        if (id == RootId) return $@"{Drive}:\";
         var parts = new Stack<string>();
         for (var at = id; at != RootId && parts.Count < 512; at = Parent(at)) parts.Push(Name(at));
+#if WINDOWS
         return $@"{Drive}:\{string.Join('\\', parts)}";
+#else
+        // Внутренняя модель — «C:\usr\bin», наружу на Linux отдаём POSIX-путь тома.
+        if (id == RootId) return Mounts.RootOf(Drive);
+        return Mounts.RootOf(Drive).TrimEnd('/') + "/" + string.Join('/', parts);
+#endif
     }
 
     public int Find(string path)
     {
+#if WINDOWS
         if (path.Length < 2 || path[1] != ':' || char.ToUpperInvariant(path[0]) != Drive) return -1;
+        var rest = path[2..];
+#else
+        var root = Mounts.RootOf(Drive);
+        var rest = path.Length >= 2 && path[1] == ':' && char.ToUpperInvariant(path[0]) == Drive ? path[2..]
+            : root == "/" && path.StartsWith('/') ? path[1..]
+            : path.StartsWith(root, StringComparison.Ordinal) ? path[root.TrimEnd('/').Length..]
+            : null;
+        if (rest is null) return -1;
+#endif
         var at = RootId;
-        foreach (var part in path[2..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (var part in rest.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
             if ((at = Child(at, part)) < 0) return -1;
         return at;
     }
@@ -225,6 +246,7 @@ internal sealed class NodeStore(int records, int clusterSize)
     public readonly uint[] Created = new uint[records], Modified = new uint[records], Accessed = new uint[records];
     public readonly NodeFlags[] Flags = new NodeFlags[records];
     public readonly ushort[] Links = new ushort[records];
+    public readonly ulong[] Inode = new ulong[records];
     public readonly ushort[] Sequence = new ushort[records];
     public readonly long[] Changed = new long[records];
     public readonly NamePool Names = new();

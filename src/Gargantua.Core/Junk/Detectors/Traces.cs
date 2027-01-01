@@ -10,7 +10,11 @@ public sealed class Traces : IDetector
 
     public IEnumerable<Finding> Detect(ScanContext x)
     {
+#if WINDOWS
         string[] homes = [x.Facts.LocalAppData, x.Facts.RoamingAppData, x.Facts.ProgramData, x.Facts.Windows];
+#else
+        string[] homes = ["/var/crash", "/var/log", x.Facts.LocalAppData, x.Facts.RoamingAppData, x.Facts.ProgramData];
+#endif
         var dumps = new List<Node>();
         var logs = new List<Node>();
         foreach (var home in homes)
@@ -24,8 +28,8 @@ public sealed class Traces : IDetector
                 if (home == x.Facts.Windows && !Devour.PathGuard.Allows(file.Path)) continue;
                 switch (Path.GetExtension(file.Name).ToLowerInvariant())
                 {
-                    case ".dmp" or ".mdmp" or ".hdmp" when x.Days(file.Touched) > 3 &&
-                        (home == x.Facts.Windows || file.Parent.Is("CrashDumps") || file.Parent.Is("Dumps")):
+                    case ".dmp" or ".mdmp" or ".hdmp" or ".crash" when x.Days(file.Touched) > 3 &&
+                        (home == x.Facts.Windows || file.Parent.Is("CrashDumps") || file.Parent.Is("Dumps") || file.Parent.Is("crash")):
                         dumps.Add(file);
                         break;
                     case ".log" or ".etl" or ".trace" when file.Alloc >= LogBytes && x.Days(file.Touched) > 7 &&
@@ -53,12 +57,24 @@ public sealed class UpdateLeftovers : IDetector
 
     public IEnumerable<Finding> Detect(ScanContext x)
     {
+#if WINDOWS
         var disk = x.Facts.Windows[..2];
         var nodes = new List<Node>();
         foreach (var name in new[] { "Windows.old", "$Windows.~BT", "$Windows.~WS", "$GetCurrent", "$SysReset" })
             if (x.Find($@"{disk}\{name}") is { } dir && dir.Files > 0 && x.Days(dir.Created) > 10) nodes.Add(dir);
         if (x.Find(Path.Combine(x.Facts.Windows, @"SoftwareDistribution\Download")) is { } downloads)
             nodes.AddRange(downloads.Children.Where(n => x.Days(n.Touched) > 10));
+#else
+        // Linux: ротированные журналы /var/log и кэш pip.
+        var disk = "/var";
+        var nodes = new List<Node>();
+        if (x.Find("/var/log") is { } logs)
+            nodes.AddRange(logs.Children.Where(n => !n.IsDir &&
+                (n.Name.EndsWith(".old", StringComparison.Ordinal) || n.Name.EndsWith(".gz", StringComparison.Ordinal) || n.Name.EndsWith(".1", StringComparison.Ordinal)) &&
+                x.Days(n.Touched) > 10));
+        if (x.Find(Path.Combine(x.Facts.UserProfile, ".cache/pip")) is { } pip)
+            nodes.AddRange(pip.Children);
+#endif
         if (nodes.Count == 0) yield break;
         yield return x.Make("windows-update", Family.Traces, "Остатки обновлений Windows",
             "Здесь хранятся файлы обновлений и отката Windows. Оцените, нужны ли они вам, в разделе «Память» параметров Windows.",

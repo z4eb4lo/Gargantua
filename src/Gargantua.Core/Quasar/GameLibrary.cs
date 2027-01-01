@@ -35,9 +35,19 @@ public static partial class GameLibrary
 
     static string? LocalFolder(string path)
     {
+#if WINDOWS
         var folder = path.Replace('/', '\\').TrimEnd('\\');
         return PathGuard.Local(folder) ? folder : null;
+#else
+        // POSIX: абсолютный путь без «..» и пустых звеньев; Path.GetFullPath сам свернёт多余的 «//» и «./».
+        var folder = path.TrimEnd('/');
+        return folder.Length > 1 && folder[0] == '/' && !folder.Contains("//") &&
+            folder.Split('/').Skip(1).All(p => p.Length > 0 && !p.EndsWith('.') && !p.EndsWith(' ')) &&
+            Path.GetFullPath(folder).Equals(folder, StringComparison.Ordinal) ? folder : null;
+#endif
     }
+
+    static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     static string? Read(string file)
     {
@@ -62,24 +72,49 @@ public static partial class GameLibrary
 
     static IEnumerable<Game> FromHoyo()
     {
+#if WINDOWS
         foreach (var (key, id, name, exe) in Hoyo)
         {
             using var k = Registry.CurrentUser.OpenSubKey($@"Software\Cognosphere\HYP\1_1\{key}");
             if (k?.GetValue("GameInstallPath") is string folder && exe.Any(e => File.Exists(Path.Combine(folder, e))))
                 yield return new(id, name, Path.GetFullPath(folder), exe, "HoYoPlay");
         }
+#else
+        // Linux: HoYoPlay раскладывает игры в ~/.local/share/HoYoPlay/games или /opt/HoYoPlay, каждая — со своим game.json.
+        foreach (var games in new[] { Path.Combine(Home, ".local", "share", "HoYoPlay", "games"), "/opt/HoYoPlay/games" })
+        {
+            if (!Directory.Exists(games)) continue;
+            foreach (var game in Directory.EnumerateDirectories(games))
+            {
+                if (Read(Path.Combine(game, "game.json")) is not { } text) continue;
+                using var json = JsonDocument.Parse(text);
+                var r = json.RootElement;
+                if (r.ValueKind != JsonValueKind.Object) continue;
+                string Text(string name) => r.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+                if (Text("install_path") is not { } path || LocalFolder(path) is not { } folder || Text("dispense_name") is not { } launch) continue;
+                var exe = launch + ".exe";
+                if (!File.Exists(Path.Combine(folder, exe))) continue;
+                yield return new($"hoyo-{Path.GetFileName(game)}", Text("game_name") is { Length: > 0 } name ? name : Path.GetFileName(game), folder, [exe], "HoYoPlay");
+            }
+        }
+#endif
     }
 
     static IEnumerable<Game> FromSteam()
     {
+#if WINDOWS
         using var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
         return k?.GetValue("SteamPath") is string steam ? SteamGames(steam) : [];
+#else
+        // Linux: Steam по умолчанию живёт в ~/.local/share/Steam, дополнительные библиотеки — в его libraryfolders.vdf.
+        return SteamGames(Path.Combine(Home, ".local", "share", "Steam"));
+#endif
     }
 
     internal static IEnumerable<Game> SteamGames(string steam)
     {
         if (LocalFolder(steam) is not { } root) yield break;
-        var index = Read(Path.Combine(root, @"steamapps\libraryfolders.vdf"));
+        var index = Read(Path.Combine(root, "steamapps", "libraryfolders.vdf"));
         var libraries = Vdf().Matches(index ?? "").Where(m => m.Groups["k"].Value.Equals("path", StringComparison.OrdinalIgnoreCase))
             .Select(m => LocalFolder(m.Groups["v"].Value.Replace(@"\\", @"\"))).OfType<string>()
             .Append(root).Distinct(StringComparer.OrdinalIgnoreCase);
@@ -134,8 +169,15 @@ public static partial class GameLibrary
         }
     }
 
-    static IEnumerable<Game> FromEpic() =>
-        EpicGames(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\EpicGamesLauncher\Data\Manifests"));
+    static IEnumerable<Game> FromEpic()
+    {
+#if WINDOWS
+        return EpicGames(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Epic\EpicGamesLauncher\Data\Manifests"));
+#else
+        // Linux: Epic ставится в /opt/Epic; манифесты — рядом с launcher'ом или в конфиге legendary/heroic.
+        return EpicGames(Path.Combine("/opt/Epic", "Manifests"));
+#endif
+    }
 
     internal static IEnumerable<Game> EpicGames(string dir)
     {
@@ -153,19 +195,53 @@ public static partial class GameLibrary
             string Text(string name) => r.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
             var id = Text("AppName");
             var name = Text("DisplayName");
-            var exe = Text("LaunchExecutable").Replace('/', '\\');
+            var exe = Text("LaunchExecutable");
             if (!Component(id) || string.IsNullOrWhiteSpace(name) || LocalFolder(Text("InstallLocation")) is not { } folder
-                || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !exe.Split('\\').All(Component)
-                || !File.Exists(Path.Combine(folder, exe))) return null;
-            return new($"epic-{id}", name, folder, [Path.GetFileName(exe)], "Epic") { LaunchExecutable = exe };
+                || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !exe.Split(['\\', '/']).All(Component)
+                || !File.Exists(Path.Combine([folder, .. exe.Split(['\\', '/'])]))) return null;
+            return new($"epic-{id}", name, folder, [Path.GetFileName(exe)], "Epic") { LaunchExecutable = exe.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar) };
         }
         catch (JsonException) { return null; }
     }
 
     static IEnumerable<Game> FromRoblox()
     {
+#if WINDOWS
         using var k = Registry.ClassesRoot.OpenSubKey(@"roblox-player\shell\open\command");
         if (k?.GetValue("") is string command && Regex.Match(command, "\"([^\"]+)\"") is { Success: true } m && File.Exists(m.Groups[1].Value))
             yield return new("roblox", "Roblox", Path.GetDirectoryName(m.Groups[1].Value)!, ["RobloxPlayerBeta.exe"], "Roblox");
+#else
+        // Linux: лаунчер Epic ставит Roblox в /opt/roblox; flatpak-версия — по установленным приложениям.
+        var exe = Path.Combine("/opt/roblox", "RobloxPlayerLauncher");
+        if (File.Exists(exe))
+        {
+            yield return new("roblox", "Roblox", "/opt/roblox", ["RobloxPlayerLauncher", "RobloxApp"], "Roblox");
+            yield break;
+        }
+        if (FlatpakRoblox() is { } folder) yield return new("roblox", "Roblox", folder, ["RobloxPlayerLauncher", "RobloxApp"], "Roblox");
+
+        string? FlatpakRoblox()
+        {
+            try
+            {
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("flatpak")
+                {
+                    ArgumentList = { "list", "--app", "--show-current", "--columns=application,installpath" },
+                    RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
+                });
+                if (process is null) return null;
+                var text = process.StandardOutput.ReadToEnd();
+                if (!process.WaitForExit(5000)) return null;
+                foreach (var line in text.Split('\n'))
+                {
+                    var parts = line.Split('\t', 2);
+                    if (parts.Length == 2 && parts[0].Contains("Roblox", StringComparison.OrdinalIgnoreCase) && Directory.Exists(parts[1]))
+                        return parts[1];
+                }
+                return null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return null; }
+        }
+#endif
     }
 }

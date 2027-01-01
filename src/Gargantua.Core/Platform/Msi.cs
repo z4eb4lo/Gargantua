@@ -23,6 +23,7 @@ internal static unsafe partial class Msi
     /// null, если Windows Installer не ответил: тогда ничего не объявляем лишним.
     public static IReadOnlySet<string>? PackagesInUse()
     {
+#if WINDOWS
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         char* code = stackalloc char[40], patch = stackalloc char[40], sid = stackalloc char[200], value = stackalloc char[1024];
 
@@ -45,6 +46,10 @@ internal static unsafe partial class Msi
             if (PatchInfo(new(patch), new(code), Owner(sid, context), context, "LocalPackage", value, &length) == 0 && length > 0) used.Add(new(value));
         }
         return used.Count == 0 ? null : used;
+#else
+        // На Linux нет Windows Installer: объявлять лишним нечего.
+        return new HashSet<string>();
+#endif
     }
 
     /// Для установленных «на весь компьютер» владелец не передаётся.

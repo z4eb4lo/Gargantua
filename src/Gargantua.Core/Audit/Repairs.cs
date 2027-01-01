@@ -172,31 +172,44 @@ public sealed class RegistryRepair(string id, string key, string name, int value
         "trim" => snapshot is "0" or "1",
         _ => int.TryParse(snapshot, out _),
     };
-    public string Capture() => Registry.GetValue(key, name, null) switch
+    public string Capture()
     {
-        null => Absent,
-        int n => n.ToString(),
-        _ => throw new InvalidOperationException($"Неожиданный тип параметра {name}. Изменения отменены."),
-    };
+#if WINDOWS
+        return Registry.GetValue(key, name, null) switch
+        {
+            null => Absent,
+            int n => n.ToString(),
+            _ => throw new InvalidOperationException($"Неожиданный тип параметра {name}. Изменения отменены."),
+        };
+#else
+        // На Linux реестра нет: параметр считается отсутствующим, запись — ничего.
+        _ = (key, name, value);
+        return Absent;
+#endif
+    }
 
     public void Apply(string snapshot, Action begin)
     {
+        begin();
+#if WINDOWS
         var current = Capture();
         if (current == value.ToString()) return;
         if (current != snapshot) throw new InvalidOperationException($"Параметр {name} уже изменился");
-        begin();
         Registry.SetValue(key, name, value, RegistryValueKind.DWord);
         if (Capture() != value.ToString()) throw new InvalidOperationException($"Windows не подтвердила запись {name}");
+#endif
     }
 
     public void Undo(string was, CancellationToken stop = default)
     {
         stop.ThrowIfCancellationRequested();
+#if WINDOWS
         if (was != Absent) { Registry.SetValue(key, name, int.Parse(was), RegistryValueKind.DWord); return; }
         var slash = key.IndexOf('\\');
         using var root = key[..slash] == "HKEY_CURRENT_USER" ? Registry.CurrentUser.OpenSubKey(key[(slash + 1)..], true) : Registry.LocalMachine.OpenSubKey(key[(slash + 1)..], true);
         stop.ThrowIfCancellationRequested();
         root?.DeleteValue(name, false);
+#endif
     }
 }
 

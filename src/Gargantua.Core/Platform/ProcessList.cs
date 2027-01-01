@@ -154,6 +154,6 @@ public static unsafe partial class ProcessList
         try { return ReadLink($"/proc/{id}/exe"); } catch (IOException) { return null; }
     }
 
-    static string ReadLink(string path) => new FileInfo(path).LinkTarget ?? File.ReadLinks(path).FirstOrDefault() ?? throw new IOException(path);
+    static string ReadLink(string path) => new FileInfo(path).LinkTarget ?? throw new IOException(path);
 #endif
 }

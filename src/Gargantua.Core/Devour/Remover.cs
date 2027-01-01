@@ -105,6 +105,7 @@ public sealed class Remover(DateTime scannedAt, Action<string, long>? onGone = n
 /// Кто держит файл открытым, по данным диспетчера перезапуска Windows.
 public static unsafe partial class FileOwners
 {
+#if WINDOWS
     [StructLayout(LayoutKind.Sequential)]
     struct RmProcess
     {
@@ -126,6 +127,7 @@ public static unsafe partial class FileOwners
 
     [LibraryImport("rstrtmgr")]
     private static partial int RmGetList(uint session, out uint needed, ref uint count, RmProcess* list, out uint reason);
+#endif
 
     public static IReadOnlyList<string> Of(string path)
     {
@@ -133,6 +135,7 @@ public static unsafe partial class FileOwners
         catch (Exception) { return []; } // Сбой диагностики не должен прерывать очистку.
     }
 
+#if WINDOWS
     static IReadOnlyList<string> Query(string path)
     {
         if (!File.Exists(path)) return [];
@@ -152,6 +155,36 @@ public static unsafe partial class FileOwners
         }
         finally { RmEndSession(session); }
     }
+#else
+    /// Кто держит файл: обход /proc/*/fd, ссылки на путь. Сопоставление имён — по снимку процессов.
+    static IReadOnlyList<string> Query(string path)
+    {
+        if (!File.Exists(path)) return [];
+        var snapshot = Platform.ProcessList.Snapshot();
+        var byId = new Dictionary<int, long>(snapshot.Count);
+        foreach (var p in snapshot) byId[p.Id] = p.StartTicks;
+        var owners = new List<(int Id, long StartTicks)>();
+        foreach (var proc in Directory.EnumerateDirectories("/proc"))
+        {
+            var name = Path.GetFileName(proc);
+            if (name.Length == 0 || !char.IsDigit(name[0]) || !int.TryParse(name, out var pid) || !byId.ContainsKey(pid)) continue;
+            try
+            {
+                foreach (var fd in Directory.EnumerateFiles(proc + "/fd"))
+                {
+                    var target = new FileInfo(fd).LinkTarget;
+                    if (target == path || target == path + " (deleted)")
+                    {
+                        owners.Add((pid, byId[pid]));
+                        break;
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // процесс успел завершиться
+        }
+        return Names(owners, snapshot);
+    }
+#endif
 
     internal static IReadOnlyList<string> Names(IEnumerable<(int Id, long StartTicks)> owners, IEnumerable<Platform.ProcessInfo> snapshot)
         => [.. owners.Join(snapshot, o => o, p => (p.Id, p.StartTicks), (_, p) => p.ShortName)

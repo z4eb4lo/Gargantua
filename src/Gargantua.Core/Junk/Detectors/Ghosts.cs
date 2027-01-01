@@ -9,13 +9,23 @@ public sealed class DeadBins : IDetector
 
     public IEnumerable<Finding> Detect(ScanContext x)
     {
+#if WINDOWS
         if (x.Facts.LiveSids.Count == 0) yield break;
         if (x.Find($@"{x.Facts.Windows[..2]}\$RECYCLE.BIN") is not { } bin) yield break;
         var dead = bin.Children
             .Where(n => n.IsDir && n.Name.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) && !x.Facts.LiveSids.Contains(n.Name))
             .Where(n => n.Files > 0 && x.Days(n.Touched) >= 30 && !n.Is(x.Facts.UserSid))
-            .OrderByDescending(n => n.Alloc).ToArray();
-        if (dead.Length == 0) yield break;
+            .OrderByDescending(n => n.Alloc).ToList();
+#else
+        // Linux: корзины других пользователей /home, заброшенные больше месяца.
+        List<Node> found = [];
+        if (x.Find("/home") is { } homes)
+            foreach (var user in homes.Children.Where(n => n.IsDir && !n.Path.Contains(x.Facts.UserProfile, StringComparison.Ordinal)))
+                if (x.Find(Path.Combine(user.Path, ".local/share/Trash/files")) is { } bin)
+                    found.AddRange(bin.Children.Where(n => n.Files > 0 && x.Days(n.Touched) >= 30));
+        var dead = found.OrderByDescending(n => n.Alloc).ToList();
+#endif
+        if (dead.Count == 0) yield break;
 
         yield return x.Make("dead-bins", Family.Ghosts, "Корзины без локального профиля",
             "На системном диске есть старые корзины, которым не соответствует ни один зарегистрированный профиль Windows.",
@@ -36,6 +46,7 @@ public sealed class ForgottenBin : IDetector
     {
         var old = new List<Node>();
         var kept = 0;
+#if WINDOWS
         foreach (var drive in x.Volumes.Keys)
         {
             if (x.Find($@"{drive}:\$RECYCLE.BIN\{x.Facts.UserSid}") is not { } bin || x.Facts.UserSid == "") continue;
@@ -47,6 +58,15 @@ public sealed class ForgottenBin : IDetector
                 if (bin.Child("$R" + record.Name[2..]) is { } body) old.Add(body);
             }
         }
+#else
+        // Linux: корзина — ~/.local/share/Trash/files, дата файла и есть дата удаления.
+        if (x.Find(Path.Combine(x.Facts.UserProfile, ".local/share/Trash/files")) is { } bin)
+            foreach (var n in bin.Children)
+            {
+                if (x.Days(n.Touched) < KeepDays) { kept++; continue; }
+                old.Add(n);
+            }
+#endif
         if (old.Count == 0) yield break;
         yield return x.Make("old-bin", Family.Ghosts, "Забытое в корзине",
             $"Эти файлы переместили в корзину больше {KeepDays} дней назад.",
@@ -96,6 +116,7 @@ public sealed partial class DriverWrappers : IDetector
 
     public IEnumerable<Finding> Detect(ScanContext x)
     {
+#if WINDOWS
         if (x.Facts.GpuDriver is not { } installed) yield break;
         var spent = new List<Node>();
         var extracted = new List<Node>();
@@ -116,6 +137,17 @@ public sealed partial class DriverWrappers : IDetector
             extracted.AddRange(old.Children.Where(n => n.IsDir && VersionOf(n.Name) is { } v && v <= installed && Installer(n) && x.Days(n.Touched) >= 7 && !x.IsRunning(n.Path)));
 
         var versionInfo = $"Установлена версия {installed.Major}.{installed.Minor:00}, пакеты не новее неё";
+#else
+        // Linux: кэш .deb-пакетов apt и распакованные драйверы NVIDIA в /opt.
+        var spent = new List<Node>();
+        var extracted = new List<Node>();
+        if (x.Find("/var/cache/apt/archives") is { } cache)
+            spent.AddRange(cache.Children.Where(n => !n.IsDir && n.Name.EndsWith(".deb", StringComparison.OrdinalIgnoreCase) &&
+                x.Days(n.Touched) > 7 && !x.IsRunning(n.Path)));
+        if (x.Find("/opt/nvidia") is { } opt)
+            extracted.AddRange(opt.Children.Where(n => n.IsDir && x.Days(n.Touched) > 7 && !x.IsRunning(n.Path)));
+        var versionInfo = "Пакеты apt и распакованные драйверы не новее установленной версии";
+#endif
         if (spent.Count > 0)
             yield return x.Make("driver-wrappers", Family.Wrappers, "Скачанные установщики NVIDIA",
                 "В кэше NVIDIA App остались установщики уже выпущенных версий драйвера.",

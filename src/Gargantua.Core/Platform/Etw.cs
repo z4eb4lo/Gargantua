@@ -196,4 +196,29 @@ internal sealed unsafe partial class EtwSession : IDisposable
 
     static void Check(int code) { if (code != 0) throw new Win32Exception(code); }
 }
+#else
+using System.Runtime.InteropServices;
+
+namespace Gargantua.Core.Platform;
+
+internal unsafe delegate void EtwHandler(EtwEvent* e);
+
+[StructLayout(LayoutKind.Explicit)]
+internal unsafe struct EtwEvent
+{
+    [FieldOffset(12)] public int ProcessId;
+    [FieldOffset(24)] public long TimeStamp;
+    [FieldOffset(40)] public Guid Provider;
+    [FieldOffset(86)] public ushort Id;
+    [FieldOffset(88)] public byte Opcode;
+    [FieldOffset(96)] public ushort DataLength;
+    [FieldOffset(104)] public byte* Data;
+}
+
+/// На Linux событий ETW нет: LatencyXray получает пустую сессию и честно отдаёт нули.
+internal sealed class EtwSession : IDisposable
+{
+    public EtwSession(string name, EtwHandler handler, uint kernel = 0) { }
+    public void Dispose() { }
+}
 #endif

@@ -144,7 +144,7 @@ public static class PowerPlans
         Directory.CreateDirectory(Root);
         if (scheme == Balanced || scheme == PowerSaver || scheme == Performance)
         {
-            var profile = scheme switch { Performance => "performance", PowerSaver => "power-saver", _ => "balanced" };
+            var profile = scheme == Performance ? "performance" : scheme == PowerSaver ? "power-saver" : "balanced";
             Run("powerprofilesctl", "set " + profile);
             File.WriteAllText(Path.Combine(Root, "active"), scheme.ToString());
             return;
@@ -193,7 +193,7 @@ public static class PowerPlans
 
     public static string Name(Guid scheme) => Load(scheme).Name;
 
-    public static bool Exists(Guid scheme) => Directory.Exists(Dir(scheme)) || scheme is Balanced or PowerSaver or Performance;
+    public static bool Exists(Guid scheme) => Directory.Exists(Dir(scheme)) || scheme == Balanced || scheme == PowerSaver || scheme == Performance;
 
     public static void Write(Guid scheme, Guid group, Guid setting, uint value)
     {

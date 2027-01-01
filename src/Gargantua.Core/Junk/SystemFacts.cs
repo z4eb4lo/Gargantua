@@ -13,8 +13,13 @@ public sealed record SystemFacts
 {
     public required DateTime Now { get; init; }
     public required string UserProfile { get; init; }
+#if WINDOWS
     public string LocalAppData => Path.Combine(UserProfile, @"AppData\Local");
     public string RoamingAppData => Path.Combine(UserProfile, @"AppData\Roaming");
+#else
+    public string LocalAppData => Path.Combine(UserProfile, ".local/share");
+    public string RoamingAppData => Path.Combine(UserProfile, ".config");
+#endif
     public string Windows { get; init; } = @"C:\Windows";
     public string ProgramData { get; init; } = @"C:\ProgramData";
     public IReadOnlyList<string> ProgramFiles { get; init; } = [@"C:\Program Files", @"C:\Program Files (x86)"];

@@ -92,6 +92,7 @@ public static unsafe class LatencyXray
 
     public static LatencyReport Run(int seconds, Action<LatencyReport>? progress = null, CancellationToken stop = default)
     {
+#if WINDOWS
         const uint dpc = 0x20, interrupt = 0x40;
         const byte threadedDpc = 66, isr = 67, ordinaryDpc = 68, timerDpc = 69;
         var tally = new LatencyTally(DriverMap.Current());
@@ -108,5 +109,51 @@ public static unsafe class LatencyXray
                 progress?.Invoke(tally.Summary(clock.Elapsed.TotalSeconds));
             }
         return tally.Summary(clock.Elapsed.TotalSeconds);
+#else
+        // ETW есть только под Windows. На Linux — дельты /proc/interrupts и /proc/softirqs:
+        // сколько каждое прерывание получило за время замера. Профиля задержки DPC/ISR у драйверов здесь нет.
+        var before = InterruptCounts();
+        var clock = Stopwatch.StartNew();
+        for (var i = 0; i < seconds; i++)
+        {
+            if (stop.WaitHandle.WaitOne(1000)) stop.ThrowIfCancellationRequested();
+            progress?.Invoke(Summary(before, clock.Elapsed.TotalSeconds));
+        }
+        return Summary(before, clock.Elapsed.TotalSeconds);
+
+        static LatencyReport Summary(Dictionary<string, long> before, double seconds)
+        {
+            var after = InterruptCounts();
+            var drivers = after.Where(kv => kv.Value > before.GetValueOrDefault(kv.Key))
+                .Select(kv => new DriverLoad(kv.Key, (int)(kv.Value - before.GetValueOrDefault(kv.Key)), 0, 0))
+                .OrderByDescending(d => d.Calls).ToArray();
+            return new(seconds, drivers.Sum(d => d.Calls), 0, drivers);
+        }
+#endif
     }
+
+#if !WINDOWS
+    // Счётчики строк /proc/interrupts и /proc/softirqs: номер линии — имя, числа по ЦП — сумма.
+    static Dictionary<string, long> InterruptCounts()
+    {
+        var counts = new Dictionary<string, long>();
+        foreach (var (file, prefix) in new[] { ("/proc/interrupts", ""), ("/proc/softirqs", "softirq ") })
+            try
+            {
+                foreach (var line in File.ReadLines(file))
+                {
+                    var parts = line.Split(':', 2);
+                    if (parts.Length != 2) continue;
+                    var label = parts[0].Trim();
+                    if (label.Length == 0 || label.Equals("CPU0", StringComparison.OrdinalIgnoreCase)) continue;
+                    var numbers = parts[1].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    var name = numbers.LastOrDefault(n => !char.IsDigit(n[0])) ?? label;
+                    var key = prefix + name;
+                    counts[key] = counts.GetValueOrDefault(key) + numbers.Where(n => ulong.TryParse(n, out _)).Sum(long.Parse);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return counts;
+    }
+#endif
 }

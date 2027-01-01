@@ -64,7 +64,7 @@ public sealed unsafe partial class Counter : IDisposable
 /// На Linux те же счётчики берутся из /proc/stat: имя пути игнорируется, кроме GPU-веток.
 public sealed class Counter : IDisposable
 {
-    readonly Dictionary<string, (long Idle, long Total)> _before = Look();
+    Dictionary<string, (long Idle, long Total)> _before = Look();
 
     public Counter(string path) { }
 
@@ -96,7 +96,8 @@ public sealed class Counter : IDisposable
     public double Next()
     {
         var now = Look();
-        if (_before.Count == 0 || !now.TryGetValue("cpu", out var total) || !_before["cpu"] is var before) return 0;
+        if (_before.Count == 0 || !now.TryGetValue("cpu", out var total) || !_before.ContainsKey("cpu")) return 0;
+        var before = _before["cpu"];
         _before = now;
         var span = total.Total - before.Total;
         return span > 0 ? 100.0 * (span - (total.Idle - before.Idle)) / span : 0;
@@ -190,7 +191,7 @@ public sealed unsafe partial class CpuMeter : IDisposable
                 sum += khz / 1000;
                 seen++;
             }
-            if (seen > 0 && sum > 0) return (int)Math.Round(sum / seen);
+            if (seen > 0 && sum > 0) return (int)Math.Round((double)sum / seen);
         }
         catch (IOException) { }
         return BaseMhz;

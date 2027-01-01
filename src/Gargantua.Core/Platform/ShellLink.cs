@@ -4,9 +4,65 @@ using System.Text;
 
 namespace Gargantua.Core.Platform;
 
-/// Чтение и создание ярлыков .lnk.
-public static class ShellLink
+/// Чтение и создание ярлыков .lnk; на Linux — .desktop-файлов.
+public static partial class ShellLink
 {
+    public static string? Target(string lnk)
+    {
+#if WINDOWS
+        object? link = null;
+        try
+        {
+            link = new Link();
+            ((IPersistFile)link).Load(lnk, 0);
+            var path = new StringBuilder(1024);
+            ((IShellLinkW)link).GetPath(path, path.Capacity, 0, 0);
+            return path.Length == 0 ? null : Environment.ExpandEnvironmentVariables(path.ToString());
+        }
+        catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+        finally { if (link is not null) Marshal.FinalReleaseComObject(link); }
+#else
+        // На Linux ярлык — .desktop: цель в строке Exec=, до первого аргумента-заполнителя.
+        try
+        {
+            foreach (var line in File.ReadLines(lnk))
+                if (line.StartsWith("Exec=", StringComparison.Ordinal))
+                {
+                    var exec = line["Exec=".Length..].Trim();
+                    var quoted = System.Text.RegularExpressions.Regex.Match(exec, "\"([^\"]+)\"");
+                    var target = quoted.Success ? quoted.Groups[1].Value : exec.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+                    return target.Length == 0 ? null : Environment.ExpandEnvironmentVariables(target);
+                }
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+#endif
+    }
+
+    public static void Create(string lnk, string target, string? args = null, string? description = null, string? icon = null)
+    {
+#if WINDOWS
+        var link = new Link();
+        try
+        {
+            var shell = (IShellLinkW)link;
+            shell.SetPath(target);
+            shell.SetWorkingDirectory(Path.GetDirectoryName(target)!);
+            if (args is not null) shell.SetArguments(args);
+            if (description is not null) shell.SetDescription(description);
+            if (icon is not null) shell.SetIconLocation(icon, 0);
+            ((IPersistFile)link).Save(lnk, true);
+        }
+        finally { Marshal.FinalReleaseComObject(link); }
+#else
+        var lines = new List<string> { "[Desktop Entry]", "Type=Application", $"Exec={target}{(args is null ? "" : " " + args)}" };
+        if (description is not null) lines.Add($"Name={description}");
+        if (icon is not null) lines.Add($"Icon={icon}");
+        File.WriteAllLines(lnk, lines);
+#endif
+    }
+
+#if WINDOWS
     [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
     class Link;
 
@@ -32,35 +88,5 @@ public static class ShellLink
         void Resolve(nint window, uint flags);
         void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
     }
-
-    public static string? Target(string lnk)
-    {
-        object? link = null;
-        try
-        {
-            link = new Link();
-            ((IPersistFile)link).Load(lnk, 0);
-            var path = new StringBuilder(1024);
-            ((IShellLinkW)link).GetPath(path, path.Capacity, 0, 0);
-            return path.Length == 0 ? null : Environment.ExpandEnvironmentVariables(path.ToString());
-        }
-        catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException) { return null; }
-        finally { if (link is not null) Marshal.FinalReleaseComObject(link); }
-    }
-
-    public static void Create(string lnk, string target, string? args = null, string? description = null, string? icon = null)
-    {
-        var link = new Link();
-        try
-        {
-            var shell = (IShellLinkW)link;
-            shell.SetPath(target);
-            shell.SetWorkingDirectory(Path.GetDirectoryName(target)!);
-            if (args is not null) shell.SetArguments(args);
-            if (description is not null) shell.SetDescription(description);
-            if (icon is not null) shell.SetIconLocation(icon, 0);
-            ((IPersistFile)link).Save(lnk, true);
-        }
-        finally { Marshal.FinalReleaseComObject(link); }
-    }
+#endif
 }

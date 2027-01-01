@@ -11,6 +11,7 @@ public enum SqueezeOutcome { Squeezed, NotWorth, Skipped }
 /// Программы читают такой файл как обычный, при записи система сама вернёт ему прежний вид.
 public static unsafe partial class Squeezer
 {
+#if WINDOWS
     const uint ProviderFile = 2, DeleteExternalBacking = 0x90314;
     const int NotBeneficial = unchecked((int)0x80070158), NotBacked = 342;
 
@@ -108,4 +109,23 @@ public static unsafe partial class Squeezer
         // Недоступная доля остаётся целиком. Без единого измерения прогноза нет.
         return ratios.Any(r => r.HasValue) ? ratios.Average(r => r ?? 1.0) : null;
     }
+#else
+    /// Прозрачного сжатия уровня файловой системы (WOF/compact) на Linux нет: место возвращается как есть.
+    public static long SizeOnDisk(string path) => new FileInfo(path).Length;
+
+    public static SqueezeOutcome Squeeze(string path)
+    {
+        Log.Write($"Сжатие {path}: на Linux нет прозрачного сжатия файлов, файл оставлен без изменений");
+        return SqueezeOutcome.NotWorth;
+    }
+
+    internal static SqueezeOutcome Squeeze(SafeFileHandle file) => SqueezeOutcome.NotWorth;
+
+    public static bool Release(string path) => false;
+
+    /// Экономии 0: доля после сжатия равна прежнему размеру.
+    public static double? Predict(IReadOnlyList<string> samples, string scratch) => 1.0;
+
+    internal static double? Predict(IReadOnlyList<string> samples, string scratch, CancellationToken stop) => 1.0;
+#endif
 }

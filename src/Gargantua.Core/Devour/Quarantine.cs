@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gargantua.Core.Junk;
+using Gargantua.Core.Platform;
 using Gargantua.Core.Volume;
 
 namespace Gargantua.Core.Devour;
@@ -41,7 +42,12 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
     static readonly string[] Suffixes = [".json", ".json.bak", ".json.new", ".json.bak.new"];
     internal int SourceScans;
     string Records => Path.Combine(stateFolder, "quarantine");
+#if WINDOWS
     string VaultFor(string path) => vault ?? Path.Combine(path[..3], VaultName);
+#else
+    // Хранилище — на том, где лежит файл: самая длинная точка монтирования этого пути.
+    string VaultFor(string path) => vault ?? Path.Combine(Mounts.MountPointOf(path).TrimEnd('/'), VaultName);
+#endif
     string Record(string id) => Path.Combine(Records, id + ".json");
 
     static void LogStart(string action, Batch batch) =>
@@ -87,7 +93,9 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
             {
                 using var source = FileTree.PinParents(item.From);
                 using var destination = FileTree.PinParents(item.At, create: true);
+#if WINDOWS
                 if (vault is null) File.SetAttributes(VaultFor(item.From), File.GetAttributes(VaultFor(item.From)) | FileAttributes.Hidden);
+#endif
                 FileTree.Verify(target, scannedAt, stop, exclusive: true);
                 if (TwinCheck.Refuse(target, stop) is { } reason) { tally.Skip(item.From, reason); continue; }
                 stop.ThrowIfCancellationRequested();
@@ -167,9 +175,13 @@ public sealed class Quarantine(string stateFolder, DateTime scannedAt = default,
         var known = batches.SelectMany(b => b.Items).Select(i => i.At).ToHashSet(StringComparer.OrdinalIgnoreCase);
         try
         {
-            IEnumerable<string> roots = vault is not null ? [vault.TrimEnd('\\')] :
+            IEnumerable<string> roots = vault is not null ? [vault.TrimEnd('\\', '/')] :
+#if WINDOWS
                 DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true, DriveFormat: "NTFS" })
                     .Select(d => Path.Combine(d.Name, VaultName));
+#else
+                Mounts.All().Select(m => Path.Combine(m.Root.TrimEnd('/'), VaultName));
+#endif
             foreach (var root in roots)
             {
                 using var parents = FileTree.PinParents(root);

@@ -15,10 +15,12 @@ internal readonly record struct FileStamp(uint Volume, ulong Id, long Changed, l
 }
 
 /// При скане берём опись из индекса. Перед действием сверяем все имена и записи, без перехода по ссылкам.
-internal static partial class FileTree
+internal static unsafe partial class FileTree
 {
-    const uint Delete = 0x10000;
     internal static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
+
+#if WINDOWS
+    const uint Delete = 0x10000;
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     struct Info
@@ -135,6 +137,8 @@ internal static partial class FileTree
         catch (IOException) { return expected; }
     }
 
+#endif
+
     sealed class Chain : IDisposable
     {
         public readonly Stack<SafeFileHandle> Parents = [];
@@ -149,6 +153,7 @@ internal static partial class FileTree
     internal static IDisposable PinExistingParents(string path, out bool missing) =>
         PinParents(path, out missing, create: false, allowMissing: true);
 
+#if WINDOWS
     static IDisposable PinParents(string path, out bool missing, bool create, bool allowMissing)
     {
         missing = false;
@@ -174,6 +179,93 @@ internal static partial class FileTree
         }
         catch { chain.Dispose(); throw; }
     }
+#else
+    const int O_CLOEXEC = 0x800000, NoSuchFile = 2;
+
+    [LibraryImport("libc", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int OpenPath(string path, int flags, int mode);
+
+    [LibraryImport("libc", SetLastError = true)]
+    private static partial int FStat(int fd, Stat.Info* buf);
+
+    static IOException Error(int code) => new(new Win32Exception(code).Message, code);
+
+    /// Каталоги открываются тем же open: readdir по дескриптору работает, запись не разрешена нигде.
+    internal static SafeFileHandle Open(string path, bool remove = false, bool pin = false, bool readOnly = false)
+    {
+        var fd = OpenPath(path, O_CLOEXEC, 0);
+        if (fd >= 0) return new SafeFileHandle((nint)fd, true);
+        var error = Marshal.GetLastPInvokeError();
+        throw Error(error);
+    }
+
+    internal static FileStamp Read(SafeFileHandle h, out uint links, DateTime scanned = default)
+    {
+        Stat.Info info;
+        if (FStat((int)h.DangerousGetHandle(), &info) != 0) throw Error(Marshal.GetLastPInvokeError());
+        var dir = info.IsDir;
+        if (!dir && scanned != default && info.MTim > new DateTimeOffset(scanned).ToUnixTimeSeconds()) throw Changed();
+        links = (ushort)info.Nlink;
+        return new((uint)info.Dev, info.Ino, info.CTim, dir ? -1 : (long)info.Size, dir ? 0 : (uint)info.MTim, info.IsLink);
+    }
+
+    /// После обрыва удаления одного отсутствия по пути недостаточно: файл могли переименовать.
+    internal static bool ConfirmGone(string path, FileStamp expected)
+    {
+        using var parents = PinParents(path);
+        try { using var existing = Open(path); return false; }
+        catch (IOException e) when (e.HResult == NoSuchFile)
+        {
+            return MftReader.ConfirmedAbsent(path[0], expected.Volume, expected.Id);
+        }
+    }
+
+    /// Именованных потоков данных на Linux нет.
+    internal static void VerifyStreams(SafeFileHandle h, bool directory) { }
+
+    internal static void Unlink(SafeFileHandle h)
+    {
+        var path = new FileInfo($"/proc/self/fd/{h.DangerousGetHandle()}").LinkTarget ?? throw new IOException("дескриптор уже закрыт");
+        if (Directory.Exists(path)) Directory.Delete(path);
+        else File.Delete(path);
+    }
+
+    internal static FileStamp Move(string from, string to, FileStamp expected)
+    {
+        using var h = Open(from, remove: true);
+        if (Read(h, out _) != expected || expected.Link) throw Changed();
+        File.Move(from, to);
+        // Перенос уже состоялся: даже при сбое повторного чтения запись должна остаться в описи.
+        try { using var g = Open(to); return Read(g, out _); }
+        catch (IOException) { return expected; }
+    }
+
+    // Родительские каталоги держим открытыми дескрипторами: переставить их на время операции нельзя.
+    static IDisposable PinParents(string path, out bool missing, bool create, bool allowMissing)
+    {
+        missing = false;
+        if (!PathGuard.Local(path)) throw new IOException("некорректный путь");
+        var chain = new Chain();
+        try
+        {
+            for (var dir = Path.GetDirectoryName(path); !string.IsNullOrEmpty(dir) && dir != "/"; dir = Path.GetDirectoryName(dir))
+            {
+                if (create && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                SafeFileHandle h;
+                try { h = Open(dir, pin: true); }
+                catch (IOException e) when (allowMissing && e.HResult == NoSuchFile)
+                {
+                    missing = true;
+                    break;
+                }
+                chain.Parents.Push(h);
+                if (Read(h, out _) is not { Size: -1, Link: false }) throw new IOException("путь проходит через ссылку");
+            }
+            return chain;
+        }
+        catch { chain.Dispose(); throw; }
+    }
+#endif
 
     internal static Dictionary<string, FileStamp> FromIndex(Node root, IReadOnlySet<ulong>? only = null, CancellationToken stop = default)
     {

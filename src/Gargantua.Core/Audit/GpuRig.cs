@@ -78,7 +78,9 @@ public sealed class GpuRig(Nvml gpu) : ITunable, IDisposable
         public void Dispose() => D3d.Dispose();
     }
 
+#pragma warning disable CS0649 // На Linux стенд не запускается: набор всегда остаётся null
     Kit? _kit;
+#pragma warning restore CS0649
     uint[]? _heatTruth;
     readonly Dictionary<int, ulong> _pourTruth = [];
     readonly uint[] _answer = new uint[Answers];
@@ -98,6 +100,10 @@ public sealed class GpuRig(Nvml gpu) : ITunable, IDisposable
 
     public Trial Run(TimeSpan time, CancellationToken stop)
     {
+#if !WINDOWS
+        // На Linux нет D3D11: сверять ответы вычислителей нечем. Наблюдение за картой — через MangoHud.
+        throw new InvalidOperationException("На Linux нет D3D11; для наблюдения используйте MangoHud");
+#else
         try
         {
             stop.ThrowIfCancellationRequested();
@@ -137,6 +143,7 @@ public sealed class GpuRig(Nvml gpu) : ITunable, IDisposable
             Thread.Sleep(3000);
             throw;
         }
+#endif
     }
 
     (int Errors, double Seconds) HeatRound(uint loops, int rounds)

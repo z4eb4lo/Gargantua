@@ -124,6 +124,26 @@ public class GameLibraryTests : OnDisk
         Assert.Empty(GameLibrary.EpicGames(At("manifests")));
     }
 
+    [Fact]
+    public void Linux_style_steam_libraries_are_found_with_forward_slashes()
+    {
+        var sep = Path.DirectorySeparatorChar;
+        string Vdf(string path) => sep == '\\' ? path.Replace(@"\", @"\\") : path;
+        var first = At($"steam{sep}first");
+        var second = At($"steam{sep}second");
+        foreach (var root in new[] { first, second })
+        {
+            Directory.CreateDirectory(Path.Combine(root, "steamapps", "common", "Игра"));
+            File.WriteAllText(Path.Combine(root, "steamapps", "common", "Игра", "game.exe"), "");
+            File.WriteAllText(Path.Combine(root, "steamapps", "appmanifest_570.acf"), "\"appid\" \"570\"\n\"installdir\" \"Игра\"\n\"name\" \"Игра\"");
+        }
+        File.WriteAllText(Path.Combine(first, "steamapps", "libraryfolders.vdf"), "\"path\" \"" + Vdf(second) + "\"");
+        var games = GameLibrary.SteamGames(first).ToArray();
+        Assert.Equal(2, games.Length);
+        foreach (var root in new[] { first, second })
+            Assert.Contains(games, g => g.Folder == Path.Combine(root, "steamapps", "common", "Игра"));
+    }
+
     [Theory]
     [InlineData("", "bin/Game.exe")]
     [InlineData("..\\bad", "bin/Game.exe")]

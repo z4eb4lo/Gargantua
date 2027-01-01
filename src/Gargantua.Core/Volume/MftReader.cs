@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using Gargantua.Core.Devour;
 using Gargantua.Core.Platform;
 using Microsoft.Win32.SafeHandles;
 
@@ -10,6 +11,7 @@ namespace Gargantua.Core.Volume;
 /// Р§РёС‚Р°РµС‚ $MFT С‚РѕРјР° РЅР°РїСЂСЏРјСѓСЋ, РјРёРЅСѓСЏ С„Р°Р№Р»РѕРІСѓСЋ СЃРёСЃС‚РµРјСѓ: РјРёР»Р»РёРѕРЅС‹ С„Р°Р№Р»РѕРІ Р·Р° СЃРµРєСѓРЅРґС‹ РІРјРµСЃС‚Рѕ РјРёРЅСѓС‚ РѕР±С…РѕРґР° РїР°РїРѕРє.
 public static unsafe class MftReader
 {
+#if WINDOWS
     const uint FsctlVolumeData = 0x00090064, FsctlRetrievalPointers = 0x00090073;
     const int BlockSize = 4 << 20;
     /// РЎР»СѓР¶РµР±РЅС‹Р№ С„Р°Р№Р» $BadClus РѕР±СЉСЏРІР»СЏРµС‚ СЂР°Р·РјРµСЂ РІСЃРµРіРѕ С‚РѕРјР°, РјРµСЃС‚Р° РЅРµ Р·Р°РЅРёРјР°СЏ.
@@ -218,5 +220,96 @@ public static unsafe class MftReader
                 start = vcn;
             }
     }
+#else
+    /// Linux: обход каталогов от корня смонтированной ФС. Буквы томов выдаёт Mounts: первая реальная ФС — «C».
+    public static VolumeIndex Read(char drive, Action<double, long>? progress = null, CancellationToken stop = default)
+    {
+        var root = Mounts.RootOf(drive);
+        var info = Stat.Of(root) ?? throw new IOException($"{root}: корень тома не читается");
+        // Чужие монтирования (/, /proc, /run, другие разделы и bind-дубли) в обход тома не берём.
+        var mounts = new HashSet<string>(Mounts.AllPoints());
+        mounts.Remove(root);
+        var entries = new List<Entry>();
+        var stack = new Stack<(string Dir, int Parent)>();
+        stack.Push((root, VolumeIndex.RootId));
+        var visited = 0;
+        var lastTick = 0L;
+        while (stack.Count > 0)
+        {
+            stop.ThrowIfCancellationRequested();
+            var (dir, parent) = stack.Pop();
+            visited++;
+            if (progress is not null && Environment.TickCount64 - lastTick > 40)
+            {
+                lastTick = Environment.TickCount64;
+                progress(Math.Min(1.0, visited / 100_000.0), entries.Count);
+            }
+            IEnumerable<string> children;
+            try { children = Directory.EnumerateFileSystemEntries(dir, "*", FileTree.Everything).ToArray(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            foreach (var path in children)
+            {
+                if (Stat.Of(path) is not { } s) continue;
+                entries.Add(new(parent, Path.GetFileName(path), s));
+                if (s.IsDir && !s.IsLink && !mounts.Contains(path == root ? "/" : path)) stack.Push((path, entries.Count - 1 + VolumeIndex.RootId));
+            }
+        }
+
+        var store = new NodeStore(VolumeIndex.RootId + 1 + entries.Count, 4096);
+        var names = store.Names.NewWriter();
+        store.Flags[VolumeIndex.RootId] = NodeFlags.Exists | NodeFlags.Directory;
+        store.Parent[VolumeIndex.RootId] = VolumeIndex.RootId;
+        store.Name[VolumeIndex.RootId] = names.Add(".");
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var (parent, name, s) = entries[i];
+            var id = VolumeIndex.RootId + 1 + i;
+            store.Parent[id] = parent;
+            store.Name[id] = names.Add(name);
+            store.Inode[id] = s.Ino;
+            store.Sequence[id] = (ushort)(s.Ino & 0xFFFF);
+            store.Changed[id] = s.CTim;
+            store.Size[id] = s.IsDir ? 0 : (long)s.Size;
+            store.Clusters[id] = store.ToClusters((long)s.Blocks * 512);
+            store.Modified[id] = s.IsDir ? 0 : (uint)s.MTim;
+            store.Created[id] = (uint)s.CTim;
+            store.Accessed[id] = (uint)s.ATim;
+            store.Links[id] = (ushort)Math.Min(s.Nlink, ushort.MaxValue);
+            store.Flags[id] = NodeFlags.Exists | (s.IsDir ? NodeFlags.Directory : 0) | (s.IsLink ? NodeFlags.Reparse : 0)
+                | (name.StartsWith('.') ? NodeFlags.Hidden : 0);
+        }
+        long total = 0, free = 0;
+        try
+        {
+            var volume = new DriveInfo(root);
+            total = volume.TotalSize;
+            free = volume.AvailableFreeSpace;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return new VolumeIndex(drive, store, total, free) { Serial = (uint)info.Dev };
+    }
+
+    readonly record struct Entry(int Parent, string Name, Stat.Info Stat);
+
+    /// Ослабление относительно NTFS: слот записи не проверяется. Отсутствие подтверждаем, если устройство
+    /// смонтировано и inode не числится среди открытых дескрипторов этого процесса; сам путь уже отсутствует — это проверяет вызывающий.
+    internal static bool ConfirmedAbsent(char drive, uint serial, ulong reference)
+    {
+        var mounts = Mounts.All();
+        if (!mounts.Any(m => (uint)m.Dev == serial)) return false;
+        var mount = mounts.First(m => (uint)m.Dev == serial);
+        try
+        {
+            foreach (var fd in Directory.EnumerateFiles("/proc/self/fd"))
+            {
+                var target = new FileInfo(fd).LinkTarget;
+                if (target is null || !target.StartsWith(mount.Root, StringComparison.Ordinal)) continue;
+                if (Stat.Of(target) is { } s && s.Ino == reference) return false;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return true;
+    }
+#endif
 }
 

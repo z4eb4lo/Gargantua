@@ -23,7 +23,11 @@ public static unsafe class Bench
     public static Measurement Run(bool quasar, Action<string, double>? progress = null, CancellationToken stop = default)
     {
         stop.ThrowIfCancellationRequested();
+#if WINDOWS
         var letters = DriveInfo.GetDrives().Where(d => d is { DriveType: DriveType.Fixed, IsReady: true, DriveFormat: "NTFS" }).Select(d => d.Name[0]).ToArray();
+#else
+        var letters = Mounts.All().Select(m => m.Letter).ToArray();
+#endif
         progress?.Invoke("Память", 0);
         var memory = Memory(stop);
         progress?.Invoke("Процессор", 0.3);
@@ -209,8 +213,15 @@ public static unsafe class Bench
     static DiskScore Disk(char letter, CancellationToken stop)
     {
         const int small = 4096;
-        using var volume = Kernel32.Open($@"\\.\{letter}:", Kernel32.GenericRead, Kernel32.NoBuffering);
+#if WINDOWS
+        var path = $@"\\.\{letter}:";
         var size = new DriveInfo($"{letter}:").TotalSize;
+#else
+        var mount = Mounts.All().First(m => m.Letter == letter);
+        var path = mount.Device;
+        var size = Stat.Of(path) is { } stat ? (long)stat.Size : new DriveInfo(mount.Root).TotalSize;
+#endif
+        using var volume = Kernel32.Open(path, Kernel32.GenericRead, Kernel32.NoBuffering);
         var buffer = (byte*)NativeMemory.AlignedAlloc(small, small);
         try
         {
@@ -218,7 +229,7 @@ public static unsafe class Bench
             var fastest = 0.0;
             foreach (var place in (double[])[0.05, 0.4, 0.7])
             {
-                fastest = Math.Max(fastest, Stream(letter, (long)(size * place), stop));
+                fastest = Math.Max(fastest, Stream(path, (long)(size * place), stop));
                 stop.ThrowIfCancellationRequested();
             }
 
@@ -240,7 +251,7 @@ public static unsafe class Bench
     }
 
     /// Чтение подряд в четыре руки: одной очередью быстрый NVMe не нагрузить.
-    static double Stream(char letter, long start, CancellationToken stop)
+    static double Stream(string path, long start, CancellationToken stop)
     {
         const int block = 1 << 20, hands = 4;
         start = start / block * block;
@@ -249,7 +260,7 @@ public static unsafe class Bench
         // Ошибка одного чтения должна дойти до окна, иначе исключение в потоке завершит весь агент.
         Parallel.For(0, hands, new ParallelOptions { CancellationToken = stop, MaxDegreeOfParallelism = hands }, _ =>
         {
-            using var volume = Kernel32.Open($@"\\.\{letter}:", Kernel32.GenericRead, Kernel32.NoBuffering);
+            using var volume = Kernel32.Open(path, Kernel32.GenericRead, Kernel32.NoBuffering);
             var buffer = (byte*)NativeMemory.AlignedAlloc(block, 4096);
             try
             {
@@ -263,7 +274,7 @@ public static unsafe class Bench
             finally { NativeMemory.AlignedFree(buffer); }
         });
         stop.ThrowIfCancellationRequested();
-        if (bytes == 0) throw new IOException($"Диск {letter}: нет данных для замера");
+        if (bytes == 0) throw new IOException($"Диск {path}: нет данных для замера");
         return bytes / Stopwatch.GetElapsedTime(from).TotalSeconds / 1e6;
     }
 }
