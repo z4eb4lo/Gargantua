@@ -13,9 +13,13 @@
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](#устройство)
 [![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=for-the-badge&logo=svelte&logoColor=white)](#устройство)
 [![Three.js](https://img.shields.io/badge/Three.js-3D-ffffff?style=for-the-badge&logo=threedotjs&logoColor=black)](#устройство)
-[![Тесты](https://img.shields.io/badge/тесты-981%2F981-2ea44f?style=for-the-badge)](#проверки-для-разработчика)
+![Тесты](https://img.shields.io/badge/тесты-981%2F981-2ea44f?style=for-the-badge)](#проверки-для-разработчика)
 
-**⬇ Скачать:** [Windows x64 — v1.0.0](https://github.com/z4eb4lo/Gargantua/releases/tag/v1.0.0) · [Linux x64 — v1.0.0](https://github.com/z4eb4lo/Gargantua/releases/tag/v1.0.0-linux) · [все релизы](https://github.com/z4eb4lo/Gargantua/releases)
+**⬇ Скачать**
+
+[![Скачать для Windows](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B4%D0%BB%D1%8F%20Windows-EXE-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/z4eb4lo/Gargantua/releases/tag/v1.0.0)
+[![Скачать для Linux](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B4%D0%BB%D1%8F%20Linux-ZIP-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/z4eb4lo/Gargantua/releases/tag/v1.0.0-linux)
+[![Все релизы](https://img.shields.io/badge/все%20релизы-GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/z4eb4lo/Gargantua/releases)
 
 ![Горизонт](shots/01-horizon.png)
 
