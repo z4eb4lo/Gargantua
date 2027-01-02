@@ -13,7 +13,9 @@
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](#устройство)
 [![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=for-the-badge&logo=svelte&logoColor=white)](#устройство)
 [![Three.js](https://img.shields.io/badge/Three.js-3D-ffffff?style=for-the-badge&logo=threedotjs&logoColor=black)](#устройство)
-[![Тесты](https://img.shields.io/badge/тесты-979%2F979-2ea44f?style=for-the-badge)](#проверки-для-разработчика)
+[![Тесты](https://img.shields.io/badge/тесты-981%2F981-2ea44f?style=for-the-badge)](#проверки-для-разработчика)
+
+**⬇ Скачать:** [Windows x64 — v1.0.0](https://github.com/z4eb4lo/Gargantua/releases/tag/v1.0.0) · [Linux x64 — v1.0.0](https://github.com/z4eb4lo/Gargantua/releases/tag/v1.0.0-linux) · [все релизы](https://github.com/z4eb4lo/Gargantua/releases)
 
 ![Горизонт](shots/01-horizon.png)
 
