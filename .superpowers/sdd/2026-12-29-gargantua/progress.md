@@ -474,4 +474,5 @@ Task 8: minor (deferred): `whole-branch-findings-0987d81.md` M1 — не тер�
 - [x] Volume/Devour/Junk под Linux (субагент). Коммит 1b239a4.
 - [x] Quasar/Audit под Linux (субагент). Коммит 1b239a4.
 - [x] Linux-хост (HttpListener + WebSocket-мост, JS-шим, xdg-open, StatusNotifierItem-трей) + install.sh (субагент). Коммит 9c1063c; publish linux-x64 проверен.
+- [x] Релизы v1.0.0 (Windows) и v1.0.0-linux на GitHub; ссылки в README сверху.
 - [ ] Прогон тестов на живой Linux-машине (кросс-компиляция и Windows-прогон 981/981 — сделаны).
